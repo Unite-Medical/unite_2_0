@@ -20,7 +20,7 @@ export function createSessionToken(session, { secret, now = Date.now(), ttlMs = 
   const key = secretOrThrow(secret);
   const payload = {
     user_id: String(session.user_id),
-    email: session.email ? String(session.email).toLowerCase() : null,
+    email: (session.login_email || session.email) ? String(session.login_email || session.email).toLowerCase() : null,
     name: session.name || null,
     role: String(session.role || ''),
     roles: Array.isArray(session.roles)?session.roles:[String(session.role||'')],
@@ -79,6 +79,7 @@ export function passwordNeedsUpgrade(profile) {
 
 // Staging only: UNITE_STAGING_ALIAS_IDENTITIES="alias@x=person@x,..." lets QA aliases act as the named person. Never set in production.
 export function aliasIdentityMap(env = process.env) {
+  if (env.VERCEL_ENV === 'production' && !String(env.VERCEL_PROJECT_PRODUCTION_URL || '').toLowerCase().startsWith('staging.')) return new Map();
   return new Map(String(env.UNITE_STAGING_ALIAS_IDENTITIES || '').split(',').map((pair) => pair.split('=').map((v) => String(v || '').trim().toLowerCase())).filter(([alias, target]) => alias && target && alias !== target));
 }
 
