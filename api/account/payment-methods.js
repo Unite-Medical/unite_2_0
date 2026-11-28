@@ -2,6 +2,7 @@ import { neon } from '@neondatabase/serverless';
 import { sessionFromRequest } from '../_lib/auth.js';
 import { loadCommerceContext } from '../_lib/commerce.js';
 import { readRawBody, sendJson } from '../_lib/http.js';
+import { findOrCreateStripeCustomer } from '../_lib/stripeOrders.js';
 
 const ALLOWED_ORIGINS = new Set([
   'https://staging.unitemedical.net',
@@ -101,22 +102,12 @@ export function createPaymentMethodsHandler({
         return sendJson(res, 400, { error: 'invalid_action' });
       }
 
-      const search = new URLSearchParams({ query: `metadata['organization_id']:'${organizationId}'` });
-      const customers = await stripeRequest(fetchImpl, stripeKey, `/customers/search?${search}`);
-      let customer = (customers.data || []).find((row) => row.metadata?.organization_id === organizationId);
-      if (!customer) {
-        const customerData = {
-          name: String(organization.name || organizationId),
-          'metadata[organization_id]': organizationId,
-        };
-        const email = String(organization.contact_email || context.profile?.email || session.email || '').trim();
-        if (email) customerData.email = email;
-        customer = await stripeRequest(fetchImpl, stripeKey, '/customers', {
-          method: 'POST',
-          body: customerData,
-          idempotencyKey: `organization:${organizationId}:customer`,
-        });
-      }
+      const email = String(organization.contact_email || context.profile?.email || session.email || '').trim();
+      const customer = await findOrCreateStripeCustomer({
+        organizationId,
+        email,
+        name: organization.name || organizationId,
+      }, { stripeKey, fetchImpl });
       if (!customer?.id) return sendJson(res, 502, { error: 'stripe_unavailable' });
 
       const portal = await stripeRequest(fetchImpl, stripeKey, '/billing_portal/sessions', {

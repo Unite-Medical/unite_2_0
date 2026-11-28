@@ -18,12 +18,19 @@ export function shipmentProgressIndex(status) {
   return Math.max(0, SHIPMENT_PROGRESSION.findIndex((step) => step.status === status));
 }
 
-export function OrderShipmentSummary({ shipment, items = [], shipmentIndex = 1, shipmentCount = 1, compact = false }) {
+export function OrderShipmentSummary({ shipment, plan, items = [], shipmentIndex = 1, shipmentCount = 1, compact = false }) {
   return (
     <div style={{ padding: compact ? '12px 0' : 24, background: compact ? 'transparent' : D.card, borderRadius: compact ? 0 : 16, border: compact ? 'none' : `1px solid ${D.line}` }}>
       <div style={{ fontFamily: D.mono, fontSize: 10, letterSpacing: 1, color: D.plum }}>SHIPMENT {shipmentIndex} OF {shipmentCount}</div>
       <div style={{ fontFamily: D.display, fontSize: 22, letterSpacing: -0.3, marginTop: 8 }}>{shipment?.cartons || '—'} cartons · {shipment?.weight_lbs || '—'} lbs</div>
       <div style={{ fontSize: 13, color: D.ink2, marginTop: 6 }}>{items.length} lines · {items.reduce((total, item) => total + Number(item.qty || 0), 0)} units</div>
+      {plan && (
+        <div style={{ fontSize: 13, color: D.ink2, marginTop: 6 }}>
+          {plan.phase && <>Ships {plan.phase} · </>}{plan.timing || 'Awaiting supplier confirmation'}
+          <br />
+          Freight {plan.freight == null ? (plan.freight_status === 'waived' ? 'waived' : 'pending') : fmt.money(plan.freight)} · {(plan.freight_status || 'pending').replaceAll('_', ' ')}
+        </div>
+      )}
       {(shipment?.carrier || shipment?.tracking_number) && (
         <div style={{ fontSize: 13, color: D.ink2, marginTop: 6 }}>
           {shipment.carrier?.replaceAll('_', ' ')}{shipment.carrier && shipment.tracking_number ? ' · ' : ''}{shipment.tracking_number}

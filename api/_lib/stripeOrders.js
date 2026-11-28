@@ -1,5 +1,24 @@
+import crypto from 'node:crypto';
 import {orderApprovalGate} from './orderApproval.js';
 function cents(value) { return Math.round(Number(value || 0) * 100); }
+
+async function stripeResponse(response) {
+  const payload = await response.json().catch(async () => ({ error: { message: await response.text() } }));
+  if (!response.ok) {
+    const error = new Error(payload.error?.message || `Stripe request failed: ${response.status}`);
+    error.code = 'stripe_request_failed';
+    error.status = response.status;
+    throw error;
+  }
+  return payload;
+}
+
+async function stripeGet(path, { stripeKey, fetchImpl }) {
+  const response = await fetchImpl(`https://api.stripe.com/v1${path}`, {
+    headers: { Authorization: 'Bearer ' + stripeKey },
+  });
+  return stripeResponse(response);
+}
 
 async function stripePost(path, form, { stripeKey, fetchImpl, idempotencyKey }) {
   const response = await fetchImpl(`https://api.stripe.com/v1${path}`, {
@@ -11,14 +30,30 @@ async function stripePost(path, form, { stripeKey, fetchImpl, idempotencyKey }) 
     },
     body: new URLSearchParams(form).toString(),
   });
-  const payload = await response.json().catch(async () => ({ error: { message: await response.text() } }));
-  if (!response.ok) {
-    const error = new Error(payload.error?.message || `Stripe request failed: ${response.status}`);
-    error.code = 'stripe_request_failed';
-    error.status = response.status;
-    throw error;
-  }
-  return payload;
+  return stripeResponse(response);
+}
+
+export async function findOrCreateStripeCustomer(
+  { organizationId, email, name } = {},
+  { stripeKey = process.env.STRIPE_SECRET_KEY, fetchImpl = fetch } = {},
+) {
+  const id = String(organizationId || '').trim();
+  if (!id) throw new Error('stripe_customer_organization_required');
+  if (!stripeKey) throw new Error('stripe_not_configured');
+
+  const search = new URLSearchParams({ query: `metadata['organization_id']:'${id}'` });
+  const customers = await stripeGet(`/customers/search?${search}`, { stripeKey, fetchImpl });
+  const existing = (customers.data || []).find((customer) => customer.metadata?.organization_id === id);
+  if (existing) return existing;
+
+  const customerEmail = String(email || '').trim().toLowerCase();
+  const customerName = String(name || '').trim();
+  const suffix = crypto.createHash('sha256').update(`${customerEmail}|${customerName}`).digest('hex').slice(0, 12);
+  return stripePost('/customers', {
+    ...(customerEmail ? { email: customerEmail } : {}),
+    ...(customerName ? { name: customerName } : {}),
+    'metadata[organization_id]': id,
+  }, { stripeKey, fetchImpl, idempotencyKey: `organization:${id}:customer:${suffix}` });
 }
 
 export async function createHostedOrderPayment({
@@ -39,11 +74,11 @@ export async function createHostedOrderPayment({
   if(!amounts.every(v=>Number.isSafeInteger(v)&&v>0)||![freight,tax,surcharge].every(v=>Number.isSafeInteger(v)&&v>=0)||amounts.reduce((a,b)=>a+b,0)+freight+tax+surcharge!==cents(order.total))return {ok:false,reason:'payment_total_mismatch'};
 
   try {
-    const customer = await stripePost('/customers', {
+    const customer = await findOrCreateStripeCustomer({
+      organizationId: order.customer_id,
       email,
       name: order.customer_name || order.customer_id,
-      'metadata[organization_id]': order.customer_id,
-    }, { stripeKey, fetchImpl, idempotencyKey: `organization:${order.customer_id}:customer` });
+    }, { stripeKey, fetchImpl });
 
     const invoice = await stripePost('/invoices', {
       customer: customer.id,

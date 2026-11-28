@@ -9,6 +9,7 @@
 import { db } from './db.js';
 import { uid } from './format.js';
 import { resolveCustomerPrice } from './customerPricing.js';
+import { STOREFRONT_PRODUCTS, storefrontProduct } from './storefrontCatalog.js';
 import { cartStore } from '../store/cart.js';
 
 function repriceLines(org, lines) {
@@ -37,10 +38,30 @@ export function buildReorder(orderId, org) {
   return repriceLines(org, items.map((it) => ({ sku: it.sku, name: it.name, qty: it.qty, prior_unit_price: it.unit_price })));
 }
 
-export function addReorderLinesToCart(lines) {
+function productForSku(sku, products) {
+  const direct = products.find((product) => product.id === sku || product.sku === sku)
+    || storefrontProduct(sku)
+    || db.get('products', sku);
+  if (direct) return { product: direct };
+
+  const parent = products.find((product) => product.variants?.some((variant) => variant.sku === sku));
+  const variant = parent?.variants?.find((entry) => entry.sku === sku);
+  return parent && variant ? { product: parent, variant } : null;
+}
+
+export function addReorderLinesToCart(lines, { addLine = (...args) => cartStore.add(...args), products = STOREFRONT_PRODUCTS } = {}) {
   const skipped = [];
   for (const line of lines || []) {
-    if (!cartStore.add(line.sku, line.qty)?.ok) skipped.push(line.sku);
+    const match = productForSku(line.sku, products);
+    const productId = match?.product?.id || match?.product?.sku;
+    if (!productId) {
+      skipped.push(line.sku);
+      continue;
+    }
+    const variant = match.variant
+      ? { sku: match.variant.sku, title: match.variant.title || match.variant.name || match.variant.sku }
+      : undefined;
+    if (!addLine(productId, line.qty, variant)?.ok) skipped.push(line.sku);
   }
   return [...new Set(skipped)];
 }

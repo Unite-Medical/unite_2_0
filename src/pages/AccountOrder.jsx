@@ -5,9 +5,8 @@ import { Nav } from '../components/layout/Nav.jsx';
 import { auth } from '../lib/auth.js';
 import { db } from '../lib/db.js';
 import { fmt } from '../lib/format.js';
-import { cartStore } from '../store/cart.js';
 import { parseQuickOrder } from '../lib/quickOrder.js';
-import { buildReorder, buildReorderFromList, reorderLists } from '../lib/reorder.js';
+import { addReorderLinesToCart, buildReorder, buildReorderFromList, reorderLists } from '../lib/reorder.js';
 import { useViewport } from '../lib/viewport.js';
 import { useSEO } from '../lib/seo.js';
 import { accountOrderTabSearch, resolveAccountOrderTab } from '../lib/accountOrderTabs.js';
@@ -25,7 +24,7 @@ export function AccountOrder() {
   const tab = resolveAccountOrderTab(location.pathname, location.search);
 
   function addLines(lines) {
-    for (const l of lines) cartStore.add(l.sku, l.qty);
+    return addReorderLinesToCart(lines);
   }
 
   function selectTab(nextTab) {

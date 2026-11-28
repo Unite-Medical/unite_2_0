@@ -5,7 +5,7 @@ import { Nav } from '../components/layout/Nav.jsx';
 import { Footer } from '../components/layout/Footer.jsx';
 import { PageHead } from '../components/layout/PageHead.jsx';
 import { Grad } from '../components/shared/Grad.jsx';
-import { nextShipmentStatus, OrderShipmentSummary, OrderTrackingTimeline, shipmentProgressIndex } from '../components/account/OrderTracking.jsx';
+import { SHIPMENT_PROGRESSION, nextShipmentStatus, OrderShipmentSummary, OrderTrackingTimeline, shipmentProgressIndex } from '../components/account/OrderTracking.jsx';
 import { db } from '../lib/db.js';
 import { fmt } from '../lib/format.js';
 import { useViewport } from '../lib/viewport.js';
@@ -86,7 +86,7 @@ export function TrackOrder() {
               <svg viewBox="0 0 400 100" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} preserveAspectRatio="none">
                 <path d="M 60 70 Q 180 20 320 40" fill="none" stroke={D.plum} strokeWidth="0.8" strokeDasharray="3,3" />
                 <circle cx="60" cy="70" r="2.5" fill={D.plum} /><circle cx="320" cy="40" r="2.5" fill={D.plum} />
-                <circle cx={60 + (260 * (completedIdx / Math.max(1, PROGRESSION.length - 1)))} cy={70 - (30 * (completedIdx / Math.max(1, PROGRESSION.length - 1)))} r="4" fill={D.terra} />
+                <circle cx={60 + (260 * (completedIdx / Math.max(1, SHIPMENT_PROGRESSION.length - 1)))} cy={70 - (30 * (completedIdx / Math.max(1, SHIPMENT_PROGRESSION.length - 1)))} r="4" fill={D.terra} />
               </svg>
               <div style={{ position: 'absolute', bottom: 18, left: 24, fontFamily: D.mono, fontSize: 11, letterSpacing: 0.8, color: D.plum }}>
                 {(wh?.name || 'ATLANTA DC').toUpperCase()} → {(shipment?.carrier || '').toUpperCase()} → DESTINATION

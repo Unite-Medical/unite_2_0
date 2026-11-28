@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createPaymentMethodsHandler } from '../api/account/payment-methods.js';
 
 const buyer = { user_id: 'user_1', org_id: 'org_1', role: 'customer', email: 'buyer@example.test' };
@@ -98,7 +99,8 @@ test('POST creates a customer idempotently and returns a portal with the exact s
   assert.equal(f.calls.length, 3);
 
   const customerRequest = f.calls[1];
-  assert.equal(customerRequest.options.headers['Idempotency-Key'], 'organization:org_1:customer');
+  const suffix = createHash('sha256').update('ap@example.test|Example Medical').digest('hex').slice(0, 12);
+  assert.equal(customerRequest.options.headers['Idempotency-Key'], `organization:org_1:customer:${suffix}`);
   assert.equal(new URLSearchParams(customerRequest.options.body).get('metadata[organization_id]'), 'org_1');
   assert.equal(new URLSearchParams(customerRequest.options.body).get('email'), 'ap@example.test');
 
