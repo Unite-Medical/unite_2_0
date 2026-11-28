@@ -33,3 +33,24 @@ test('account changes reset Messenger history before a fresh boot', () => {
   messenger.sync(at('/')); messenger.reset(); messenger.sync(at('/'));
   assert.deepEqual(calls.map(call=>call[0]),['boot','shutdown','boot']);
 });
+
+test('identity JWT is included only when provided and keeps the hidden default launcher', () => {
+  const win = {};
+  const doc = { getElementById: () => true };
+  const messenger = createMessenger(win, doc, 'test-app');
+  messenger.sync(at('/'), { userJwt: 'signed-user-token' });
+  assert.deepEqual(win.Intercom.q[0], ['boot', {
+    app_id: 'test-app',
+    api_base: 'https://api-iam.intercom.io',
+    hide_default_launcher: true,
+    intercom_user_jwt: 'signed-user-token',
+  }]);
+
+  const anonymous = {};
+  createMessenger(anonymous, doc, 'test-app').sync(at('/'), { userJwt: '   ' });
+  assert.deepEqual(anonymous.Intercom.q[0], ['boot', {
+    app_id: 'test-app',
+    api_base: 'https://api-iam.intercom.io',
+    hide_default_launcher: true,
+  }]);
+});

@@ -6,7 +6,6 @@ export function messengerAllowed(location) {
     && !location.search && !location.hash;
 }
 
-// Visitor chat only. Account identity and order data require a separate verified integration.
 export function createMessenger(win, doc, appId, {onError} = {}) {
   let active = false;
   let lastPath = '';
@@ -16,7 +15,10 @@ export function createMessenger(win, doc, appId, {onError} = {}) {
       active = false;
       lastPath = '';
     },
-    sync(location) {
+    isActive() {
+      return active;
+    },
+    sync(location, { userJwt } = {}) {
       if (!messengerAllowed(location)) {
         if (active) win.Intercom?.('shutdown');
         active = false;
@@ -29,7 +31,9 @@ export function createMessenger(win, doc, appId, {onError} = {}) {
         win.Intercom = queue;
       }
       if (!active) {
-        win.Intercom('boot', { app_id: appId, api_base: 'https://api-iam.intercom.io', hide_default_launcher: true });
+        const payload = { app_id: appId, api_base: 'https://api-iam.intercom.io', hide_default_launcher: true };
+        if (typeof userJwt === 'string' && userJwt.trim()) payload.intercom_user_jwt = userJwt;
+        win.Intercom('boot', payload);
         active = true;
       } else if (lastPath !== location.pathname) {
         win.Intercom('update');
