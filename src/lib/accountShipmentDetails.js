@@ -39,12 +39,17 @@ export function accountShipmentDetails(order, shipments = [], items = []) {
     ) shipmentIndex = index;
     const shipment = shipmentIndex >= 0 ? shipments[shipmentIndex] : null;
     if (shipmentIndex >= 0) usedShipments.add(shipmentIndex);
-    details.push({ plan, shipment, items: itemsForPlan(plan) });
+    details.push({
+      plan,
+      shipment,
+      items: itemsForPlan(plan),
+      cancelled: plan?.status === 'cancelled',
+    });
   });
 
   shipments.forEach((shipment, index) => {
     if (usedShipments.has(index)) return;
-    details.push({ plan: null, shipment, items: singleShipmentOrder ? items : [] });
+      details.push({ plan: null, shipment, items: singleShipmentOrder ? items : [], cancelled: false });
   });
 
   return details;

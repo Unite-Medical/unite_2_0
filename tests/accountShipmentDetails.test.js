@@ -84,3 +84,12 @@ test('unidentified shipments use positional matching only when plan and shipment
 
   assert.deepEqual(details.map(({ shipment }) => shipment.id), ['shipment-1', 'shipment-2']);
 });
+
+test('cancelled shipment plans are marked instead of pending tracking', () => {
+  const [detail] = accountShipmentDetails({
+    shipment_plan: [{ id: 'plan-cancelled', status: 'cancelled' }],
+  });
+
+  assert.equal(detail.cancelled, true);
+  assert.equal(detail.plan.status, 'cancelled');
+});
