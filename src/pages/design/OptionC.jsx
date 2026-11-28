@@ -6,6 +6,7 @@ import { PARTNER_LOGOS } from '../../data/partnerLogos.js';
 import { fmt } from '../../lib/format.js';
 import { useCategories, useFeatured, useDesignProduct, CREATIVE, inUseImage, PHONE, PHONE_HREF } from './designData.js';
 import { SearchBox, ProductCard, Arrow, Check, QtyStepper, Cutoff, TierTable } from './shared.jsx';
+import { QuickOrder, WaysToBuy, ProductB2B } from './b2b.jsx';
 import { useMotion, zoomHandlers } from './motion.js';
 import './design-lab.css';
 
@@ -51,6 +52,8 @@ export function HomeC() {
       <section className="dl-wrap c-section c-how" data-reveal-group>
         {[['1', 'Open an account', 'Free for businesses. Approval usually same day.'], ['2', 'See your price', 'Contract and volume pricing, right on the product page.'], ['3', 'Order and track', 'Card or Net-30. Same-day shipping and live tracking.']].map(([n, t, s]) => <div key={n}><span>{n}</span><b>{t}</b><p>{s}</p></div>)}
       </section>
+      <section className="dl-wrap c-section" id="quick-order"><QuickOrder option="c" className="is-c" /></section>
+      <section className="dl-wrap c-section"><WaysToBuy className="is-c" /></section>
       <section className="dl-wrap c-section c-faq">
         <h2>Questions, answered</h2>
         <div>{FAQ.map(([q, a], i) => <div key={q} className="c-faq-item"><button aria-expanded={faq === i} onClick={() => setFaq(faq === i ? -1 : i)}>{q}<span>{faq === i ? '−' : '+'}</span></button>{faq === i && <p>{a}</p>}</div>)}</div>
@@ -104,6 +107,7 @@ export function ProductC() {
           <div className="cp-acc">{sections.map(([id, label, body]) => <div key={id}><button aria-expanded={open === id} onClick={() => setOpen(open === id ? '' : id)}>{label}<span>{open === id ? '−' : '+'}</span></button>{open === id && <div className="cp-acc-body">{body}</div>}</div>)}</div>
         </div>
       </section>
+      <ProductB2B d={d} className="is-c" />
       <section className="c-section c-ship c-ship-slim" data-reveal><div className="c-ship-media"><img data-parallax="0.1" src={inUseImage(p.sku) || CREATIVE('warehouse')} alt="" loading="lazy" /></div><div><span className="c-tag c-tag-soft">Ships today</span><h2>Order by 2pm ET, it leaves Georgia today.</h2><p>Need a pallet or a standing order? <Link className="c-link" to={d.quotePath}>Get volume pricing <Arrow /></Link></p></div></section>
       {d.related.length > 0 && <section className="c-section"><div className="c-head c-head-row"><h2>Often ordered together</h2></div><div className="c-rail">{d.related.map((r) => <ProductCard key={r.sku} product={r} option={O} className="dl-card c-card" />)}</div></section>}
       <div className={`cp-sticky ${sticky ? 'is-on' : ''}`} aria-hidden={!sticky}><div className="dl-wrap"><span className="cp-sticky-name">{d.gallery[0] && <img src={d.gallery[0]} alt="" />}<b>{p.name}</b></span><span className="cp-sticky-price">{d.hasPrice ? fmt.money(d.price) : 'Business pricing'}</span>{cta}</div></div>

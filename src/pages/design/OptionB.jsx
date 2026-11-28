@@ -1,5 +1,6 @@
 import { Link, useParams } from 'react-router-dom';
 import { useRef, useState } from 'react';
+import { QuickOrder, WaysToBuy, ProductB2B } from './b2b.jsx';
 import { useMotion, zoomHandlers, prefersReducedMotion } from './motion.js';
 import { Nav } from '../../components/layout/Nav.jsx';
 import { HomepageFooter } from '../../components/layout/HomepageFooter.jsx';
@@ -54,6 +55,8 @@ export function HomeB() {
         <div className="b-feature-head"><p className="b-num">03</p><h2>Most ordered this month</h2><Link className="b-link" to="/catalog">View all <Arrow /></Link></div>
         <div className="b-grid" data-reveal-group>{featured.map((p) => <ProductCard key={p.sku} product={p} option={O} className="dl-card b-card" />)}</div>
       </section>
+      <section className="dl-wrap b-b2b"><WaysToBuy className="is-b" /></section>
+      <section className="dl-wrap b-b2b" id="quick-order"><QuickOrder option="b" className="is-b" /></section>
       <section className="b-gov"><img data-parallax="0.15" src={CREATIVE('gov')} alt="" /><div className="dl-wrap b-gov-inner" data-reveal>
         <p className="b-num">04</p><h2>Veteran-owned.<br />Built to serve those who served.</h2>
         <p>Unite holds VA MSPV BPA 36C24123A0077 and supports GSA buyers with TAA-ready product.</p>
@@ -100,6 +103,7 @@ export function ProductB() {
           {tab === 'shipping' && <ul className="bp-docs"><li><span>Ships from Lithia Springs, GA</span><span>Same day by 2pm ET</span></li><li><span>Payment</span><span>Card or Net-30 for approved accounts</span></li><li><span>Volume pricing</span><Link to={d.quotePath}>Request a quote <Arrow /></Link></li></ul>}
         </div>
       </section>
+      <div className="dl-wrap"><ProductB2B d={d} className="is-b" /></div>
       <section className="bp-editorial"><img data-parallax="0.15" src={inUseImage(p.sku) || CATEGORY_META[d.category]?.image || CREATIVE('warehouse')} alt="" loading="lazy" /><div className="dl-wrap" data-reveal><p className="b-num">Unite standard</p><h2>Every order checked, packed<br />and shipped the same day.</h2><Link className="dl-btn dl-btn-light" to="/register">Open an account</Link></div></section>
       {d.related.length > 0 && <section className="dl-wrap b-feature"><div className="b-feature-head"><h2>You may also need</h2></div><div className="b-grid b-grid-4">{d.related.map((r) => <ProductCard key={r.sku} product={r} option={O} className="dl-card b-card" />)}</div></section>}
     </main><HomepageFooter /></div>

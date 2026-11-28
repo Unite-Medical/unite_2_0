@@ -1,5 +1,6 @@
 import { Link, useParams } from 'react-router-dom';
 import { useRef, useState } from 'react';
+import { QuickOrder, WaysToBuy, ProductB2B } from './b2b.jsx';
 import { useMotion, zoomHandlers } from './motion.js';
 import { ShipGlobe } from './ShipGlobe.jsx';
 import { Nav } from '../../components/layout/Nav.jsx';
@@ -54,6 +55,8 @@ export function HomeA() {
         <div className="a-head"><h2>Most ordered</h2><Link to="/catalog">See the catalog <Arrow /></Link></div>
         <div className="a-grid" data-reveal-group>{featured.map((p) => <ProductCard key={p.sku} product={p} option={O} className="dl-card a-card" />)}</div>
       </section>
+      <section className="dl-wrap a-section" id="quick-order"><QuickOrder option="a" className="is-a" /></section>
+      <section className="dl-wrap a-section"><WaysToBuy className="is-a" /></section>
       <section className="dl-wrap a-ship">
         <ShipGlobe className="a-globe" />
         <div className="a-ship-copy">
@@ -120,6 +123,7 @@ export function ProductA() {
           <a className="ap-help" href={PHONE_HREF}>Questions? Call {PHONE}</a>
         </aside>
       </section>
+      <ProductB2B d={d} className="is-a" />
       <section className="ap-why" data-reveal>
         <div className="ap-why-media"><img data-parallax="0.1" src={inUseImage(p.sku) || CATEGORY_META[d.category]?.image || CREATIVE('warehouse')} alt="" loading="lazy" /></div>
         <div><p className="a-kicker">Why buy from Unite</p><h2>Clinical-grade supply, with a team behind it.</h2>
