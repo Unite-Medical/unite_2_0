@@ -256,3 +256,4 @@ a.c-tile:hover{transform:translateY(-3px);box-shadow:0 18px 44px rgba(11,33,27,.
  .c-photo b,.c-mint b,.c-photo-soft b{font-size:19px}.c-dark b{font-size:22px}
  .b-intro-links{flex-wrap:wrap}
 }
+.cp-stage,.ap-stage,.bp-shot{background:#f3f2ef}.cp-stage img,.ap-stage img{mix-blend-mode:multiply}
