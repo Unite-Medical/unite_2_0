@@ -13,6 +13,8 @@ export const PHONE_HREF = 'tel:+18338686483';
 
 const STUDIO = new Set(['APN 3001', 'VA1S50S', 'WFLUAB-POC-25', 'PWB6061-XS-T', 'AM150', '21IN-1003000008-B', 'RA2-E02401', '6935299', 'PWB6061-XS-S', 'BC3349-1', 'LO2742']);
 export const studioImage = (sku) => (STUDIO.has(sku) ? `/images/design-lab/products/${sku.replace(/ /g, '_')}.webp` : null);
+const IN_USE = new Set(['VA1S50S', 'APN 3001', 'PWB6061-XS-T']);
+export const inUseImage = (sku) => (IN_USE.has(sku) ? `/images/design-lab/products/inuse-${sku.replace(/ /g, '_')}.webp` : null);
 export const imageFor = (p) => studioImage(p?.sku) || p?.hero_image || p?.images?.[0] || PRODUCT_IMG[p?.sku] || null;
 
 export const CATEGORY_META = {

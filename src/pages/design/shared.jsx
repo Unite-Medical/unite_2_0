@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { searchProducts, imageFor } from './designData.js';
 import { categorize } from '../../lib/taxonomy.js';
@@ -59,4 +59,28 @@ export function QtyStepper({ qty, setQty }) {
       <button type="button" aria-label="Increase quantity" onClick={() => set(qty + 1)}>+</button>
     </div>
   );
+}
+
+export function TierTable({ d }) {
+  if (!d.hasPrice || d.tiers.length < 2) return null;
+  return (
+    <table className="dl-tiers"><caption>Volume pricing</caption><tbody>
+      {d.tiers.map((t) => <tr key={t.quantity} className={Number(t.quantity || 1) <= d.qty ? 'is-hit' : ''}><th>{Number(t.quantity || 1)}+ units</th><td>${Number(t.unit_price).toFixed(2)}</td></tr>)}
+    </tbody></table>
+  );
+}
+
+export function useCutoff() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => { const t = setInterval(() => setNow(new Date()), 30000); return () => clearInterval(t); }, []);
+  const et = new Date(now.toLocaleString('en-US', { timeZone: 'America/New_York' }));
+  const day = et.getDay(); const mins = et.getHours() * 60 + et.getMinutes(); const left = 14 * 60 - mins;
+  if (day > 0 && day < 6 && left > 0) return { open: true, label: `Order in ${Math.floor(left / 60)}h ${left % 60}m to ship today` };
+  const next = day === 5 || day === 6 ? 'Monday' : day === 0 ? 'Monday' : 'tomorrow';
+  return { open: false, label: `Order now, ships ${next} morning` };
+}
+
+export function Cutoff({ className = '' }) {
+  const c = useCutoff();
+  return <span className={`dl-cutoff ${c.open ? 'is-open' : ''} ${className}`}><span className="a-dot" />{c.label}</span>;
 }
