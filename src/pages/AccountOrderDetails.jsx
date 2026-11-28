@@ -128,7 +128,7 @@ export function AccountOrderDetails() {
 
             <section className="ws-card">
               <h2>Tracking &amp; fulfillment</h2>
-              {shipmentDetails.length ? shipmentDetails.map(({ plan, shipment, items: shipmentItems }, index) => (
+              {shipmentDetails.length ? shipmentDetails.map(({ plan, shipment, items: shipmentItems, cancelled }, index) => (
                 <div className="ws-details" key={shipment?.id || plan?.id || index}>
                   <OrderShipmentSummary
                     shipment={shipment}
@@ -138,9 +138,11 @@ export function AccountOrderDetails() {
                     shipmentCount={shipmentDetails.length}
                     compact
                   />
-                  {shipment
-                    ? <OrderTrackingTimeline order={order} shipment={shipment} isMobile={isMobile} compact />
-                    : <p className="ws-muted">Tracking details will appear when this shipment ships.</p>}
+                  {cancelled
+                    ? <p className="ws-muted">Cancelled</p>
+                    : shipment
+                      ? <OrderTrackingTimeline order={order} shipment={shipment} isMobile={isMobile} compact />
+                      : <p className="ws-muted">Tracking details will appear when this shipment ships.</p>}
                 </div>
               )) : <p className="ws-empty">Tracking details will appear when this order ships.</p>}
             </section>

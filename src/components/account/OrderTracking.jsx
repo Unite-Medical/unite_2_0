@@ -1,5 +1,6 @@
 import { D } from '../../tokens.js';
 import { fmt } from '../../lib/format.js';
+import { shipmentMetricsLabel } from '../../lib/shipmentMetrics.js';
 
 export const SHIPMENT_PROGRESSION = [
   { status: 'label_created', label: 'Label printed', sub: 'our WMS issued tracking' },
@@ -19,10 +20,11 @@ export function shipmentProgressIndex(status) {
 }
 
 export function OrderShipmentSummary({ shipment, plan, items = [], shipmentIndex = 1, shipmentCount = 1, compact = false }) {
+  const shipmentMetrics = shipmentMetricsLabel(shipment);
   return (
     <div style={{ padding: compact ? '12px 0' : 24, background: compact ? 'transparent' : D.card, borderRadius: compact ? 0 : 16, border: compact ? 'none' : `1px solid ${D.line}` }}>
       <div style={{ fontFamily: D.mono, fontSize: 10, letterSpacing: 1, color: D.plum }}>SHIPMENT {shipmentIndex} OF {shipmentCount}</div>
-      <div style={{ fontFamily: D.display, fontSize: 22, letterSpacing: -0.3, marginTop: 8 }}>{shipment?.cartons || '—'} cartons · {shipment?.weight_lbs || '—'} lbs</div>
+      {shipmentMetrics && <div style={{ fontFamily: D.display, fontSize: 22, letterSpacing: -0.3, marginTop: 8 }}>{shipmentMetrics}</div>}
       <div style={{ fontSize: 13, color: D.ink2, marginTop: 6 }}>{items.length} lines · {items.reduce((total, item) => total + Number(item.qty || 0), 0)} units</div>
       {plan && (
         <div style={{ fontSize: 13, color: D.ink2, marginTop: 6 }}>

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { D } from '../tokens.js';
+import { cartStore } from '../store/cart.js';
 import { Nav } from '../components/layout/Nav.jsx';
 import { auth } from '../lib/auth.js';
 import { db } from '../lib/db.js';

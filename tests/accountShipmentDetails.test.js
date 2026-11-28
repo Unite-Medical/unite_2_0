@@ -44,3 +44,52 @@ test('only a single-shipment order falls back to all order items', () => {
   assert.deepEqual(single[0].items, items);
   assert.deepEqual(split.map((detail) => detail.items), [[], []]);
 });
+
+test('shipment plan IDs keep later split shipments from being assigned by position', () => {
+  const order = {
+    shipment_plan: [
+      { id: 'plan-1', items: [{ sku: 'SKU-A', qty: 1 }] },
+      { id: 'plan-2', items: [{ sku: 'SKU-B', qty: 1 }] },
+    ],
+  };
+  const shipment = { id: 'shipment-2', shipment_plan_id: 'plan-2' };
+
+  const details = accountShipmentDetails(order, [shipment], []);
+
+  assert.equal(details[0].shipment, null);
+  assert.equal(details[1].shipment, shipment);
+});
+
+test('shipments assigned to unknown plan IDs stay in the unmatched trailing entries', () => {
+  const order = { shipment_plan: [{ id: 'plan-1' }, { id: 'plan-2' }] };
+  const shipment = { id: 'shipment-unknown', shipment_plan_id: 'plan-unknown' };
+
+  const details = accountShipmentDetails(order, [shipment], []);
+
+  assert.deepEqual(details.map(({ plan, shipment: matched }) => ({
+    planId: plan?.id || null,
+    shipmentId: matched?.id || null,
+  })), [
+    { planId: 'plan-1', shipmentId: null },
+    { planId: 'plan-2', shipmentId: null },
+    { planId: null, shipmentId: 'shipment-unknown' },
+  ]);
+});
+
+test('unidentified shipments use positional matching only when plan and shipment counts match', () => {
+  const order = { shipment_plan: [{ id: 'plan-1' }, { id: 'plan-2' }] };
+  const shipments = [{ id: 'shipment-1' }, { id: 'shipment-2' }];
+
+  const details = accountShipmentDetails(order, shipments, []);
+
+  assert.deepEqual(details.map(({ shipment }) => shipment.id), ['shipment-1', 'shipment-2']);
+});
+
+test('cancelled shipment plans are marked instead of pending tracking', () => {
+  const [detail] = accountShipmentDetails({
+    shipment_plan: [{ id: 'plan-cancelled', status: 'cancelled' }],
+  });
+
+  assert.equal(detail.cancelled, true);
+  assert.equal(detail.plan.status, 'cancelled');
+});
