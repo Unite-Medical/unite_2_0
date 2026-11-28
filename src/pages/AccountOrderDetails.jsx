@@ -6,6 +6,7 @@ import { OrderStatusBadges } from '../components/account/OrderStatusBadges.jsx';
 import { auth } from '../lib/auth.js';
 import { db } from '../lib/db.js';
 import { fmt } from '../lib/format.js';
+import { accountShipmentDetails } from '../lib/accountShipmentDetails.js';
 import { buildReorder, addReorderLinesToCart } from '../lib/reorder.js';
 import { useSEO } from '../lib/seo.js';
 import { useViewport } from '../lib/viewport.js';
@@ -32,6 +33,7 @@ export function AccountOrderDetails() {
   const scopedOrderId = order?.id || '__none__';
   const items = db.useTable('order_items', { where: { order_id: scopedOrderId } });
   const shipments = db.useTable('shipments', { where: { order_id: scopedOrderId } });
+  const shipmentDetails = order ? accountShipmentDetails(order, shipments, items) : [];
   const invoices = db.useTable('invoices', { where: { order_id: scopedOrderId } });
   const address = order?.ship_to_address_id ? db.get('addresses', order.ship_to_address_id) : null;
   const shipTo = address && String(address.org_id || '') === orgId ? address : null;
@@ -125,11 +127,20 @@ export function AccountOrderDetails() {
             </div>
 
             <section className="ws-card">
-              <h2>Tracking</h2>
-              {shipments.length ? shipments.map((shipment, index) => (
-                <div className="ws-details" key={shipment.id}>
-                  <OrderShipmentSummary shipment={shipment} items={items} shipmentIndex={index + 1} shipmentCount={shipments.length} compact />
-                  <OrderTrackingTimeline order={order} shipment={shipment} isMobile={isMobile} compact />
+              <h2>Tracking &amp; fulfillment</h2>
+              {shipmentDetails.length ? shipmentDetails.map(({ plan, shipment, items: shipmentItems }, index) => (
+                <div className="ws-details" key={shipment?.id || plan?.id || index}>
+                  <OrderShipmentSummary
+                    shipment={shipment}
+                    plan={plan}
+                    items={shipmentItems}
+                    shipmentIndex={index + 1}
+                    shipmentCount={shipmentDetails.length}
+                    compact
+                  />
+                  {shipment
+                    ? <OrderTrackingTimeline order={order} shipment={shipment} isMobile={isMobile} compact />
+                    : <p className="ws-muted">Tracking details will appear when this shipment ships.</p>}
                 </div>
               )) : <p className="ws-empty">Tracking details will appear when this order ships.</p>}
             </section>

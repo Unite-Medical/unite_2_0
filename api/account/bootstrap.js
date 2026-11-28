@@ -51,7 +51,7 @@ export default async function handler(req, res) {
       order_items: orderItems.filter((row) => orderIds.has(row.order_id)).map((row) => pick(row, ['id', 'order_id', 'customer_id', 'sku', 'name', 'qty', 'unit_price', 'ext_price', 'status'])),
       invoices: invoices.filter((row) => row.customer_id === organization.id || orderIds.has(row.order_id)).map((row) => pick(row, ['id', 'order_id', 'customer_id', 'amount', 'balance', 'paid_amount', 'terms', 'status', 'due_date', 'paid_at', 'payment_url', 'created_at'])),
       quotes: quotes.filter((row) => row.customer_id === organization.id).map((row) => pick(row, ['id', 'customer_id', 'status', 'revision', 'valid_until', 'subtotal', 'shipping_cost', 'tax', 'total', 'customer_po', 'payment_terms', 'accepted_at', 'created_at'])),
-      shipments: shipments.filter((row) => orderIds.has(row.order_id)).map((row) => pick(row, ['id', 'order_id', 'status', 'carrier', 'tracking_number', 'shipped_at', 'delivered_at', 'eta', 'cartons', 'weight_lbs', 'warehouse_id', 'events'])),
+      shipments: shipments.filter((row) => orderIds.has(row.order_id)).map((row) => pick(row, ['id', 'order_id', 'shipment_plan_id', 'status', 'carrier', 'tracking_number', 'shipped_at', 'delivered_at', 'eta', 'cartons', 'weight_lbs', 'warehouse_id', 'events'])),
     };
     logEvent('account.bootstrap', 'served', { user_id: session.user_id, org_id: organization.id, orders: payload.orders.length });
     return sendJson(res, 200, payload);
