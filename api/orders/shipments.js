@@ -60,7 +60,7 @@ export default async function handler(req,res){
     if(input.action==='handoff'&&plan.record?.status==='shipped'){
       try{
         const recipient=await resolveOrderIntercomRecipient(sql,plan.order);
-        const event=recipient&&buildOrderShippedEvent({order:plan.order,shipment:plan.record,...recipient,createdAt:plan.record.updated_at||at});
+        const event=recipient&&buildOrderShippedEvent({order:plan.order,shipment:plan.record,...recipient,createdAt:plan.record.handed_off_at||at});
         if(event)await trackIntercomEvent(event);
       }catch{}
     }

@@ -38,7 +38,7 @@ export default async function handler(req, res) {
           order: result.order,
           shipment: result.shipment,
           ...recipient,
-          createdAt: result.shipment.updated_at || result.order.shipped_at,
+          createdAt: result.shipment.handed_off_at || result.order.shipped_at,
         });
         if (event) await trackIntercomEvent(event);
       } catch {}
