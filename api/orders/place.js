@@ -8,6 +8,7 @@ import { logEvent, readRawBody, sendJson } from '../_lib/http.js';
 import { createHostedOrderPayment } from '../_lib/stripeOrders.js';
 import { releasePaidOrder } from '../_lib/orderLifecycle.js';
 import { createOrderLabel } from '../_lib/orderShipping.js';
+import { buildOrderPlacedEvent, trackIntercomEvent } from '../_lib/intercomEvents.js';
 
 async function rowsFor(sql, table) {
   const rows = await sql`SELECT data FROM um_rows WHERE tbl=${table} AND deleted=false`;
@@ -221,6 +222,16 @@ export default async function handler(req, res) {
       return sendJson(res, 200, { ok: true, duplicate: true, order: publicOrder(ensuredWinner.order), payment: ensuredWinner.payment || null });
     }
     const ensured = await ensureOrderPayment(sql, order, orderItems);
+    try {
+      const event = buildOrderPlacedEvent({
+        order: ensured.order || order,
+        userId: session.user_id,
+        email: session.email,
+        itemCount: orderItems.length,
+        createdAt: ensured.order?.placed_at || order.placed_at,
+      });
+      if (event) await trackIntercomEvent(event);
+    } catch {}
     logEvent('orders.place', 'created', { order_id: order.id, user_id: session.user_id, org_id: session.org_id, total: order.total, payment: ensured.payment?.ok || false });
     return sendJson(res, 201, {
       ok: true,

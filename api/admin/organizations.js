@@ -2,6 +2,11 @@ import crypto from 'node:crypto';
 import { neon } from '@neondatabase/serverless';
 import { authorizeLiveRequest } from '../_lib/auth.js';
 import { readRawBody, sendJson } from '../_lib/http.js';
+import {
+  buildAccountApprovedEvent,
+  findIntercomCustomerProfile,
+  trackIntercomEvent,
+} from '../_lib/intercomEvents.js';
 
 const TIERS = new Set(['A', 'B', 'C']);
 const TERMS = new Set(['ach', 'card', 'wire', 'net15', 'net30', 'net60', 'mspv']);
@@ -103,6 +108,17 @@ export default async function handler(req, res) {
       return queries;
     });
     if (!results[0]?.length) return sendJson(res, 409, { error: 'organization_changed_retry' });
+    if (rows[0]?.data?.approval_status !== 'approved' && plan.organization.approval_status === 'approved') {
+      try {
+        const profile = await findIntercomCustomerProfile(sql, orgId, plan.organization.contact_email);
+        const event = profile && buildAccountApprovedEvent({
+          organization: plan.organization,
+          profile,
+          createdAt: plan.organization.updated_at,
+        });
+        if (event) await trackIntercomEvent(event);
+      } catch {}
+    }
     return sendJson(res, 200, { ok: true, organization: plan.organization });
   } catch {
     return sendJson(res, 500, { error: 'organization_update_failed' });
