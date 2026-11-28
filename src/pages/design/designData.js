@@ -11,7 +11,9 @@ import { cartStore } from '../../store/cart.js';
 export const PHONE = '833.868.6483';
 export const PHONE_HREF = 'tel:+18338686483';
 
-export const imageFor = (p) => p?.hero_image || p?.images?.[0] || PRODUCT_IMG[p?.sku] || null;
+const STUDIO = new Set(['APN 3001', 'VA1S50S', 'WFLUAB-POC-25', 'PWB6061-XS-T', 'AM150', '21IN-1003000008-B', 'RA2-E02401', '6935299', 'PWB6061-XS-S', 'BC3349-1', 'LO2742']);
+export const studioImage = (sku) => (STUDIO.has(sku) ? `/images/design-lab/products/${sku.replace(/ /g, '_')}.webp` : null);
+export const imageFor = (p) => studioImage(p?.sku) || p?.hero_image || p?.images?.[0] || PRODUCT_IMG[p?.sku] || null;
 
 export const CATEGORY_META = {
   'Bracing & Orthotics': { short: 'Bracing', blurb: 'Ankle, knee, back and walking boots.', image: '/images/design-lab/cat-bracing.webp' },
@@ -101,7 +103,7 @@ export function useDesignProduct(sku) {
   const internal = session && !['customer', 'distributor'].includes(session.role);
   const sourcing = product?.quote_only || selectedVariant?.available === false || internal;
   const quotePath = sourcing ? `/quote?sku=${encodeURIComponent(priceSku)}&path=source` : `/portal/quote?sku=${encodeURIComponent(priceSku)}&qty=${qty}`;
-  const gallery = product ? [...new Set((product.images?.length ? product.images : [PRODUCT_IMG[product.sku]]).filter(Boolean))] : [];
+  const gallery = product ? [...new Set([studioImage(product.sku), ...(product.images?.length ? product.images : [PRODUCT_IMG[product.sku]])].filter(Boolean))] : [];
   const category = product ? categorize(product) : '';
   const related = product ? STOREFRONT_PRODUCTS.filter((p) => p.sku !== product.sku && categorize(p) === category && imageFor(p)).slice(0, 4) : [];
   const credentials = product ? [[product.pdac_approved, 'PDAC approved'], [product.fda_registered, 'FDA registered'], [product.taa_compliant, 'TAA compliant'], [product.latex_free, 'Latex-free'], [product.country_of_origin === 'US', 'Made in USA']].filter(([v]) => v).map(([, l]) => l) : [];
