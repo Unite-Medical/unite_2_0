@@ -10,7 +10,7 @@ function orderIdFrom(pathname) {
 }
 
 function productNameFrom(title = '') {
-  const name = String(title).split(/\s\|\s/)[0].trim();
+  const name = String(title).split(/\s[|·]\s/)[0].trim();
   return name && !/^unite medical$/i.test(name) ? name : 'this product';
 }
 
