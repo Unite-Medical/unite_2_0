@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { auth } from '../../lib/auth.js';
 import { createMessenger, messengerAllowed } from '../../lib/intercomMessenger.js';
+import { nudgeAllowed, nudgeFor, recordNudge } from '../../lib/proactiveNudges.js';
+
+const storage = (name) => { try { return window[name]; } catch { return null; } };
+const nudgeStores = () => ({ local: storage('localStorage'), session: storage('sessionStorage') });
 
 let messenger;
 
@@ -11,7 +15,8 @@ export function IntercomMessenger() {
   const [requested, setRequested] = useState(false);
   const [messengerBooted, setMessengerBooted] = useState(false);
   const messengerBootedRef = useRef(false);
-  const openPending = useRef(false);
+  const openPending = useRef(null);
+  const [nudge, setNudge] = useState(null);
   const allowed = messengerAllowed(window.location);
   const customer = ['customer', 'distributor'].includes(session?.role);
   const principal = session ? `${session.user_id}:${session.org_id}:${session.role}:${session.session_revision || 0}` : 'anonymous';
@@ -76,7 +81,11 @@ export function IntercomMessenger() {
       }
       messengerBootedRef.current = messenger.isActive();
       setMessengerBooted(messengerBootedRef.current);
-      if (openPending.current) { window.Intercom?.('show'); openPending.current = false; }
+      if (openPending.current) {
+        const { message } = openPending.current;
+        window.Intercom?.(message ? 'showNewMessage' : 'show', ...(message ? [message] : []));
+        openPending.current = null;
+      }
       if (customer) identityTimer = setInterval(refreshIdentity, 50 * 60 * 1000);
     };
     boot();
@@ -108,13 +117,64 @@ export function IntercomMessenger() {
     const timer = setInterval(refresh, 10 * 60 * 1000);
     return () => { controller.abort(); clearInterval(timer); };
   }, [pathname, search, hash, principal, customer, requested, allowed, messengerBooted]);
-  return allowed ? (
-    <button className={`um-chat-launcher${pathname === '/' ? ' is-home' : ''}`} onClick={() => {
-      if (requested) window.Intercom?.('show');
-      else { openPending.current = true; setRequested(true); }
-    }} aria-label="Chat with Unite">
-      <img src="/brand/unite-intercom-launcher.png" width="36" height="36" alt="" aria-hidden="true" />
-      <span className="um-chat-label">Chat with Unite</span>
-    </button>
-  ) : null;
+  useEffect(() => {
+    setNudge(null);
+    if (!allowed || requested) return undefined;
+    const candidate = nudgeFor({ pathname, role: session?.role, name: session?.name, documentTitle: document.title });
+    if (!candidate || !nudgeAllowed(candidate.id, nudgeStores())) return undefined;
+    const timer = setTimeout(() => {
+      if (document.visibilityState === 'hidden' || !nudgeAllowed(candidate.id, nudgeStores())) return;
+      const current = nudgeFor({ pathname, role: session?.role, name: session?.name, documentTitle: document.title }) || candidate;
+      recordNudge('shown', current.id, nudgeStores());
+      setNudge(current);
+    }, candidate.delay);
+    return () => clearTimeout(timer);
+  }, [pathname, allowed, requested, session?.role, session?.name]);
+  const openChat = (message) => {
+    recordNudge('chat', nudge?.id, nudgeStores());
+    setNudge(null);
+    if (requested && messenger?.isActive()) {
+      if (message) window.Intercom?.('showNewMessage', message);
+      else window.Intercom?.('show');
+    } else {
+      openPending.current = { message };
+      setRequested(true);
+    }
+  };
+  const dismissNudge = () => {
+    recordNudge('dismissed', nudge?.id, nudgeStores());
+    setNudge(null);
+  };
+  if (!allowed) return null;
+  return (
+    <div className={`um-chat-dock${pathname === '/' ? ' is-home' : ''}`}>
+      {nudge && (
+        <section className="um-chat-nudge" role="dialog" aria-labelledby="um-chat-nudge-title" aria-describedby="um-chat-nudge-body">
+          <header className="um-chat-nudge-head">
+            <span className="um-chat-avatar" aria-hidden="true"><img src="/brand/unite-intercom-launcher.png" width="22" height="22" alt="" /></span>
+            <span className="um-chat-nudge-from"><strong>Unite assistant</strong><span><i aria-hidden="true" /> Online now</span></span>
+            <button type="button" className="um-chat-nudge-close" onClick={dismissNudge} aria-label="Dismiss message">
+              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
+            </button>
+          </header>
+          <button type="button" className="um-chat-nudge-copy" onClick={() => openChat()}>
+            <strong id="um-chat-nudge-title">{nudge.title}</strong>
+            <span id="um-chat-nudge-body">{nudge.body}</span>
+          </button>
+          <div className="um-chat-nudge-chips">
+            {nudge.chips.map((chip) => (
+              <button type="button" key={chip.label} onClick={() => openChat(chip.message)}>{chip.label}</button>
+            ))}
+          </div>
+        </section>
+      )}
+      <button type="button" className="um-chat-launcher" onClick={() => openChat()} aria-label="Chat with Unite">
+        <span className="um-chat-launcher-mark" aria-hidden="true">
+          <img src="/brand/unite-intercom-launcher.png" width="28" height="28" alt="" />
+          <i />
+        </span>
+        <span className="um-chat-label"><strong>Chat with Unite</strong><span>Replies in seconds</span></span>
+      </button>
+    </div>
+  );
 }
