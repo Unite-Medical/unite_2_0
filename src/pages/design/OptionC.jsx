@@ -108,7 +108,7 @@ export function ProductC() {
         </div>
       </section>
       <ProductB2B d={d} className="is-c" />
-      <section className="c-section c-ship c-ship-slim" data-reveal><div className="c-ship-media"><img data-parallax="0.1" src={inUseImage(p.sku) || CREATIVE('warehouse')} alt="" loading="lazy" /></div><div><span className="c-tag c-tag-soft">Ships today</span><h2>Order by 2pm ET, it leaves Georgia today.</h2><p>Need a pallet or a standing order? <Link className="c-link" to={d.quotePath}>Get volume pricing <Arrow /></Link></p></div></section>
+      <section className="c-section c-ship c-ship-slim" data-reveal><div className="c-ship-media"><img data-parallax="0.1" src={inUseImage(p.sku) || CREATIVE('warehouse')} alt="" loading="lazy" /></div><div><Cutoff className="c-ship-cutoff" /><h2>Order by 2pm ET, it leaves Georgia today.</h2><p>Need a pallet or a standing order? <Link className="c-link" to={d.quotePath}>Get volume pricing <Arrow /></Link></p></div></section>
       {d.related.length > 0 && <section className="c-section"><div className="c-head c-head-row"><h2>Often ordered together</h2></div><div className="c-rail">{d.related.map((r) => <ProductCard key={r.sku} product={r} option={O} className="dl-card c-card" />)}</div></section>}
       <div className={`cp-sticky ${sticky ? 'is-on' : ''}`} aria-hidden={!sticky}><div className="dl-wrap"><span className="cp-sticky-name">{d.gallery[0] && <img src={d.gallery[0]} alt="" />}<b>{p.name}</b></span><span className="cp-sticky-price">{d.hasPrice ? fmt.money(d.price) : 'Business pricing'}</span>{cta}</div></div>
     </main><HomepageFooter /></div>

@@ -49,7 +49,7 @@ export function QuickOrder({ option, className = '' }) {
       </div>
       <div className="dl-qo-box">
         <label htmlFor={`qo-${option}`} className="dl-sr">SKUs and quantities</label>
-        <textarea id={`qo-${option}`} value={text} onChange={(e) => { setText(e.target.value); setDone(0); }} rows={5} placeholder={'APN 3001, 20\nVA1S50S-M 6\nWFLUAB-POC-25 x4'} />
+        <textarea spellCheck={false} autoCorrect="off" autoCapitalize="characters" id={`qo-${option}`} value={text} onChange={(e) => { setText(e.target.value); setDone(0); }} rows={5} placeholder={'APN 3001, 20\nVA1S50S-M 6\nWFLUAB-POC-25 x4'} />
         {rows.length > 0 && (
           <ul className="dl-qo-rows" aria-live="polite">
             {rows.slice(0, 6).map((r) => <li key={r.line} className={r.hit ? 'ok' : 'miss'}><span>{r.hit ? (r.hit.variant?.title ? `${r.hit.product.name} · ${r.hit.variant.title}` : r.hit.product.name) : r.code}</span><b>{r.hit ? `× ${r.qty}` : 'Not stocked, we’ll source it'}</b></li>)}
