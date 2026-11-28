@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { D } from '../tokens.js';
 import { Nav } from '../components/layout/Nav.jsx';
 import { Icon } from '../components/shared/Icon.jsx';
@@ -19,6 +19,7 @@ function tierLabel(qty) {
 
 export function Cart() {
   const navigate = useNavigate();
+  const location = useLocation();
   const cart = useCart();
   const session = auth.use();
   const organization = db.useRow('organizations', session?.org_id || '__anonymous__');
@@ -34,6 +35,7 @@ export function Cart() {
   const items = cart.items;
   const subtotal = cart.subtotal;
   const totalQty = cart.count;
+  const reorderSkipped = [...new Set(Array.isArray(location.state?.reorderSkipped) ? location.state.reorderSkipped.filter(Boolean) : [])];
 
 
   if (!commerce.can_use_cart) {
@@ -65,6 +67,11 @@ export function Cart() {
         </div>
       </main>
       <div style={{ maxWidth: 1360, margin: '0 auto', padding: `${isMobile ? 28 : 44}px ${padX}px ${isMobile ? 64 : 80}px`, display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 420px', gap: isMobile ? 22 : 36 }}>
+        {reorderSkipped.length > 0 && (
+          <div role="status" style={{ gridColumn: '1 / -1', padding: 14, background: D.card, border: `1px solid ${D.line}`, borderLeft: `3px solid ${D.terra}`, borderRadius: 6, fontSize: 13, color: D.ink2 }}>
+            Unavailable items skipped: {reorderSkipped.join(', ')}. The rest of the order has been added to your cart.
+          </div>
+        )}
         <div>
           {items.length === 0 && (
             <div style={{ background: D.card, border: `1px dashed ${D.line}`, borderRadius: 14, padding: 48, textAlign: 'center' }}>

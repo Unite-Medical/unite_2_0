@@ -9,6 +9,7 @@
 import { db } from './db.js';
 import { uid } from './format.js';
 import { resolveCustomerPrice } from './customerPricing.js';
+import { cartStore } from '../store/cart.js';
 
 function repriceLines(org, lines) {
   return lines.map((l) => {
@@ -34,6 +35,14 @@ function repriceLines(org, lines) {
 export function buildReorder(orderId, org) {
   const items = db.list('order_items', { where: { order_id: orderId } });
   return repriceLines(org, items.map((it) => ({ sku: it.sku, name: it.name, qty: it.qty, prior_unit_price: it.unit_price })));
+}
+
+export function addReorderLinesToCart(lines) {
+  const skipped = [];
+  for (const line of lines || []) {
+    if (!cartStore.add(line.sku, line.qty)?.ok) skipped.push(line.sku);
+  }
+  return [...new Set(skipped)];
 }
 
 /** Re-priced cart from a saved list. */

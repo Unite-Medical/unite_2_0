@@ -1,9 +1,10 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { D } from '../tokens.js';
 import { Nav } from '../components/layout/Nav.jsx';
 import { Footer } from '../components/layout/Footer.jsx';
 import { PageHead } from '../components/layout/PageHead.jsx';
+import { Badge } from '../components/ui/badge.jsx';
 import { auth } from '../lib/auth.js';
 import { db } from '../lib/db.js';
 import { fmt } from '../lib/format.js';
@@ -13,10 +14,25 @@ import { postWorkspace } from '../lib/workspaceRequest.js';
 import { customerBillingSummary } from '../lib/customerAccountPresentation.js';
 import '../styles/customer-account-review.css';
 
-const TABS = ['Profile', 'Team & access', 'Saved addresses', 'Billing & terms', 'Integrations', 'Audit log'];
+const TABS = ['Profile', 'Team & access', 'Saved addresses', 'Payment methods', 'Billing & terms', 'Integrations', 'Audit log'];
+const TAB_HASHES = {
+  Profile: 'profile',
+  'Team & access': 'team',
+  'Saved addresses': 'addresses',
+  'Payment methods': 'payment',
+  'Billing & terms': 'billing',
+  Integrations: 'integrations',
+  'Audit log': 'audit',
+};
+const HASH_TABS = Object.fromEntries(Object.entries(TAB_HASHES).map(([tab, hash]) => [hash, tab]));
+
+function tabForHash(hash) {
+  return HASH_TABS[String(hash || '').replace(/^#/, '')] || 'Profile';
+}
 
 export function AccountSettings() {
   const navigate = useNavigate();
+  const location = useLocation();
   const session = auth.use();
   const { isMobile } = useViewport();
   const padX = isMobile ? 20 : 40;
@@ -32,7 +48,7 @@ export function AccountSettings() {
   const billing = customerBillingSummary(paymentMethods, orgId);
   const [saving, setSaving] = useState(false);
   const [profileNotice, setProfileNotice] = useState('');
-  const [tab, setTab] = useState('Profile');
+  const [tab, setTab] = useState(() => tabForHash(location.hash));
   const [name, setName] = useState(profile?.name || '');
   const [title, setTitle] = useState(profile?.title || '');
   const [editing, setEditing] = useState(false);
@@ -40,6 +56,10 @@ export function AccountSettings() {
   const [addressKey, setAddressKey] = useState('');
   const [addressBusy, setAddressBusy] = useState(false);
   const [addressNotice, setAddressNotice] = useState('');
+
+  useEffect(() => {
+    setTab(tabForHash(location.hash));
+  }, [location.hash]);
 
   if (!session) {
     return (
@@ -84,6 +104,11 @@ export function AccountSettings() {
     finally { setAddressBusy(false); }
   }
 
+  function selectTab(section) {
+    setTab(section);
+    navigate({ pathname: location.pathname, search: location.search, hash: `#${TAB_HASHES[section]}` });
+  }
+
   return (
     <div className="customer-account-settings" style={{ background: D.paper, fontFamily: D.sans, color: D.ink, minHeight: '100vh' }}>
       <Nav />
@@ -92,7 +117,7 @@ export function AccountSettings() {
         <div style={{ maxWidth: 1360, margin: '0 auto', padding: `24px ${padX}px ${isMobile ? 56 : 64}px`, display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '240px 1fr', gap: isMobile ? 18 : 32 }}>
           <nav aria-label="Settings sections" className={isMobile ? 'um-scroll-x' : ''} style={isMobile ? { display: 'flex', gap: 6, paddingBottom: 6 } : undefined}>
             {TABS.map((s) => (
-              <button key={s} onClick={() => setTab(s)} aria-current={tab === s ? 'page' : undefined} style={{ display: isMobile ? 'inline-block' : 'block', width: isMobile ? 'auto' : '100%', textAlign: 'left', padding: isMobile ? '8px 14px' : '11px 14px', borderRadius: isMobile ? 999 : 8, fontSize: 13, background: tab === s ? D.plum : (isMobile ? D.card : 'transparent'), color: tab === s ? D.paper : D.ink2, fontWeight: tab === s ? 600 : 500, cursor: 'pointer', marginBottom: isMobile ? 0 : 2, border: isMobile ? `1px solid ${tab === s ? D.plum : D.line}` : 'none', fontFamily: D.sans, whiteSpace: 'nowrap' }}>{s}</button>
+              <button key={s} onClick={() => selectTab(s)} aria-current={tab === s ? 'page' : undefined} style={{ display: isMobile ? 'inline-block' : 'block', width: isMobile ? 'auto' : '100%', textAlign: 'left', padding: isMobile ? '8px 14px' : '11px 14px', borderRadius: isMobile ? 999 : 8, fontSize: 13, background: tab === s ? D.plum : (isMobile ? D.card : 'transparent'), color: tab === s ? D.paper : D.ink2, fontWeight: tab === s ? 600 : 500, cursor: 'pointer', marginBottom: isMobile ? 0 : 2, border: isMobile ? `1px solid ${tab === s ? D.plum : D.line}` : 'none', fontFamily: D.sans, whiteSpace: 'nowrap' }}>{s}</button>
             ))}
           </nav>
 
@@ -139,6 +164,7 @@ export function AccountSettings() {
             )}
 
             {tab === 'Saved addresses' && (
+              <div id="addresses">
               <Card title="Addresses" action={<button disabled={addressBusy || Boolean(addressDraft)} onClick={addAddress} style={{ background: D.plum, color: D.paper, border: 'none', padding: '8px 16px', borderRadius: 4, fontSize: 12, cursor: 'pointer' }}>+ Add address</button>}>
                 {addressNotice && <p role={addressNotice.startsWith('Not saved')?'alert':'status'}>{addressNotice}</p>}
                 {addressDraft && <form onSubmit={saveAddress} className="customer-address-form">
@@ -156,6 +182,11 @@ export function AccountSettings() {
                   ))}
                 </div>
               </Card>
+              </div>
+            )}
+
+            {tab === 'Payment methods' && (
+              <div id="payment"><PaymentMethodsPanel /></div>
             )}
 
             {tab === 'Billing & terms' && (
@@ -208,6 +239,72 @@ export function AccountSettings() {
       <Footer />
     </div>
   );
+}
+
+function PaymentMethodsPanel() {
+  const [cards, setCards] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/account/payment-methods', { credentials: 'include' })
+      .then(async (response) => {
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(body.error || 'payment_methods_unavailable');
+        return Array.isArray(body.cards) ? body.cards : [];
+      })
+      .then((savedCards) => { if (active) { setCards(savedCards); setError(''); } })
+      .catch((requestError) => { if (active) setError(paymentMethodError(requestError)); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  async function manageCards() {
+    setBusy(true);
+    setError('');
+    try {
+      const response = await fetch('/api/account/payment-methods', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'portal' }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || 'payment_methods_unavailable');
+      const portalUrl = new URL(body.url);
+      if (portalUrl.protocol !== 'https:') throw new Error('billing_portal_unavailable');
+      window.location.assign(portalUrl.href);
+    } catch (requestError) {
+      setError(paymentMethodError(requestError));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card title="Payment methods" action={<button onClick={manageCards} disabled={busy} style={{ background: D.plum, color: D.paper, border: 'none', padding: '8px 16px', borderRadius: 4, fontSize: 12, cursor: busy ? 'wait' : 'pointer' }}>{busy ? 'Opening…' : 'Add or manage cards'}</button>}>
+      {error && <p role="alert" style={{ color: D.terra }}>{error}</p>}
+      {loading ? <p role="status" style={{ color: D.ink2 }}>Loading saved cards…</p>
+        : !error && cards.length === 0 ? <p>No saved cards yet. Cards you use at checkout can be saved here.</p>
+          : cards.map((card, index) => (
+            <div key={card.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, padding: '14px 0', borderTop: index === 0 ? 'none' : `1px solid ${D.line}` }}>
+              <div>
+                <div style={{ fontSize: 14, fontWeight: 600 }}>{card.brand ? `${card.brand[0].toUpperCase()}${card.brand.slice(1)}` : 'Card'} · •••• {card.last4}</div>
+                <div style={{ fontSize: 12, color: D.ink2, marginTop: 4 }}>Expires {String(card.exp_month || '').padStart(2, '0')}/{card.exp_year || '—'}</div>
+              </div>
+              {card.is_default && <Badge tone="good">Default</Badge>}
+            </div>
+          ))}
+    </Card>
+  );
+}
+
+function paymentMethodError(error) {
+  if (error.message === 'stripe_not_configured') return 'Saved payment methods are unavailable because Stripe is not configured. Contact Unite for help.';
+  if (error.message === 'customer_sign_in_required') return 'Please sign in again to view your saved payment methods.';
+  return 'Saved payment methods could not be loaded. Please try again or contact Unite.';
 }
 
 function Card({ title, action, children }) {

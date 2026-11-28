@@ -20,6 +20,9 @@ export function IntercomMessenger() {
     const onStorage = (event) => {
       if (['um.session.v1', 'um.logout.pending.v1'].includes(event.key)) {
         messenger?.reset();
+        messengerBootedRef.current = false;
+        setMessengerBooted(false);
+        setRequested(false);
         auth.bootstrap();
       }
     };
