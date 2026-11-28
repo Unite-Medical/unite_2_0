@@ -44,3 +44,8 @@ test('survives unavailable storage', () => {
   assert.equal(nudgeAllowed('catalog-help', { local: broken, session: broken }), true);
   assert.doesNotThrow(() => recordNudge('shown', 'catalog-help', { local: broken, session: broken }));
 });
+
+test('missing storage objects are treated as empty', () => {
+  assert.equal(nudgeAllowed('catalog-help', { local: null, session: null }), true);
+  assert.doesNotThrow(() => recordNudge('shown', 'catalog-help', { local: null, session: null }));
+});

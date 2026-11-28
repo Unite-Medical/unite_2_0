@@ -4,7 +4,8 @@ import { auth } from '../../lib/auth.js';
 import { createMessenger, messengerAllowed } from '../../lib/intercomMessenger.js';
 import { nudgeAllowed, nudgeFor, recordNudge } from '../../lib/proactiveNudges.js';
 
-const nudgeStores = () => ({ local: window.localStorage, session: window.sessionStorage });
+const storage = (name) => { try { return window[name]; } catch { return null; } };
+const nudgeStores = () => ({ local: storage('localStorage'), session: storage('sessionStorage') });
 
 let messenger;
 
