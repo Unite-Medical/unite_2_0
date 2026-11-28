@@ -140,6 +140,35 @@ test('Intercom fetch rejection and non-2xx responses do not throw', async () => 
   assert.deepEqual(failed, { ok: false, status: 503 });
 });
 
+test('Intercom event creates a missing contact and retries once', async () => {
+  const calls = [];
+  const responses = [{ ok: false, status: 404 }, { ok: true, status: 200 }, { ok: true, status: 202 }];
+  const result = await trackIntercomEvent({ userId: 'usr_new', email: 'new@example.com', eventName: 'account-approved' }, {
+    token: 'token',
+    environment: 'staging',
+    fetchImpl: async (url, options) => { calls.push({ url, body: JSON.parse(options.body) }); return responses.shift(); },
+  });
+  assert.deepEqual(result, { ok: true, status: 202 });
+  assert.deepEqual(calls.map((call) => call.url), [
+    'https://api.intercom.io/events',
+    'https://api.intercom.io/contacts',
+    'https://api.intercom.io/events',
+  ]);
+  assert.deepEqual(calls[1].body, { role: 'user', external_id: 'usr_new', email: 'new@example.com' });
+  assert.equal(calls[2].body.event_name, 'account-approved');
+});
+
+test('Intercom event does not retry when the contact cannot be created', async () => {
+  let count = 0;
+  const result = await trackIntercomEvent({ userId: 'usr_new', eventName: 'account-approved' }, {
+    token: 'token',
+    environment: 'staging',
+    fetchImpl: async () => (++count === 1 ? { ok: false, status: 404 } : { ok: false, status: 400 }),
+  });
+  assert.equal(count, 2);
+  assert.deepEqual(result, { ok: false, status: 404 });
+});
+
 test('order-placed builder uses the placing customer and order metadata', () => {
   const event = buildOrderPlacedEvent({
     order: { id: 'order-1', source_order_number: 'UM-1', total: 12.99, payment_status: 'paid' },
@@ -159,7 +188,7 @@ test('order-placed builder uses the placing customer and order metadata', () => 
   });
 });
 
-test('order-shipped builder uses the shipment tracking details and absolute track URL', () => {
+test('order-shipped builder uses the shipment tracking details and order details URL', () => {
   const event = buildOrderShippedEvent({
     order: { id: 'order/2', placed_by: 'usr_customer' },
     shipment: { carrier: 'fedex', tracking_number: '1Z123' },
@@ -170,7 +199,7 @@ test('order-shipped builder uses the shipment tracking details and absolute trac
     order_number: 'order/2',
     carrier: 'fedex',
     tracking_number: '1Z123',
-    track_url: 'https://staging.unitemedical.net/orders/order%2F2/track',
+    order_url: 'https://staging.unitemedical.net/account/orders/order%2F2',
   });
 });
 

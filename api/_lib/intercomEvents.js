@@ -1,4 +1,5 @@
 const EVENT_API_URL = 'https://api.intercom.io/events';
+const CONTACTS_API_URL = 'https://api.intercom.io/contacts';
 export const INTERCOM_STAGING_ORIGIN = 'https://staging.unitemedical.net';
 
 function optionalString(value) {
@@ -65,7 +66,7 @@ export function buildOrderShippedEvent({ order, shipment, userId, email, created
       order_number: order.order_number || order.source_order_number || order.id,
       carrier: optionalString(shipment?.carrier || order.carrier),
       tracking_number: optionalString(shipment?.tracking_number || order.tracking_number),
-      track_url: `${INTERCOM_STAGING_ORIGIN}/orders/${encodeURIComponent(String(order.id))}/track`,
+      order_url: `${INTERCOM_STAGING_ORIGIN}/account/orders/${encodeURIComponent(String(order.id))}`,
     },
     createdAt,
   });
@@ -181,16 +182,25 @@ export async function trackIntercomEvent(input = {}, options = {}) {
       ...(resolvedEmail ? { email: resolvedEmail } : {}),
       metadata: filteredMetadata(metadata),
     };
-    const response = await fetchImpl(EVENT_API_URL, {
+    const post = (url, payload) => fetchImpl(url, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${accessToken}`,
         'Intercom-Version': '2.11',
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(body),
+      body: JSON.stringify(payload),
       signal: AbortSignal.timeout(3000),
     });
+    let response = await post(EVENT_API_URL, body);
+    if (Number(response?.status) === 404) {
+      const contact = await post(CONTACTS_API_URL, {
+        role: 'user',
+        external_id: resolvedUserId,
+        ...(resolvedEmail ? { email: resolvedEmail } : {}),
+      });
+      if (contact?.ok || Number(contact?.status) === 409) response = await post(EVENT_API_URL, body);
+    }
     const status = Number(response?.status) || 0;
     logResult(eventName, status);
     return { ok: response?.ok === true, status };
