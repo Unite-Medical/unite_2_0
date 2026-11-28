@@ -117,7 +117,7 @@ export default async function handler(req, res) {
         quote: plan.quote,
         userId: profile.id,
         email: profile.email,
-        quoteUrl: `${INTERCOM_STAGING_ORIGIN}/q/${encodeURIComponent(plan.token)}`,
+        quoteUrl: `${INTERCOM_STAGING_ORIGIN}/account/quotes`,
         createdAt: plan.quote.issued_at,
       });
       if (event) await trackIntercomEvent(event);
