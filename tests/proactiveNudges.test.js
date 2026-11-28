@@ -14,6 +14,11 @@ test('picks a page-specific nudge and skips staff', () => {
   assert.equal(nudgeFor({ pathname: '/about' }), null);
 });
 
+test('keeps dashes in product names and ignores the bare site title', () => {
+  assert.equal(nudgeFor({ pathname: '/products/a', documentTitle: 'Gloves - X-Small - 100/box | Unite Medical' }).chips[0].message, "I'd like volume pricing for Gloves - X-Small - 100/box.");
+  assert.equal(nudgeFor({ pathname: '/products/a', documentTitle: 'Unite Medical' }).chips[0].message, "I'd like volume pricing for this product.");
+});
+
 test('shows at most one nudge per session', () => {
   const stores = { local: memory(), session: memory(), now: 1000 };
   assert.equal(nudgeAllowed('catalog-help', stores), true);

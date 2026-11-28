@@ -124,8 +124,9 @@ export function IntercomMessenger() {
     if (!candidate || !nudgeAllowed(candidate.id, nudgeStores())) return undefined;
     const timer = setTimeout(() => {
       if (document.visibilityState === 'hidden' || !nudgeAllowed(candidate.id, nudgeStores())) return;
-      recordNudge('shown', candidate.id, nudgeStores());
-      setNudge(candidate);
+      const current = nudgeFor({ pathname, role: session?.role, name: session?.name, documentTitle: document.title }) || candidate;
+      recordNudge('shown', current.id, nudgeStores());
+      setNudge(current);
     }, candidate.delay);
     return () => clearTimeout(timer);
   }, [pathname, allowed, requested, session?.role, session?.name]);
