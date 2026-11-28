@@ -159,7 +159,7 @@ test('order-placed builder uses the placing customer and order metadata', () => 
   });
 });
 
-test('order-shipped builder uses the shipment tracking details and absolute track URL', () => {
+test('order-shipped builder uses the shipment tracking details and order details URL', () => {
   const event = buildOrderShippedEvent({
     order: { id: 'order/2', placed_by: 'usr_customer' },
     shipment: { carrier: 'fedex', tracking_number: '1Z123' },
@@ -170,7 +170,7 @@ test('order-shipped builder uses the shipment tracking details and absolute trac
     order_number: 'order/2',
     carrier: 'fedex',
     tracking_number: '1Z123',
-    track_url: 'https://staging.unitemedical.net/orders/order%2F2/track',
+    order_url: 'https://staging.unitemedical.net/account/orders/order%2F2',
   });
 });
 

@@ -65,7 +65,7 @@ export function buildOrderShippedEvent({ order, shipment, userId, email, created
       order_number: order.order_number || order.source_order_number || order.id,
       carrier: optionalString(shipment?.carrier || order.carrier),
       tracking_number: optionalString(shipment?.tracking_number || order.tracking_number),
-      track_url: `${INTERCOM_STAGING_ORIGIN}/orders/${encodeURIComponent(String(order.id))}/track`,
+      order_url: `${INTERCOM_STAGING_ORIGIN}/account/orders/${encodeURIComponent(String(order.id))}`,
     },
     createdAt,
   });
