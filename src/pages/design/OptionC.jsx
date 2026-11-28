@@ -4,7 +4,7 @@ import { Nav } from '../../components/layout/Nav.jsx';
 import { HomepageFooter } from '../../components/layout/HomepageFooter.jsx';
 import { PARTNER_LOGOS } from '../../data/partnerLogos.js';
 import { fmt } from '../../lib/format.js';
-import { useCategories, useFeatured, useDesignProduct, PHONE, PHONE_HREF } from './designData.js';
+import { useCategories, useFeatured, useDesignProduct, CREATIVE, PHONE, PHONE_HREF } from './designData.js';
 import { SearchBox, ProductCard, Arrow, Check, QtyStepper } from './shared.jsx';
 import './design-lab.css';
 
@@ -30,10 +30,10 @@ export function HomeC() {
           <SearchBox option={O} className="c-search" placeholder="What are you looking for?" />
           <div className="c-main-actions"><Link className="dl-btn dl-btn-primary" to="/register">Open an account</Link><Link className="dl-btn" to="/catalog">Browse catalog</Link></div>
         </div>
-        <Link to="/catalog?cat=Bracing%20%26%20Orthotics" className="c-tile c-photo" style={{ backgroundImage: 'url(/images/redesign/ortho.webp)' }}><span className="c-tag">Bracing & orthotics</span><b>PDAC-coded bracing for DME <Arrow /></b></Link>
-        <Link to="/government" className="c-tile c-dark"><span className="c-tag">Government & VA</span><b>VA MSPV BPA<br />36C24123A0077</b><small>GSA and TAA-ready product <Arrow /></small></Link>
-        <Link to="/services/private-label" className="c-tile c-photo" style={{ backgroundImage: 'url(/images/homepage-2026/private-label-1600.webp)' }}><span className="c-tag">Private label</span><b>Your brand, our supply chain <Arrow /></b></Link>
-        <Link to="/account/reorder" className="c-tile c-mint"><span className="c-tag">Customers</span><b>Reorder in one click</b><small>Past orders, saved lists and tracking <Arrow /></small></Link>
+        <Link to="/catalog?cat=Bracing%20%26%20Orthotics" className="c-tile c-photo" style={{ backgroundImage: `url(${CREATIVE('cat-bracing')})` }}><span className="c-tag">Bracing & orthotics</span><b>PDAC-coded bracing for DME <Arrow /></b></Link>
+        <Link to="/government" className="c-tile c-dark c-gov" style={{ backgroundImage: `linear-gradient(180deg,rgba(11,33,27,.55),rgba(11,33,27,.92)),url(${CREATIVE('gov')})` }}><span className="c-tag">Government & VA</span><b>VA MSPV BPA<br />36C24123A0077</b><small>GSA and TAA-ready product <Arrow /></small></Link>
+        <Link to="/services/private-label" className="c-tile c-photo" style={{ backgroundImage: `url(${CREATIVE('private-label')})` }}><span className="c-tag">Private label</span><b>Your brand, our supply chain <Arrow /></b></Link>
+        <Link to="/account/reorder" className="c-tile c-mint c-photo-soft" style={{ backgroundImage: `url(${CREATIVE('reorder')})` }}><span className="c-tag">Customers</span><b>Reorder in one click</b><small>Past orders, saved lists and tracking <Arrow /></small></Link>
       </section>
       <section className="dl-wrap c-logos" aria-label="Trusted by"><div className="c-marquee">{[...PARTNER_LOGOS, ...PARTNER_LOGOS].map((l, i) => <img key={i} src={l.src} alt={i < PARTNER_LOGOS.length ? l.name : ''} loading="lazy" />)}</div></section>
       <section className="dl-wrap c-section">
@@ -44,6 +44,7 @@ export function HomeC() {
         <div className="c-head c-head-row"><h2>Popular right now</h2><Link to="/catalog" className="c-link">View all <Arrow /></Link></div>
         <div className="c-rail">{featured.map((p) => <ProductCard key={p.sku} product={p} option={O} className="dl-card c-card" />)}</div>
       </section>
+      <section className="dl-wrap c-section c-ship"><img src={CREATIVE('warehouse')} alt="Orders being packed at the Unite warehouse" loading="lazy" /><div><span className="c-tag c-tag-soft">Fulfillment</span><h2>Order by 2pm ET.<br />It ships today.</h2><p>From our Lithia Springs, Georgia warehouse to all 50 states, with tracking in your account.</p><Link className="dl-btn dl-btn-primary" to="/catalog">Start an order</Link></div></section>
       <section className="dl-wrap c-section c-how">
         {[['1', 'Open an account', 'Free for businesses. Approval usually same day.'], ['2', 'See your price', 'Contract and volume pricing, right on the product page.'], ['3', 'Order and track', 'Card or Net-30. Same-day shipping and live tracking.']].map(([n, t, s]) => <div key={n}><span>{n}</span><b>{t}</b><p>{s}</p></div>)}
       </section>
@@ -98,6 +99,7 @@ export function ProductC() {
           <div className="cp-acc">{sections.map(([id, label, body]) => <div key={id}><button aria-expanded={open === id} onClick={() => setOpen(open === id ? '' : id)}>{label}<span>{open === id ? '−' : '+'}</span></button>{open === id && <div className="cp-acc-body">{body}</div>}</div>)}</div>
         </div>
       </section>
+      <section className="c-section c-ship c-ship-slim"><img src={CREATIVE('warehouse')} alt="" loading="lazy" /><div><span className="c-tag c-tag-soft">Ships today</span><h2>Order by 2pm ET, it leaves Georgia today.</h2><p>Need a pallet or a standing order? <Link className="c-link" to={d.quotePath}>Get volume pricing <Arrow /></Link></p></div></section>
       {d.related.length > 0 && <section className="c-section"><div className="c-head c-head-row"><h2>Often ordered together</h2></div><div className="c-rail">{d.related.map((r) => <ProductCard key={r.sku} product={r} option={O} className="dl-card c-card" />)}</div></section>}
       <div className={`cp-sticky ${sticky ? 'is-on' : ''}`} aria-hidden={!sticky}><div className="dl-wrap"><span className="cp-sticky-name">{d.gallery[0] && <img src={d.gallery[0]} alt="" />}<b>{p.name}</b></span><span className="cp-sticky-price">{d.hasPrice ? fmt.money(d.price) : 'Business pricing'}</span>{cta}</div></div>
     </main><HomepageFooter /></div>

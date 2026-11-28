@@ -4,7 +4,7 @@ import { Nav } from '../../components/layout/Nav.jsx';
 import { HomepageFooter } from '../../components/layout/HomepageFooter.jsx';
 import { PARTNER_LOGOS } from '../../data/partnerLogos.js';
 import { fmt } from '../../lib/format.js';
-import { useCategories, useFeatured, useDesignProduct, QUICK_PATHS, SEGMENTS, PHONE, PHONE_HREF } from './designData.js';
+import { useCategories, useFeatured, useDesignProduct, CREATIVE, CATEGORY_META, QUICK_PATHS, SEGMENTS, PHONE, PHONE_HREF } from './designData.js';
 import { SearchBox, ProductCard, Arrow, Check, QtyStepper } from './shared.jsx';
 import './design-lab.css';
 
@@ -24,11 +24,14 @@ export function HomeA() {
             <SearchBox option={O} className="a-search" />
             <div className="a-popular"><span>Popular:</span>{['Nitrile gloves', 'Ankle brace', 'Flu test', 'Syringes'].map((t) => <Link key={t} to={`/catalog?q=${encodeURIComponent(t)}`}>{t}</Link>)}</div>
           </div>
+          <div className="a-hero-art">
+          <img className="a-hero-img" src={CREATIVE('a-hero')} alt="Exam gloves, syringes, an ankle brace and rapid tests from the Unite catalog" />
           <aside className="a-hero-card" aria-label="Quick actions">
             <p className="a-card-title">What do you need today?</p>
             {QUICK_PATHS.map((q) => <Link key={q.label} to={q.to} className="a-quick"><span><b>{q.label}</b><small>{q.sub}</small></span><Arrow /></Link>)}
             <a className="a-call" href={PHONE_HREF}>Talk to a person · {PHONE}</a>
           </aside>
+          </div>
         </div>
       </section>
       <section className="a-trust"><div className="dl-wrap a-trust-row">
@@ -47,13 +50,22 @@ export function HomeA() {
         <div className="a-head"><h2>Most ordered</h2><Link to="/catalog">See the catalog <Arrow /></Link></div>
         <div className="a-grid">{featured.map((p) => <ProductCard key={p.sku} product={p} option={O} className="dl-card a-card" />)}</div>
       </section>
+      <section className="dl-wrap a-ship">
+        <img src={CREATIVE('warehouse')} alt="Packing orders at the Unite warehouse in Lithia Springs, Georgia" loading="lazy" />
+        <div className="a-ship-copy">
+          <p className="a-kicker">Fulfillment</p>
+          <h2>Packed and shipped from Georgia, the same day.</h2>
+          <p>Orders placed by 2pm ET leave our Lithia Springs warehouse that afternoon, with tracking in your account.</p>
+          <dl className="a-stats"><div><dt>2pm ET</dt><dd>same-day cutoff</dd></div><div><dt>50 states</dt><dd>shipped to</dd></div><div><dt>Net-30</dt><dd>for approved accounts</dd></div></dl>
+        </div>
+      </section>
       <section className="a-segments"><div className="dl-wrap">
         <div className="a-head"><h2>Built for how you buy</h2></div>
         <div className="a-seg-grid">{SEGMENTS.map((s) => <Link key={s.id} to={s.to} className="a-seg"><b>{s.label}</b><span>{s.note}</span><Arrow /></Link>)}</div>
       </div></section>
       <section className="dl-wrap a-logos" aria-label="Trusted by">
         <p>Trusted by health systems, retailers and government buyers</p>
-        <div>{PARTNER_LOGOS.slice(0, 8).map((l) => <img key={l.name} src={l.src} alt={l.name} loading="lazy" />)}</div>
+        <div>{PARTNER_LOGOS.slice(0, 8).map((l) => <img key={l.name} src={l.src} alt={l.name} />)}</div>
       </section>
       <section className="dl-wrap a-cta">
         <div><h2>Open a business account</h2><p>Get your contract price, Net-30 terms, saved addresses and one-click reorders.</p></div>
@@ -101,6 +113,12 @@ export function ProductA() {
           <ul className="ap-assure"><li><Check />Same-day shipping by 2pm ET</li><li><Check />Card or Net-30 terms</li><li><Check />Volume pricing available</li></ul>
           <a className="ap-help" href={PHONE_HREF}>Questions? Call {PHONE}</a>
         </aside>
+      </section>
+      <section className="ap-why">
+        <img src={CATEGORY_META[d.category]?.image || CREATIVE('warehouse')} alt="" loading="lazy" />
+        <div><p className="a-kicker">Why buy from Unite</p><h2>Clinical-grade supply, with a team behind it.</h2>
+          <ul><li><Check /><span><b>Veteran-owned</b> and VA MSPV BPA holder</span></li><li><Check /><span><b>Ships same day</b> from Lithia Springs, GA</span></li><li><Check /><span><b>Account pricing</b> and Net-30 terms</span></li><li><Check /><span><b>Real people</b> at {PHONE}</span></li></ul>
+        </div>
       </section>
       <section className="ap-lower">
         <div><h2>Description</h2>{d.description.map((t, i) => <p key={i}>{t}</p>)}</div>

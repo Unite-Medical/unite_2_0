@@ -2,9 +2,9 @@ import { Link } from 'react-router-dom';
 import './design-lab.css';
 
 const OPTIONS = [
-  { id: 'a', name: 'A · Search-first', inspired: 'Grainger, McMaster-Carr, Uline', pitch: 'Fastest path to a product. Big search with live results, quick actions, categories and a buy box with clear pricing and terms.' },
-  { id: 'b', name: 'B · Editorial care', inspired: 'Awwwards medical sites (Varex, Demophorius), Aesop', pitch: 'Premium brand feel. Full-bleed film photo, “I’m buying for…” chooser that routes each buyer, numbered story sections, tabbed product page.' },
-  { id: 'c', name: 'C · Modern commerce', inspired: 'Shopify, Stripe, Apple Store', pitch: 'Bento grid of the main paths, logo marquee, product rail, FAQ. Product page with option chips, accordions and a sticky buy bar.' },
+  { id: 'a', name: 'A · Search-first', inspired: 'Grainger, McMaster-Carr, Uline', pitch: 'Fastest path to a product: big search with live results, a quick-actions card over a studio product shot, category tiles, a same-day fulfillment band, and a product page with specs, a clear price box and a “Why Unite” panel.' },
+  { id: 'b', name: 'B · Editorial care', inspired: 'Awwwards medical sites (Varex, Demophorius), Aesop', pitch: 'Premium brand feel: cinematic clinician hero, an “I’m buying for…” picker that routes each buyer, full-bleed category cards, sourcing and veteran stories, and a gallery-led product page with tabs.' },
+  { id: 'c', name: 'C · Modern commerce', inspired: 'Shopify, Stripe, Apple Store', pitch: 'Shopify-style: a tile grid for every main path, customer logo strip, catalog tiles, product carousel, FAQ, and a product page with size buttons, collapsible details and a buy bar that follows you.' },
 ];
 
 export function DesignLab() {

@@ -14,12 +14,12 @@ export const PHONE_HREF = 'tel:+18338686483';
 export const imageFor = (p) => p?.hero_image || p?.images?.[0] || PRODUCT_IMG[p?.sku] || null;
 
 export const CATEGORY_META = {
-  'Bracing & Orthotics': { short: 'Bracing', blurb: 'Ankle, knee, back and walking boots.', image: '/images/redesign/ortho.webp' },
-  'Diagnostic Tests': { short: 'Diagnostics', blurb: 'Rapid COVID, flu and drug screening tests.' },
-  'American-Made PPE': { short: 'PPE', blurb: 'Gloves, masks and gowns, made in the USA.', image: '/images/homepage-2026/everyday-supplies-1200.webp' },
-  Syringes: { short: 'Syringes', blurb: 'Luer lock syringes from 1 to 60 mL.' },
-  Supplements: { short: 'Supplements', blurb: 'Probiotics, prebiotics and enzymes.' },
-  'Other / Medava': { short: 'Clinical essentials', blurb: 'Exam gloves, warming gowns and more.' },
+  'Bracing & Orthotics': { short: 'Bracing', blurb: 'Ankle, knee, back and walking boots.', image: '/images/design-lab/cat-bracing.webp' },
+  'Diagnostic Tests': { short: 'Diagnostics', blurb: 'Rapid COVID, flu and drug screening tests.', image: '/images/design-lab/cat-diagnostics.webp' },
+  'American-Made PPE': { short: 'PPE', blurb: 'Gloves, masks and gowns, made in the USA.', image: '/images/design-lab/cat-ppe.webp' },
+  Syringes: { short: 'Syringes', blurb: 'Luer lock syringes from 1 to 60 mL.', image: '/images/design-lab/cat-syringes.webp' },
+  Supplements: { short: 'Supplements', blurb: 'Probiotics, prebiotics and enzymes.', image: '/images/design-lab/cat-supplements.webp' },
+  'Other / Medava': { short: 'Clinical essentials', blurb: 'Exam gloves, warming gowns and more.', image: '/images/design-lab/cat-essentials.webp' },
 };
 
 export const SEGMENTS = [
@@ -70,6 +70,19 @@ export function bullets(product) {
   return match.split(/\s(?=\d+\s?mil|[A-Z][a-z]+(?:-[a-z]+)?\s(?:—|-)\s)/).map((s) => s.trim()).filter((s) => s.length > 8 && s.length < 160).slice(0, 5);
 }
 
+export const CREATIVE = (name) => `/images/design-lab/${name}.webp`;
+
+export function paragraphs(list) {
+  return (list || []).flatMap((text) => {
+    const t = String(text).trim();
+    if (t.length < 420) return t ? [t] : [];
+    const sentences = t.match(/[^.!?]+[.!?]+(\s|$)/g) || [t];
+    const out = [];
+    for (let i = 0; i < sentences.length; i += 3) out.push(sentences.slice(i, i + 3).join('').trim());
+    return out;
+  }).slice(0, 6);
+}
+
 export function useDesignProduct(sku) {
   const product = useMemo(() => storefrontProduct(sku), [sku]);
   const session = auth.use();
@@ -96,7 +109,7 @@ export function useDesignProduct(sku) {
   return {
     product, session, variants, variantIdx, setVariantIdx, selectedVariant, qty, setQty, priceSku, price, hasPrice, tiers,
     canCart: hasPrice && commerce.can_use_cart, sourcing, quotePath, gallery, category, related, credentials, addToCart,
-    description: product ? productDescription(product) : [], documents: product ? productDocuments(product) : [], features: bullets(product),
+    description: product ? paragraphs(productDescription(product)) : [], documents: product ? productDocuments(product) : [], features: bullets(product),
     signInPath: `/login?next=${encodeURIComponent(`/products/${sku}`)}`,
   };
 }

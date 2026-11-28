@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Nav } from '../../components/layout/Nav.jsx';
 import { HomepageFooter } from '../../components/layout/HomepageFooter.jsx';
 import { fmt } from '../../lib/format.js';
-import { useCategories, useFeatured, useDesignProduct, SEGMENTS, PHONE, PHONE_HREF } from './designData.js';
+import { useCategories, useFeatured, useDesignProduct, CREATIVE, CATEGORY_META, SEGMENTS, PHONE, PHONE_HREF } from './designData.js';
 import { ProductCard, Arrow, Check, QtyStepper } from './shared.jsx';
 import './design-lab.css';
 
@@ -17,7 +17,7 @@ export function HomeB() {
   return (
     <div className="dl dl-b"><Nav overlay heroSelector=".b-hero" /><main id="main">
       <section className="b-hero">
-        <img className="b-hero-img" src="/media/homepage-film/hero-poster.webp" alt="" />
+        <img className="b-hero-img" src={CREATIVE('b-hero')} alt="" />
         <div className="b-hero-shade" />
         <div className="dl-wrap b-hero-inner">
           <p className="b-eyebrow">Medical supply · Sourcing · Private label</p>
@@ -38,7 +38,7 @@ export function HomeB() {
         <Link key={c.name} to={c.to} className="b-cat"><img src={c.image} alt="" /><div><small>{String(i + 1).padStart(2, '0')} · {c.count} products</small><h3>{c.short}</h3><p>{c.blurb}</p></div></Link>
       ))}</div></section>
       <section className="dl-wrap b-split">
-        <div className="b-split-media"><img src="/media/supply-section/partnership-poster.webp" alt="" loading="lazy" /></div>
+        <div className="b-split-media"><img src={CREATIVE('b-sourcing')} alt="A Unite sourcing specialist comparing product samples" loading="lazy" /></div>
         <div>
           <p className="b-num">02</p>
           <h2>Can’t find it? <span>We’ll source it.</span></h2>
@@ -51,7 +51,7 @@ export function HomeB() {
         <div className="b-feature-head"><p className="b-num">03</p><h2>Most ordered this month</h2><Link className="b-link" to="/catalog">View all <Arrow /></Link></div>
         <div className="b-grid">{featured.map((p) => <ProductCard key={p.sku} product={p} option={O} className="dl-card b-card" />)}</div>
       </section>
-      <section className="b-gov"><img src="/images/generated/GOV-01-v1.webp" alt="" /><div className="dl-wrap b-gov-inner">
+      <section className="b-gov"><img src={CREATIVE('gov')} alt="" /><div className="dl-wrap b-gov-inner">
         <p className="b-num">04</p><h2>Veteran-owned.<br />Built to serve those who served.</h2>
         <p>Unite holds VA MSPV BPA 36C24123A0077 and supports GSA buyers with TAA-ready product.</p>
         <Link className="dl-btn dl-btn-light" to="/government">Government buyers</Link>
@@ -72,7 +72,7 @@ export function ProductB() {
   return (
     <div className="dl dl-b dl-b-light"><Nav /><main id="main">
       <section className="bp-hero">
-        <div className="bp-gallery">{(d.gallery.length ? d.gallery : [null]).slice(0, 4).map((src, i) => <div key={src || i} className={`bp-shot ${i === 0 ? 'is-main' : ''}`}>{src ? <img src={src} alt={i === 0 ? p.name : ''} /> : <span>Image coming soon</span>}</div>)}</div>
+        <div className="bp-gallery">{(d.gallery.length ? d.gallery : [null]).slice(0, Math.min(5, 1 + Math.floor((Math.max(d.gallery.length, 1) - 1) / 2) * 2)).map((src, i) => <div key={src || i} className={`bp-shot ${i === 0 ? 'is-main' : ''}`}>{src ? <img src={src} alt={i === 0 ? p.name : ''} /> : <span>Image coming soon</span>}</div>)}</div>
         <aside className="bp-panel">
           <nav className="bp-crumbs"><Link to="/design/b">Home</Link> / <Link to={`/catalog?cat=${encodeURIComponent(d.category)}`}>{d.category}</Link></nav>
           <h1>{p.name}</h1>
@@ -83,7 +83,7 @@ export function ProductB() {
             {d.canCart ? <button className="dl-btn dl-btn-dark" onClick={() => { d.addToCart(); setAdded(true); }}>{added ? 'Added ✓' : 'Add to cart'}</button> : <Link className="dl-btn dl-btn-dark" to={d.quotePath}>Request pricing</Link>}
           </div>
           {!d.session && <Link className="b-link" to={d.signInPath}>Already a customer? Sign in for your price <Arrow /></Link>}
-          <div className="bp-specialist"><img src="/images/generated/VET-01-v1.webp" alt="" /><div><b>Talk to a supply specialist</b><span>Sizing, case packs, HCPCS and PDAC questions.</span><a href={PHONE_HREF}>{PHONE}</a></div></div>
+          <div className="bp-specialist"><img src={CREATIVE('b-sourcing')} alt="" /><div><b>Talk to a supply specialist</b><span>Sizing, case packs, HCPCS and PDAC questions.</span><a href={PHONE_HREF}>{PHONE}</a></div></div>
         </aside>
       </section>
       <section className="dl-wrap bp-tabs">
@@ -95,6 +95,7 @@ export function ProductB() {
           {tab === 'shipping' && <ul className="bp-docs"><li><span>Ships from Lithia Springs, GA</span><span>Same day by 2pm ET</span></li><li><span>Payment</span><span>Card or Net-30 for approved accounts</span></li><li><span>Volume pricing</span><Link to={d.quotePath}>Request a quote <Arrow /></Link></li></ul>}
         </div>
       </section>
+      <section className="bp-editorial"><img src={CATEGORY_META[d.category]?.image || CREATIVE('warehouse')} alt="" loading="lazy" /><div className="dl-wrap"><p className="b-num">Unite standard</p><h2>Every order checked, packed<br />and shipped the same day.</h2><Link className="dl-btn dl-btn-light" to="/register">Open an account</Link></div></section>
       {d.related.length > 0 && <section className="dl-wrap b-feature"><div className="b-feature-head"><h2>You may also need</h2></div><div className="b-grid b-grid-4">{d.related.map((r) => <ProductCard key={r.sku} product={r} option={O} className="dl-card b-card" />)}</div></section>}
     </main><HomepageFooter /></div>
   );
