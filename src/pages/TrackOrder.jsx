@@ -5,23 +5,11 @@ import { Nav } from '../components/layout/Nav.jsx';
 import { Footer } from '../components/layout/Footer.jsx';
 import { PageHead } from '../components/layout/PageHead.jsx';
 import { Grad } from '../components/shared/Grad.jsx';
+import { nextShipmentStatus, OrderShipmentSummary, OrderTrackingTimeline, shipmentProgressIndex } from '../components/account/OrderTracking.jsx';
 import { db } from '../lib/db.js';
 import { fmt } from '../lib/format.js';
 import { useViewport } from '../lib/viewport.js';
 import { useSEO } from '../lib/seo.js';
-
-const PROGRESSION = [
-  { status: 'label_created', label: 'Label printed', sub: 'our WMS issued tracking' },
-  { status: 'in_transit', label: 'In transit', sub: 'Picked up by carrier' },
-  { status: 'out_for_delivery', label: 'Out for delivery', sub: 'On the truck' },
-  { status: 'delivered', label: 'Delivered', sub: 'Signed for at receiving' },
-];
-
-function nextStatus(current) {
-  const idx = PROGRESSION.findIndex((p) => p.status === current);
-  if (idx === -1 || idx === PROGRESSION.length - 1) return null;
-  return PROGRESSION[idx + 1];
-}
 
 /** Bump the shipment forward every ~15s so the page feels alive in a demo. */
 function useShipmentTicker(shipment) {
@@ -30,7 +18,7 @@ function useShipmentTicker(shipment) {
     const t = setInterval(() => {
       const fresh = db.get('shipments', shipment.id);
       if (!fresh) return;
-      const next = nextStatus(fresh.status);
+      const next = nextShipmentStatus(fresh.status);
       if (!next) return;
       db.update('shipments', fresh.id, {
         status: next.status,
@@ -72,7 +60,7 @@ export function TrackOrder() {
     );
   }
 
-  const completedIdx = Math.max(0, PROGRESSION.findIndex((p) => p.status === (shipment?.status || 'label_created')));
+  const completedIdx = shipmentProgressIndex(shipment?.status || 'label_created');
 
   return (
     <div style={{ background: D.paper, fontFamily: D.sans, color: D.ink, minHeight: '100vh' }}>
@@ -105,34 +93,11 @@ export function TrackOrder() {
               </div>
             </div>
 
-            <div style={{ background: D.card, borderRadius: 16, border: `1px solid ${D.line}`, padding: isMobile ? 22 : 32 }}>
-              <div style={{ fontFamily: D.display, fontSize: isMobile ? 24 : 30, letterSpacing: -0.5, marginBottom: 20 }}>Timeline</div>
-              {PROGRESSION.map((p, i) => {
-                const done = i <= completedIdx;
-                const now = i === completedIdx;
-                const event = (shipment?.events || []).slice().reverse().find((e) => e.label.startsWith(p.label));
-                return (
-                  <div key={p.status} style={{ display: 'grid', gridTemplateColumns: '40px 1fr 160px', gap: 14, padding: '14px 0', borderTop: i === 0 ? 'none' : `1px solid ${D.line}`, alignItems: 'start' }}>
-                    <div>
-                      <div style={{ width: 16, height: 16, borderRadius: 8, background: done ? D.plum : D.line, marginTop: 2, boxShadow: now ? '0 0 0 6px rgba(29,92,77,.18)' : 'none' }} />
-                    </div>
-                    <div>
-                      <div style={{ fontFamily: D.display, fontSize: 18, letterSpacing: -0.2, color: done ? D.ink : D.ink3 }}>{p.label}</div>
-                      <div style={{ fontSize: 13, color: D.ink2, marginTop: 4 }}>{p.sub}</div>
-                    </div>
-                    <div style={{ fontFamily: D.mono, fontSize: 11, letterSpacing: 0.6, color: D.ink3, textAlign: 'right' }}>{event ? fmt.dateTime(event.ts).toUpperCase() : i === 0 ? fmt.dateTime(order.placed_at).toUpperCase() : '—'}</div>
-                  </div>
-                );
-              })}
-            </div>
+            <OrderTrackingTimeline order={order} shipment={shipment} isMobile={isMobile} />
           </div>
 
           <div style={{ display: 'grid', gap: 14, alignContent: 'start' }}>
-            <div style={{ padding: 24, background: D.card, borderRadius: 16, border: `1px solid ${D.line}` }}>
-              <div style={{ fontFamily: D.mono, fontSize: 10, letterSpacing: 1, color: D.plum }}>SHIPMENT 1 OF 1</div>
-              <div style={{ fontFamily: D.display, fontSize: 22, letterSpacing: -0.3, marginTop: 8 }}>{shipment?.cartons || '—'} cartons · {shipment?.weight_lbs || '—'} lbs</div>
-              <div style={{ fontSize: 13, color: D.ink2, marginTop: 6 }}>{items.length} lines · {items.reduce((a, b) => a + b.qty, 0)} units shipped together</div>
-            </div>
+            <OrderShipmentSummary shipment={shipment} items={items} />
             <div style={{ padding: 24, background: D.card, borderRadius: 16, border: `1px solid ${D.line}` }}>
               <div style={{ fontFamily: D.mono, fontSize: 10, letterSpacing: 1, color: D.plum }}>ORDER VALUE</div>
               <div style={{ fontFamily: D.display, fontSize: 32, letterSpacing: -0.6, marginTop: 8, color: D.plum }}>{fmt.money(order.total)}</div>

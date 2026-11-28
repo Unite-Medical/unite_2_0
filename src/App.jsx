@@ -74,6 +74,7 @@ const Login = lazy(() => import('./pages/Login.jsx').then((m) => ({ default: m.L
 const Register = lazy(() => import('./pages/Register.jsx').then((m) => ({ default: m.Register })));
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx').then((m) => ({ default: m.Dashboard })));
 const AccountSettings = lazy(() => import('./pages/AccountSettings.jsx').then((m) => ({ default: m.AccountSettings })));
+const AccountOrderDetails = lazy(() => import('./pages/AccountOrderDetails.jsx').then((m) => ({ default: m.AccountOrderDetails })));
 const Invoices = lazy(() => import('./pages/Invoices.jsx').then((m) => ({ default: m.Invoices })));
 const InvoicePrint = lazy(() => import('./pages/InvoicePrint.jsx').then((m) => ({ default: m.InvoicePrint })));
 const PurchaseOrderPrint = lazy(() => import('./pages/admin/PurchaseOrderPrint.jsx').then((m) => ({ default: m.PurchaseOrderPrint })));
@@ -243,6 +244,7 @@ export default function App() {
           <Route path="/register" element={<SessionStartup><Register /></SessionStartup>} />
 
           <Route path="/dashboard" element={<RequireSession roles={['customer', 'distributor']}><Dashboard /></RequireSession>} />
+          <Route path="/account/orders/:id" element={<RequireSession roles={['customer', 'distributor']}><AccountOrderDetails /></RequireSession>} />
           <Route path="/account/settings" element={<RequireSession roles={['customer', 'distributor']}><AccountSettings /></RequireSession>} />
           <Route path="/account/invoices" element={<RequireSession roles={['customer', 'distributor']}><Invoices /></RequireSession>} />
           <Route path="/account/quotes" element={<RequireSession roles={['customer', 'distributor']}><AccountQuotes /></RequireSession>} />
