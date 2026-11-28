@@ -558,5 +558,33 @@ button {
 .um-static-preview nav{display:flex;gap:30px;flex-wrap:wrap;margin-top:40px}.um-static-preview nav a{color:#1d5c4d;padding:12px 0;border-bottom:1px solid #9dbcae}
 
 /* A lightweight launcher keeps support available without booting chat on page load. */
-.um-chat-launcher{position:fixed;right:20px;bottom:20px;z-index:1000;display:flex;align-items:center;gap:9px;min-height:48px;padding:12px 18px;border:1px solid #ffffff33;border-radius:28px;background:#f3f2eb;color:#16201a;font:600 13px "Unite Manrope",Arial,sans-serif;box-shadow:0 4px 18px #0002;cursor:pointer}.um-chat-launcher:focus-visible{outline:3px solid #bce49b;outline-offset:3px}.um-chat-launcher img{flex-shrink:0;display:block;object-fit:contain}
-@media(max-width:600px){.um-chat-launcher{width:48px;padding:12px;justify-content:center}.um-chat-label{display:none}.um-chat-launcher.is-home{bottom:86px}}
+.um-chat-dock{position:fixed;right:20px;bottom:20px;z-index:1000;display:flex;flex-direction:column;align-items:flex-end;gap:12px;pointer-events:none;font-family:"Unite Manrope",Arial,sans-serif}
+.um-chat-dock>*{pointer-events:auto}
+.um-chat-launcher{display:flex;align-items:center;gap:11px;min-height:54px;padding:8px 20px 8px 8px;border:1px solid #ffffff1f;border-radius:999px;background:#0e1713;color:#f3f2eb;box-shadow:0 10px 30px #0e171340,0 2px 6px #0e171326;cursor:pointer;transition:transform .18s ease,box-shadow .18s ease,background .18s ease}
+.um-chat-launcher:hover{transform:translateY(-2px);background:#16201a;box-shadow:0 14px 36px #0e17134d,0 3px 8px #0e171333}
+.um-chat-launcher:focus-visible,.um-chat-nudge button:focus-visible{outline:3px solid #bce49b;outline-offset:3px}
+.um-chat-launcher-mark{position:relative;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:#f3f2eb;flex-shrink:0}
+.um-chat-launcher-mark img{display:block;object-fit:contain}
+.um-chat-launcher-mark i,.um-chat-nudge-from i{position:absolute;right:-1px;bottom:-1px;width:11px;height:11px;border-radius:50%;background:#4fbf7f;border:2px solid #0e1713}
+.um-chat-label{display:flex;flex-direction:column;align-items:flex-start;line-height:1.15;text-align:left}
+.um-chat-label strong{font-size:14px;font-weight:600;letter-spacing:-.1px}
+.um-chat-label span{font-size:11.5px;color:#9dbcae;margin-top:2px}
+.um-chat-nudge{width:340px;max-width:calc(100vw - 32px);background:#fcfbf6;color:#16201a;border:1px solid #dbd9cc;border-radius:18px;box-shadow:0 24px 60px #0e171333,0 4px 14px #0e17131f;padding:14px 14px 16px;transform-origin:bottom right;animation:um-nudge-in .32s cubic-bezier(.2,.8,.2,1) both}
+.um-chat-nudge-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.um-chat-avatar{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#0e1713;flex-shrink:0}
+.um-chat-avatar img{filter:brightness(0) invert(1);opacity:.95}
+.um-chat-nudge-from{display:flex;flex-direction:column;line-height:1.2;flex:1;min-width:0}
+.um-chat-nudge-from strong{font-size:13px;font-weight:600}
+.um-chat-nudge-from span{position:relative;font-size:11.5px;color:#57635a;padding-left:13px;margin-top:1px}
+.um-chat-nudge-from span i{left:0;top:50%;right:auto;bottom:auto;width:7px;height:7px;border:0;transform:translateY(-50%)}
+.um-chat-nudge-close{display:grid;place-items:center;width:28px;height:28px;border:0;border-radius:50%;background:transparent;color:#57635a;cursor:pointer}
+.um-chat-nudge-close:hover{background:#e9e7dc;color:#16201a}
+.um-chat-nudge-copy{display:flex;flex-direction:column;gap:5px;width:100%;padding:0;border:0;background:none;color:inherit;text-align:left;font:inherit;cursor:pointer}
+.um-chat-nudge-copy strong{font-size:16px;font-weight:600;letter-spacing:-.25px;line-height:1.25}
+.um-chat-nudge-copy span{font-size:13.5px;line-height:1.45;color:#57635a}
+.um-chat-nudge-chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:13px}
+.um-chat-nudge-chips button{padding:7px 12px;border:1px solid #1d5c4d40;border-radius:999px;background:#1d5c4d0d;color:#1d5c4d;font:600 12.5px "Unite Manrope",Arial,sans-serif;cursor:pointer;transition:background .15s ease,border-color .15s ease}
+.um-chat-nudge-chips button:hover{background:#1d5c4d;border-color:#1d5c4d;color:#fcfbf6}
+@keyframes um-nudge-in{from{opacity:0;transform:translateY(10px) scale(.97)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.um-chat-nudge{animation:none}.um-chat-launcher{transition:none}}
+@media(max-width:600px){.um-chat-dock{right:16px;bottom:16px}.um-chat-dock.is-home{bottom:86px}.um-chat-launcher{padding:8px}.um-chat-label{display:none}.um-chat-nudge{width:calc(100vw - 32px)}}

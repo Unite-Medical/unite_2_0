@@ -5,8 +5,8 @@ import { messengerAllowed, createMessenger } from '../src/lib/intercomMessenger.
 const at = (path = '/', host = 'staging.unitemedical.net') => new URL(`https://${host}${path}`);
 
 test('visitor chat stays on approved staging public pages', () => {
-  for (const path of ['/', '/catalog', '/product/example', '/support', '/regenicool']) assert.equal(messengerAllowed(at(path)), true);
-  for (const path of ['/admin', '/work', '/account/orders/1', '/checkout', '/login', '/activate?token=secret', '/support?email=private', '/#token']) assert.equal(messengerAllowed(at(path)), false);
+  for (const path of ['/', '/catalog', '/product/example', '/support', '/regenicool', '/register', '/cart', '/dashboard', '/account/orders/1', '/account/reorder', '/orders/1/track']) assert.equal(messengerAllowed(at(path)), true);
+  for (const path of ['/admin', '/work', '/account/documents', '/account/team', '/orders/1/confirmed', '/checkout', '/login', '/activate?token=secret', '/support?email=private', '/#token']) assert.equal(messengerAllowed(at(path)), false);
   for (const host of ['unitemedical.net', 'tjs.unitemedical.net', 'localhost']) assert.equal(messengerAllowed(at('/', host)), false);
 });
 
