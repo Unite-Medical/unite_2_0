@@ -1,5 +1,12 @@
 const SalesOrders=lazy(()=>import('./pages/SalesOperations.jsx').then(m=>({default:m.SalesOrders})));
 const SalesPurchases=lazy(()=>import('./pages/SalesOperations.jsx').then(m=>({default:m.SalesPurchases})));
+const DesignLab = lazy(() => import('./pages/design/DesignLab.jsx').then(m=>({default:m.DesignLab})));
+const HomeA = lazy(() => import('./pages/design/OptionA.jsx').then(m=>({default:m.HomeA})));
+const ProductA = lazy(() => import('./pages/design/OptionA.jsx').then(m=>({default:m.ProductA})));
+const HomeB = lazy(() => import('./pages/design/OptionB.jsx').then(m=>({default:m.HomeB})));
+const ProductB = lazy(() => import('./pages/design/OptionB.jsx').then(m=>({default:m.ProductB})));
+const HomeC = lazy(() => import('./pages/design/OptionC.jsx').then(m=>({default:m.HomeC})));
+const ProductC = lazy(() => import('./pages/design/OptionC.jsx').then(m=>({default:m.ProductC})));
 const NotFound = lazy(() => import('./pages/NotFound.jsx').then(m=>({default:m.NotFound})));
 import { AnalyticsPageTracker } from './components/AnalyticsPageTracker.jsx';
 const WarehouseMobile = lazy(() => import('./pages/WarehouseMobile.jsx').then(m=>({default:m.WarehouseMobile})));
@@ -158,6 +165,13 @@ export default function App() {
       <Suspense fallback={<PageLoader />}>
         <Routes>
           <Route path="/" element={<Homepage />} />
+          <Route path="/design" element={<DesignLab />} />
+          <Route path="/design/a" element={<HomeA />} />
+          <Route path="/design/a/products/:sku" element={<ProductA />} />
+          <Route path="/design/b" element={<HomeB />} />
+          <Route path="/design/b/products/:sku" element={<ProductB />} />
+          <Route path="/design/c" element={<HomeC />} />
+          <Route path="/design/c/products/:sku" element={<ProductC />} />
           <Route path="/catalog" element={<Catalog />} />
           {/* A5 quote router (PRD-28 §5.4) — the chooser is the front door;
               the engine demo moves to /quote/engine. */}
