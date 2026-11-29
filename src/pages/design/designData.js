@@ -10,6 +10,14 @@ import { cartStore } from '../../store/cart.js';
 
 export const PHONE = '833.868.6483';
 export const PHONE_HREF = 'tel:+18338686483';
+export const productHref = (option, sku) => (
+  option === 'd'
+    ? `/products/${encodeURIComponent(sku)}`
+    : `/design/${option}/products/${encodeURIComponent(sku)}`
+);
+export const productSkuForRoute = (value) => (
+  STOREFRONT_PRODUCTS.find((product) => product.handle === value)?.sku || value
+);
 
 const STUDIO = new Set(['APN 3001', 'VA1S50S', 'WFLUAB-POC-25', 'PWB6061-XS-T', 'AM150', '21IN-1003000008-B', 'RA2-E02401', '6935299', 'PWB6061-XS-S', 'BC3349-1', 'LO2742']);
 export const studioImage = (sku) => (STUDIO.has(sku) ? `/images/design-lab/products/${sku.replace(/ /g, '_')}.webp` : null);

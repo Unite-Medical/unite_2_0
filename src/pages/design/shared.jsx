@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { searchProducts, imageFor } from './designData.js';
+import { searchProducts, imageFor, productHref } from './designData.js';
 import { categorize } from '../../lib/taxonomy.js';
 
 export function SearchBox({ option, placeholder = 'Search gloves, braces, rapid tests, SKUs…', className = '' }) {
@@ -9,7 +9,7 @@ export function SearchBox({ option, placeholder = 'Search gloves, braces, rapid 
   const [active, setActive] = useState(-1);
   const navigate = useNavigate();
   const results = searchProducts(q);
-  const href = (p) => `/design/${option}/products/${encodeURIComponent(p.sku)}`;
+  const href = (p) => productHref(option, p.sku);
   const listId = `dl-sr-${option}`;
   const submit = (e) => { e.preventDefault(); if (active >= 0 && results[active]) navigate(href(results[active])); else navigate(`/catalog?q=${encodeURIComponent(q)}`); };
   const onKey = (e) => {
@@ -53,7 +53,7 @@ export function Check() {
 export function ProductCard({ product, option, className = 'dl-card' }) {
   const img = imageFor(product);
   return (
-    <Link className={className} to={`/design/${option}/products/${encodeURIComponent(product.sku)}`}>
+    <Link className={className} to={productHref(option, product.sku)}>
       <div className="dl-card-media">{img ? <img src={img} alt="" /> : <span>Image coming soon</span>}</div>
       <div className="dl-card-body">
         <small>{categorize(product)}</small>

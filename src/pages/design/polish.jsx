@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { gsap } from 'gsap';
 import { prefersReducedMotion } from './motion.js';
-import { imageFor } from './designData.js';
+import { imageFor, productHref } from './designData.js';
 import { categorize } from '../../lib/taxonomy.js';
 import { Arrow } from './shared.jsx';
 
@@ -19,7 +19,7 @@ export function Media({ src, alt = '', className = '', imgProps = {}, children, 
 
 export function DCard({ product }) {
   return (
-    <Link className="dl-card c-card d-card" to={`/design/d/products/${encodeURIComponent(product.sku)}`}>
+    <Link className="dl-card c-card d-card" to={productHref('d', product.sku)}>
       <Media className="dl-card-media" src={imageFor(product)} imgProps={{ loading: 'lazy' }}><span>Image coming soon</span></Media>
       <div className="dl-card-body"><small>{categorize(product)}</small><h3>{product.name}</h3><span className="dl-card-cta">View details <Arrow /></span></div>
     </Link>

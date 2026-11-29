@@ -1,4 +1,4 @@
-import { Link, useParams } from 'react-router-dom';
+import { Link, Navigate, useParams } from 'react-router-dom';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { QuickOrder, WaysToBuy, ProductB2B } from './b2b.jsx';
 import { useMotion, zoomHandlers, prefersReducedMotion } from './motion.js';
@@ -7,7 +7,7 @@ import { Nav } from '../../components/layout/Nav.jsx';
 import { HomepageFooter } from '../../components/layout/HomepageFooter.jsx';
 import { PARTNER_LOGOS } from '../../data/partnerLogos.js';
 import { fmt } from '../../lib/format.js';
-import { useCategories, useFeatured, useDesignProduct, CREATIVE, CATEGORY_META, inUseImage, QUICK_PATHS, SEGMENTS, PHONE, PHONE_HREF } from './designData.js';
+import { useCategories, useFeatured, useDesignProduct, productSkuForRoute, productHref, CREATIVE, CATEGORY_META, inUseImage, QUICK_PATHS, SEGMENTS, PHONE, PHONE_HREF } from './designData.js';
 import { SearchBox, Arrow, Check, QtyStepper, Cutoff, TierTable } from './shared.jsx';
 import { Media, DCard, useRail, RailNav, Faq, useIntro, Intro } from './polish.jsx';
 import './design-lab.css';
@@ -106,8 +106,13 @@ export function HomeD() {
 }
 
 export function ProductD() {
-  const { sku } = useParams();
-  return <ProductPage key={sku} sku={sku} />;
+  const { sku, id } = useParams();
+  const productSku = sku || id;
+  const canonicalSku = productSkuForRoute(productSku);
+  if (canonicalSku !== productSku) {
+    return <Navigate replace to={productHref('d', canonicalSku)} />;
+  }
+  return <ProductPage key={productSku} sku={productSku} />;
 }
 
 function ProductPage({ sku }) {
@@ -140,7 +145,7 @@ function ProductPage({ sku }) {
     <div className="dl dl-d"><Nav /><main id="main" className="dl-wrap d-missing">
       <p className="a-kicker">Product not found</p><h1>We couldn’t find that product.</h1>
       <p>It may have moved or been renamed. Search the catalog, or tell us what you need and we’ll source it.</p>
-      <SearchBox option={O} className="d-search" /><div className="d-missing-links"><Link className="dl-btn dl-btn-primary" to="/design/d">Back to home</Link><Link className="dl-btn" to="/quote?path=source">Source a product</Link></div>
+      <SearchBox option={O} className="d-search" /><div className="d-missing-links"><Link className="dl-btn dl-btn-primary" to="/">Back to home</Link><Link className="dl-btn" to="/quote?path=source">Source a product</Link></div>
     </main><HomepageFooter /></div>
   );
   const p = d.product;
@@ -148,7 +153,7 @@ function ProductPage({ sku }) {
   const tabs = [['overview', 'Overview'], ['specs', 'Specifications'], ['docs', 'Documents'], ['shipping', 'Shipping & terms']];
   return (
     <div className="dl dl-d" ref={root}><Nav /><main id="main" className="dl-wrap">
-      <nav className="a-crumbs" aria-label="Breadcrumb" data-hero-fade><Link to="/design/d">Home</Link><span>/</span><Link to={`/catalog?cat=${encodeURIComponent(d.category)}`}>{d.category}</Link><span>/</span><b>{p.name}</b></nav>
+      <nav className="a-crumbs" aria-label="Breadcrumb" data-hero-fade><Link to="/">Home</Link><span>/</span><Link to={`/catalog?cat=${encodeURIComponent(d.category)}`}>{d.category}</Link><span>/</span><b>{p.name}</b></nav>
       <section className="ap-grid d-pgrid">
         <div className="ap-gallery" data-hero-fade>
           <div className="ap-thumbs">{d.gallery.map((src, i) => <button key={src} aria-label={`Photo ${i + 1}`} aria-pressed={img === i} onClick={() => setImg(i)}><Media className="d-thumb" src={src} /></button>)}</div>

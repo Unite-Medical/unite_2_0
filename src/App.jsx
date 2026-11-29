@@ -167,7 +167,7 @@ export default function App() {
       <Bootstrap />
       <Suspense fallback={<PageLoader />}>
         <Routes>
-          <Route path="/" element={<Homepage />} />
+          <Route path="/" element={<Suspense fallback={<DLoader />}><HomeD /></Suspense>} />
           <Route path="/design" element={<DesignLab />} />
           <Route path="/design/a" element={<HomeA />} />
           <Route path="/design/a/products/:sku" element={<ProductA />} />
@@ -177,6 +177,8 @@ export default function App() {
           <Route path="/design/c/products/:sku" element={<ProductC />} />
           <Route path="/design/d" element={<Suspense fallback={<DLoader />}><HomeD /></Suspense>} />
           <Route path="/design/d/products/:sku" element={<Suspense fallback={<DLoader />}><ProductD /></Suspense>} />
+          <Route path="/classic" element={<Homepage />} />
+          <Route path="/classic/products/:id" element={<ProductDetail />} />
           <Route path="/catalog" element={<Catalog />} />
           {/* A5 quote router (PRD-28 §5.4) — the chooser is the front door;
               the engine demo moves to /quote/engine. */}
@@ -193,7 +195,7 @@ export default function App() {
           <Route path="/shortage-list" element={<ShortageMatch />} />
           <Route path="/supply-risk" element={<SupplyRisk />} />
           <Route path="/products" element={<Navigate to="/catalog" replace />} />
-          <Route path="/products/:id" element={<ProductDetail />} />
+          <Route path="/products/:id" element={<Suspense fallback={<DLoader />}><ProductD /></Suspense>} />
 
           <Route path="/cart" element={<RequireSession approvedAccount><Cart /></RequireSession>} />
           <Route path="/checkout" element={<RequireSession approvedAccount><Checkout /></RequireSession>} />
