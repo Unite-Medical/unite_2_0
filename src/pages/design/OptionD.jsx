@@ -20,6 +20,13 @@ const FAQ = [
   ['Can you find products you don’t list?', 'Yes. Send us the product, quantity and requirements and we’ll source it and quote, usually within one business day.'],
 ];
 
+const PATH_TILES = [
+  { to: '/catalog?cat=Bracing%20%26%20Orthotics', img: 'cat-bracing', tag: 'Bracing & orthotics', title: 'PDAC-coded bracing for DME', sub: 'Ankle, knee, back and walking boots' },
+  { to: '/government', img: 'gov', tag: 'Government & VA', title: 'VA MSPV BPA holder', sub: 'Contract 36C24123A0077, TAA-ready' },
+  { to: '/services/private-label', img: 'private-label', tag: 'Private label', title: 'Your brand, our supply chain', sub: 'Packaging, labeling and UDI' },
+  { to: '/account/reorder', img: 'reorder', tag: 'Customers', title: 'Reorder in one click', sub: 'Past orders, saved lists, tracking' },
+];
+
 export function HomeD() {
   const categories = useCategories();
   const featured = useFeatured(8);
@@ -58,7 +65,7 @@ export function HomeD() {
       <section className="a-trust"><div className="dl-wrap a-trust-row">
         {[['Same-day shipping', 'on orders placed by 2pm ET'], ['Net-30 terms', 'for approved accounts'], ['VA MSPV BPA', '36C24123A0077'], ['PDAC consulting', 'for DME bracing']].map(([t, s]) => <div key={t}><Check /><span><b>{t}</b><small>{s}</small></span></div>)}
       </div></section>
-      <section className="dl-wrap c-logos" aria-label="Trusted by"><div className="c-marquee">{[...PARTNER_LOGOS, ...PARTNER_LOGOS].map((l, i) => <img key={i} src={l.src} alt={i < PARTNER_LOGOS.length ? l.name : ''} loading="lazy" />)}</div></section>
+      <section className="c-logos d-logos" aria-label="Trusted by"><div className="c-marquee">{[...PARTNER_LOGOS, ...PARTNER_LOGOS].map((l, i) => <img key={i} src={l.src} alt={i < PARTNER_LOGOS.length ? l.name : ''} loading="lazy" />)}</div></section>
       <section className="dl-wrap d-section">
         <div className="d-head" data-reveal><h2>Shop by category</h2><div className="d-head-end"><Link className="c-link" to="/catalog">All {categories.reduce((n, c) => n + c.count, 0)} products <Arrow /></Link><RailNav edge={catsEdge} go={catsGo} label="categories" /></div></div>
       </section>
@@ -67,18 +74,22 @@ export function HomeD() {
       ))}</div></section>
       <section className="dl-wrap d-section">
         <div className="d-head" data-reveal><h2>Popular right now</h2><div className="d-head-end"><Link to="/catalog" className="c-link">View all <Arrow /></Link><RailNav edge={popEdge} go={popGo} label="products" /></div></div>
-        <div className="c-rail" ref={popRef} onScroll={popScroll} data-reveal-group>{featured.map((p) => <DCard key={p.sku} product={p} />)}</div>
       </section>
+      <div className="d-rail-wrap"><div className="c-rail" ref={popRef} onScroll={popScroll} data-reveal-group>{featured.map((p) => <DCard key={p.sku} product={p} />)}</div></div>
       <section className="dl-wrap d-section" id="quick-order" data-reveal><QuickOrder option="d" className="is-a" /></section>
       <section className="dl-wrap d-paths" data-reveal-group>
-        <Link to="/catalog?cat=Bracing%20%26%20Orthotics" className="c-tile c-photo" style={{ backgroundImage: `url(${CREATIVE('cat-bracing')})` }}><span className="c-tag">Bracing & orthotics</span><b>PDAC-coded bracing for DME <Arrow /></b></Link>
-        <Link to="/government" className="c-tile c-dark c-gov" style={{ backgroundImage: `linear-gradient(180deg,rgba(11,33,27,.55),rgba(11,33,27,.92)),url(${CREATIVE('gov')})` }}><span className="c-tag">Government & VA</span><b>VA MSPV BPA<br />36C24123A0077</b><small>GSA and TAA-ready product <Arrow /></small></Link>
-        <Link to="/services/private-label" className="c-tile c-photo" style={{ backgroundImage: `url(${CREATIVE('private-label')})` }}><span className="c-tag">Private label</span><b>Your brand, our supply chain <Arrow /></b></Link>
-        <Link to="/account/reorder" className="c-tile c-mint c-photo-soft" style={{ backgroundImage: `url(${CREATIVE('reorder')})` }}><span className="c-tag">Customers</span><b>Reorder in one click</b><small>Past orders, saved lists and tracking <Arrow /></small></Link>
+        {PATH_TILES.map((t) => (
+          <Link key={t.to} to={t.to} className="d-tile">
+            <Media className="d-tile-media" src={CREATIVE(t.img)} imgProps={{ loading: 'lazy' }} />
+            <span className="d-tile-tag">{t.tag}</span>
+            <span className="d-tile-copy"><b>{t.title}</b><small>{t.sub}</small></span>
+            <span className="d-tile-go" aria-hidden="true"><Arrow /></span>
+          </Link>
+        ))}
       </section>
       <section className="dl-wrap d-section" data-reveal><WaysToBuy className="is-a" /></section>
       <section className="dl-wrap a-ship d-ship" data-reveal>
-        <ShipGlobe className="a-globe d-globe" distance={4.2} />
+        <ShipGlobe className="a-globe d-globe" distance={4.3} />
         <div className="a-ship-copy">
           <p className="a-kicker">Fulfillment</p>
           <h2>Packed and shipped from Georgia, the same day.</h2>
