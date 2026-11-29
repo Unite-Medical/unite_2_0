@@ -10,6 +10,24 @@ export function messengerOpenCommand(message) {
   return message ? ['showNewMessage', message] : ['show'];
 }
 
+export function scheduleMessengerBootOnIdle(win, callback) {
+  if (typeof win.requestIdleCallback === 'function') {
+    const idleId = win.requestIdleCallback(callback, { timeout: 4000 });
+    return () => win.cancelIdleCallback?.(idleId);
+  }
+  const timerId = win.setTimeout(callback, 4000);
+  return () => win.clearTimeout(timerId);
+}
+
+export function registerMessengerActivityListeners(intercom, onActivity) {
+  if (typeof intercom !== 'function') return false;
+  intercom('onShow', () => onActivity({ messengerShown: true }));
+  intercom('onUnreadCountChange', (unreadCount) => {
+    if (Number(unreadCount) > 0) onActivity({ unreadCount });
+  });
+  return true;
+}
+
 export function createMessenger(win, doc, appId, {onError} = {}) {
   let active = false;
   let lastPath = '';

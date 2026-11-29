@@ -4,6 +4,10 @@ const DAY = 24 * 60 * 60 * 1000;
 export const DISMISS_COOLDOWN_MS = 7 * DAY;
 export const REPEAT_COOLDOWN_MS = 3 * DAY;
 
+export function shouldSuppressNudgeForMessengerActivity({ unreadCount = 0, messengerShown = false } = {}) {
+  return Boolean(messengerShown) || Number(unreadCount) > 0;
+}
+
 function orderIdFrom(pathname) {
   const match = pathname.match(/^\/(?:account\/orders\/([^/]+)|orders\/([^/]+)\/track)$/);
   return match ? decodeURIComponent(match[1] || match[2]) : '';

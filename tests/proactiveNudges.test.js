@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DISMISS_COOLDOWN_MS, REPEAT_COOLDOWN_MS, nudgeAllowed, nudgeFor, recordNudge } from '../src/lib/proactiveNudges.js';
+import { DISMISS_COOLDOWN_MS, REPEAT_COOLDOWN_MS, nudgeAllowed, nudgeFor, recordNudge, shouldSuppressNudgeForMessengerActivity } from '../src/lib/proactiveNudges.js';
 
 const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)) }; };
 
@@ -54,4 +54,10 @@ test('survives unavailable storage', () => {
 test('missing storage objects are treated as empty', () => {
   assert.equal(nudgeAllowed('catalog-help', { local: null, session: null }), true);
   assert.doesNotThrow(() => recordNudge('shown', 'catalog-help', { local: null, session: null }));
+});
+
+test('Messenger activity suppresses custom nudges only for unread messages or an open Messenger', () => {
+  assert.equal(shouldSuppressNudgeForMessengerActivity({ unreadCount: 0 }), false);
+  assert.equal(shouldSuppressNudgeForMessengerActivity({ unreadCount: 1 }), true);
+  assert.equal(shouldSuppressNudgeForMessengerActivity({ messengerShown: true }), true);
 });
