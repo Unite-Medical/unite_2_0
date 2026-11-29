@@ -7,6 +7,8 @@ const HomeB = lazy(() => import('./pages/design/OptionB.jsx').then(m=>({default:
 const ProductB = lazy(() => import('./pages/design/OptionB.jsx').then(m=>({default:m.ProductB})));
 const HomeC = lazy(() => import('./pages/design/OptionC.jsx').then(m=>({default:m.HomeC})));
 const ProductC = lazy(() => import('./pages/design/OptionC.jsx').then(m=>({default:m.ProductC})));
+const HomeD = lazy(() => import('./pages/design/OptionD.jsx').then(m=>({default:m.HomeD})));
+const ProductD = lazy(() => import('./pages/design/OptionD.jsx').then(m=>({default:m.ProductD})));
 const NotFound = lazy(() => import('./pages/NotFound.jsx').then(m=>({default:m.NotFound})));
 import { AnalyticsPageTracker } from './components/AnalyticsPageTracker.jsx';
 const WarehouseMobile = lazy(() => import('./pages/WarehouseMobile.jsx').then(m=>({default:m.WarehouseMobile})));
@@ -22,6 +24,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { ScrollToTop } from './components/layout/ScrollToTop.jsx';
 import { IntercomMessenger } from './components/layout/IntercomMessenger.jsx';
 import { PageLoader } from './components/layout/PageLoader.jsx';
+import { DLoader } from './pages/design/DLoader.jsx';
 import { useStartupReady } from './lib/startup.js';
 import { Bootstrap } from './components/layout/Bootstrap.jsx';
 import { RequireAdmin } from './components/layout/RequireAdmin.jsx';
@@ -172,6 +175,8 @@ export default function App() {
           <Route path="/design/b/products/:sku" element={<ProductB />} />
           <Route path="/design/c" element={<HomeC />} />
           <Route path="/design/c/products/:sku" element={<ProductC />} />
+          <Route path="/design/d" element={<Suspense fallback={<DLoader />}><HomeD /></Suspense>} />
+          <Route path="/design/d/products/:sku" element={<Suspense fallback={<DLoader />}><ProductD /></Suspense>} />
           <Route path="/catalog" element={<Catalog />} />
           {/* A5 quote router (PRD-28 §5.4) — the chooser is the front door;
               the engine demo moves to /quote/engine. */}

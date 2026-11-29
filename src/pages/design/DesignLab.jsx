@@ -5,6 +5,7 @@ const OPTIONS = [
   { id: 'a', name: 'A · Search-first', inspired: 'Grainger, McMaster-Carr, Uline', pitch: 'Fastest path to a product: big search with live results, a quick-actions card over a studio product shot, category tiles, a same-day fulfillment band, and a product page with specs, a clear price box and a “Why Unite” panel.' },
   { id: 'b', name: 'B · Editorial care', inspired: 'Awwwards medical sites (Varex, Demophorius), Aesop', pitch: 'Premium brand feel: cinematic clinician hero, an “I’m buying for…” picker that routes each buyer, full-bleed category cards, sourcing and veteran stories, and a gallery-led product page with tabs.' },
   { id: 'c', name: 'C · Modern commerce', inspired: 'Shopify, Stripe, Apple Store', pitch: 'Shopify-style: a tile grid for every main path, customer logo strip, catalog tiles, product carousel, FAQ, and a product page with size buttons, collapsible details and a buy bar that follows you.' },
+  { id: 'd', name: 'D · Best of all three', inspired: 'A + B + C', pitch: 'The Unite film hero with search and an “I’m buying for…” card, the trust bar, logo strip, full-height category cards, product rail, quick order, path tiles, the shipping globe, sourcing story and FAQ. Product page: A’s gallery and specs, a sticky buy box with size buttons and a specialist card, B’s tabs and C’s follow-along buy bar.' },
 ];
 
 export function DesignLab() {

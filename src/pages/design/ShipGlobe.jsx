@@ -10,7 +10,7 @@ const toVec = ([lat, lon], r = 1) => {
   return new THREE.Vector3(-r * Math.sin(phi) * Math.cos(theta), r * Math.cos(phi), r * Math.sin(phi) * Math.sin(theta));
 };
 
-export function ShipGlobe({ className = '' }) {
+export function ShipGlobe({ className = '', distance = 3.3 }) {
   const ref = useRef(null);
   useEffect(() => {
     const el = ref.current; if (!el) return undefined;
@@ -18,7 +18,7 @@ export function ShipGlobe({ className = '' }) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     el.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100); camera.position.set(0, 0, 3.3);
+    const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100); camera.position.set(0, 0, distance);
     const globe = new THREE.Group(); scene.add(globe);
     const dots = []; const N = 2600;
     for (let i = 0; i < N; i += 1) {
@@ -53,9 +53,10 @@ export function ShipGlobe({ className = '' }) {
       if (!still) globe.rotation.y = 1.9 + Math.sin(t * 0.12) * 0.35;
       arcs.forEach((a) => { const p = still ? 1 : Math.min(1, Math.max(0, ((t - a.offset) % 7) / 1.8)); a.geo.setDrawRange(0, Math.floor(a.count * p / 3) * 3); });
       renderer.render(scene, camera);
+      if (!el.classList.contains('is-ready')) el.classList.add('is-ready');
     };
     raf = requestAnimationFrame(draw);
     return () => { cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); renderer.dispose(); scene.traverse((o) => { o.geometry?.dispose?.(); o.material?.dispose?.(); }); el.removeChild(renderer.domElement); };
-  }, []);
+  }, [distance]);
   return <div ref={ref} className={`ship-globe ${className}`} role="img" aria-label="Orders shipping from Lithia Springs, Georgia to cities across all 50 states" />;
 }
