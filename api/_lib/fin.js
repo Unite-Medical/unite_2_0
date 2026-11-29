@@ -8,7 +8,7 @@ const keyFor = secret => {
   return crypto.createHmac('sha256', secret).update('unite-fin-staging-read-only-v1').digest();
 };
 export function issueFinToken(session, { secret, now = Date.now() } = {}) {
-  const payload = { sub: session.user_id, org: session.org_id, role: session.role, revision: Number(session.session_revision || 0), iss: 'unite-staging', aud: 'unite-fin-readonly', iat: Math.floor(now / 1000), exp: Math.floor(now / 1000) + 900 };
+  const payload = { sub: session.user_id, org: session.org_id, role: session.role, em: String(session.login_email || session.email || '').trim().toLowerCase(), revision: Number(session.session_revision || 0), iss: 'unite-staging', aud: 'unite-fin-readonly', iat: Math.floor(now / 1000), exp: Math.floor(now / 1000) + 900 };
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
   const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
   const signed = `${header}.${body}`;
@@ -25,8 +25,8 @@ export function verifyFinToken(token, { secret, now = Date.now() } = {}) {
     const h = JSON.parse(Buffer.from(header, 'base64url'));
     const p = JSON.parse(Buffer.from(body, 'base64url'));
     const time = Math.floor(now / 1000);
-    if (h.alg !== 'HS256' || p.iss !== 'unite-staging' || p.aud !== 'unite-fin-readonly' || !p.sub || !p.org || !['customer', 'distributor'].includes(p.role) || !Number.isFinite(p.iat) || !Number.isFinite(p.exp) || p.exp <= time || p.iat > time + 30 || p.exp - p.iat > 900) return null;
-    return { user_id: p.sub, org_id: p.org, role: p.role, session_revision: p.revision };
+    if (h.alg !== 'HS256' || p.iss !== 'unite-staging' || p.aud !== 'unite-fin-readonly' || !p.sub || !p.org || !['customer', 'distributor'].includes(p.role) || typeof p.em !== 'string' || !p.em.trim() || !Number.isFinite(p.iat) || !Number.isFinite(p.exp) || p.exp <= time || p.iat > time + 30 || p.exp - p.iat > 900) return null;
+    return { user_id: p.sub, org_id: p.org, role: p.role, login_email: p.em, session_revision: p.revision };
   } catch { return null; }
 }
 export async function finCustomerContext(sql, session) {

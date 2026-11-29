@@ -4,6 +4,7 @@ import {
   buildAccountApprovedEvent,
   buildOrderPlacedEvent,
   buildOrderShippedEvent,
+  buildQuoteAcceptedEvent,
   buildQuoteSentEvent,
   findIntercomCustomerProfile,
   resolveOrderIntercomRecipient,
@@ -219,6 +220,22 @@ test('quote-sent builder includes the quote contact, total, expiration, and link
     expires_at: '2026-12-01T00:00:00.000Z',
     quote_url: 'https://staging.unitemedical.net/q/token',
   });
+});
+
+test('quote-accepted builder includes the quote contact, number, and total', () => {
+  const event = buildQuoteAcceptedEvent({
+    quote: { id: 'Q-1', number: 'QN-1', total: 20 },
+    userId: 'usr_customer',
+    email: 'buyer@example.test',
+  });
+  assert.equal(event.userId, 'usr_customer');
+  assert.equal(event.email, 'buyer@example.test');
+  assert.equal(event.eventName, 'quote-accepted');
+  assert.deepEqual(event.metadata, {
+    quote_number: 'QN-1',
+    total: { amount: 2000, currency: 'usd' },
+  });
+  assert.equal(buildQuoteAcceptedEvent({ quote: { id: 'Q-2', total: 20 } }), null);
 });
 
 test('account-approved builder requires and uses a Unite profile ID', () => {

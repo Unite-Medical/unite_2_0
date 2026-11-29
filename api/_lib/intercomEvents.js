@@ -88,6 +88,20 @@ export function buildQuoteSentEvent({ quote, userId, email, quoteUrl, createdAt 
   });
 }
 
+export function buildQuoteAcceptedEvent({ quote, userId, email, createdAt } = {}) {
+  if (!quote?.id) return null;
+  return eventInput({
+    userId,
+    email,
+    eventName: 'quote-accepted',
+    metadata: {
+      quote_number: quote.quote_number || quote.number || quote.id,
+      total: money(quote.total),
+    },
+    createdAt,
+  });
+}
+
 export function buildAccountApprovedEvent({ organization, profile, createdAt } = {}) {
   if (!organization?.id || !profile?.id) return null;
   return eventInput({
