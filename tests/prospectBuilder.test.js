@@ -7,8 +7,18 @@ import {createDomainImport,DEFAULT_ENRICHMENTS,searchSpec} from '../api/_lib/pro
 
 test('search input assembles examples, states, size, exclusions and at most five criteria',()=>{
  const form={query:'Regional DME suppliers',examples:[{name:'Example Medical',website:'example.org'}],states:['GA','FL'],minEmployees:'5',maxEmployees:'200',excludeKeywords:'national chains',criteria:['braces','boots']};
- const built=assembleSearchInput(form);assert.match(built.query,/Example Medical \(example\.org\)/);assert.match(built.query,/GA, FL/);assert.match(built.query,/5–200 employees/);assert.deepEqual(built.criteria,['braces','boots']);
+ const built=assembleSearchInput(form);assert.match(built.query,/Example Medical \(example\.org\)/);assert.match(built.query,/GA, FL/);assert.match(built.query,/5–200 employees/);assert.deepEqual(built.criteria,['braces','boots','Headquartered in or operates a location in one of these US states: GA, FL']);
  assert.equal(buildSearchQuery({...form,override:'Edited query'}),'Edited query');
+});
+test('selected states append the location criterion last, while searches without states omit it',()=>{
+ const selected=assembleSearchInput({criteria:['Brace supplier','Independent company'],states:['GA','FL']});
+ assert.deepEqual(selected.criteria,['Brace supplier','Independent company','Headquartered in or operates a location in one of these US states: GA, FL']);
+ assert.deepEqual(assembleSearchInput({criteria:['Brace supplier']}).criteria,['Brace supplier']);
+});
+test('four must-haves plus the state location criterion make the five-criterion maximum',()=>{
+ const assembled=assembleSearchInput({criteria:['one','two','three','four','five'],states:['GA']});
+ assert.deepEqual(assembled.criteria,['one','two','three','four','Headquartered in or operates a location in one of these US states: GA']);
+ assert.equal(assembled.criteria.length,5);
 });
 test('fit grade reflects satisfied criteria and preserves no-evaluation fallback',()=>{
  assert.equal(fitGrade([]),'C');assert.equal(fitGrade([{satisfied:'yes'},{satisfied:'yes'}]),'A');assert.equal(fitGrade([{satisfied:'yes'},{satisfied:'no'}]),'B');assert.equal(fitGrade([{satisfied:'no'},{satisfied:'no'},{satisfied:'yes'}]),'C');

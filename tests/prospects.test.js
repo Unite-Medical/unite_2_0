@@ -1,7 +1,7 @@
 import process from 'node:process';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {customerExclusions,isExistingCustomer,leadFromExa,validateLeadPatch,saveLead} from '../api/_lib/prospectCrm.js';
+import {customerExclusions,isExistingCustomer,leadFromExa,validateLeadPatch,saveLead,saveProspectList} from '../api/_lib/prospectCrm.js';
 import {searchSpec,enrichmentSpec} from '../api/_lib/prospectExa.js';
 import {brandedEmail,emailSignature} from '../src/lib/uniteBrand.js';
 import {readShipstation} from '../api/_lib/commerceAgentShipstation.js';
@@ -18,3 +18,4 @@ test('ShipStation is read-only and always filters the Unite store',async()=>{con
 test('Invalid calendar dates cannot be saved as follow-up tasks',()=>{assert.throws(()=>validateLeadPatch({next_follow_up:'2026-02-30'}),/date/);assert.equal(validateLeadPatch({next_follow_up:'2026-10-01'}).next_follow_up,'2026-10-01');});
 test('Do-not-contact recipients are blocked before delivery',async()=>{const {sendAgentEmail}=await import('../api/_lib/commerceAgentEmail.js');let sends=0;const sql=async()=>[{id:'suppressed-lead'}];await assert.rejects(()=>sendAgentEmail(sql,{id:'draft',type:'email',status:'draft',user_id:'one',email:{to:['stop@example.org'],subject:'Test',text:'Test'}},{user_id:'one'},{client:{emails:{send:async()=>{sends++;return {data:{id:'mail'}};}}}}),/Do not contact/);assert.equal(sends,0);});
 test('CRM counts remain accurate when a page is empty and invalid filters are rejected',async()=>{const {listLeads}=await import('../api/_lib/prospectCrm.js');let calls=0;const sql=async()=>++calls===1?[]:[{total:100}];const r=await listLeads(sql,{page:1});assert.equal(r.total,100);assert.equal(r.rows.length,0);assert.equal(r.has_more,false);await assert.rejects(()=>listLeads(sql,{lane:'all'}),/Use lane/);await assert.rejects(()=>listLeads(sql,{stage:'active'}),/Unknown stage/);});
+test('saving an Exa sync preserves the existing user-facing display title',async()=>{let stored={display_title:'Live test – DME GA/FL',title:'Live test – DME GA/FL'};const sql=async(strings,...values)=>{stored={...stored,...JSON.parse(values[1])};return [{data:stored}];};const saved=await saveProspectList(sql,{id:'webset_a',title:'Exa generated webset title',sync:{provider_results:37}});assert.equal(saved.display_title,'Live test – DME GA/FL');assert.equal(saved.title,'Exa generated webset title');});
