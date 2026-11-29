@@ -1,5 +1,6 @@
 import { RETAINED_TABLES } from '../_lib/retention.js';
 import { NON_SERVICE_HIDDEN_PREFIXES, NON_SERVICE_HIDDEN_TABLES, projectSyncPage } from '../_lib/syncPage.js';
+import { CLIENT_SYNC_TABLES } from '../../src/lib/syncTables.js';
 /**
  * Durable persistence — PRD-13 (interim row-store).
  *
@@ -139,7 +140,7 @@ export default async function handler(req, res) {
         AND (${Boolean(since)} OR deleted=false)
         AND updated_at>${since?since.toISOString():'1970-01-01T00:00:00Z'}::timestamptz
         AND (updated_at,tbl,id)>(${cursor?.at||'1970-01-01T00:00:00Z'}::timestamptz,${cursor?.table||''},${cursor?.id||''})
-        AND (${serviceAccess} OR (tbl <> ALL(${NON_SERVICE_HIDDEN_TABLES}::text[]) AND NOT (tbl LIKE ANY(${hiddenPatterns}::text[]))))
+        AND (${serviceAccess} OR (tbl = ANY(${CLIENT_SYNC_TABLES}::text[]) AND tbl <> ALL(${NON_SERVICE_HIDDEN_TABLES}::text[]) AND NOT (tbl LIKE ANY(${hiddenPatterns}::text[]))))
         ORDER BY updated_at,tbl,id LIMIT ${SYNC_PAGE_ROWS+1}`;
       return sendJson(res,200,projectSyncPage(rows,{since,serviceAccess,cutoff,pageSize:SYNC_PAGE_ROWS,maxBytes:SYNC_PAGE_BYTES}));
     }

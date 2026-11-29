@@ -1,3 +1,5 @@
+import { CLIENT_SYNC_TABLES } from '../../src/lib/syncTables.js';
+
 export const NON_SERVICE_HIDDEN_TABLES=[
  'business_reports',
  'welllink_requests',
@@ -17,7 +19,7 @@ export function projectSyncPage(rows,{since=null,serviceAccess=false,cutoff,page
   const page=rows.slice(0,count),more=rows.length>count,tables={};
   let latest=since?since.toISOString():null;
   for(const r of page){
-    if(!serviceAccess&&(NON_SERVICE_HIDDEN_TABLES.includes(r.tbl)||NON_SERVICE_HIDDEN_PREFIXES.some(prefix=>r.tbl.startsWith(prefix))))continue;
+    if(!serviceAccess&&(!CLIENT_SYNC_TABLES.includes(r.tbl)||NON_SERVICE_HIDDEN_TABLES.includes(r.tbl)||NON_SERVICE_HIDDEN_PREFIXES.some(prefix=>r.tbl.startsWith(prefix))))continue;
     const projected={...r.data};
     if(!serviceAccess&&r.tbl==='profiles')for(const key of ['password','password_hash','password_salt','password_algorithm','mfa_secret'])delete projected[key];
     (tables[r.tbl]||=[]).push(since?{...projected,__deleted:r.deleted}:projected);

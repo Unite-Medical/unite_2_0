@@ -1,6 +1,8 @@
 import test from 'node:test';
 import { Buffer } from 'node:buffer';
 import assert from 'node:assert/strict';
+import {__TABLES} from '../src/lib/db.js';
+import {CLIENT_SYNC_TABLES} from '../src/lib/syncTables.js';
 import {NON_SERVICE_HIDDEN_PREFIXES,NON_SERVICE_HIDDEN_TABLES,projectSyncPage} from '../api/_lib/syncPage.js';
 const cutoff='2026-09-09T05:00:00.000Z';
 test('sync pagination retains timestamp precision and counts every row exactly once',()=>{
@@ -25,6 +27,12 @@ test('non-service hidden tables and prefixes are exported and still filtered fro
  const rows=[...NON_SERVICE_HIDDEN_TABLES,'commerce_hidden_test'].map(tbl=>({tbl,id:tbl,data:{id:tbl},updated_at:cutoff,cursor_at:cutoff}));
  assert.deepEqual(projectSyncPage(rows,{cutoff}).tables,{});
  assert.equal(Object.values(projectSyncPage(rows,{cutoff,serviceAccess:true}).tables).flat().length,rows.length);
+});
+test('db table registry matches the shared client sync list',()=>assert.deepEqual(__TABLES,CLIENT_SYNC_TABLES));
+test('non-service sync keeps client tables and drops tables outside the browser store',()=>{
+ const rows=['products','bi_records','ap_intake_queue'].map(tbl=>({tbl,id:tbl,data:{id:tbl},updated_at:cutoff,cursor_at:cutoff}));
+ assert.deepEqual(projectSyncPage(rows,{cutoff}).tables,{products:[{id:'products'}]});
+ assert.deepEqual(Object.keys(projectSyncPage(rows,{cutoff,serviceAccess:true}).tables).sort(),['ap_intake_queue','bi_records','products']);
 });
 test('sync pages stop at the byte budget but always make progress',()=>{
  const rows=Array.from({length:10},(_,i)=>({tbl:'orders',id:String(i),data:{id:String(i),note:'x'.repeat(1000)},updated_at:cutoff,cursor_at:cutoff}));
