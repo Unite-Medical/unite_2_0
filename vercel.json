@@ -89,6 +89,54 @@
     {
       "source": "/quote/new/:path*",
       "destination": "/workspace.html"
+    },
+    {
+      "source": "/design",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/design/a",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/design/a/products/:sku",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/design/b",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/design/b/products/:sku",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/design/c",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/design/c/products/:sku",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/design/d",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/design/d/products/:sku",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/classic",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/classic/products/:id",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/shop",
+      "destination": "/index.html"
     }
   ],
   "redirects": [

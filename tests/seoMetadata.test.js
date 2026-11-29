@@ -44,7 +44,7 @@ test('HTML and JSON-LD escape injection and 404 schema can be omitted',()=>{
  assert(!renderRoute(base,'/404',{noindex:true,jsonLd:null}).includes('application/ld+json'));
 });
 
-test('Sales deep links and reloads use the protected workspace shell, not the public 404 document',async()=>{
+test('Sales deep links and public app routes use their intended Vercel rewrites',async()=>{
  const config=JSON.parse(await readFile(new URL('../vercel.json',import.meta.url),'utf8'));
  for(const path of ['/sales/orders','/sales/orders/new','/sales/orders/qa-order','/sales/purchase-orders','/sales/purchase-orders/new','/sales/purchase-orders/qa-po']){
   const route=config.rewrites.find(rule=>rule.source.endsWith('/:path*')&&(path===rule.source.slice(0,-8)||path.startsWith(rule.source.slice(0,-7))));
@@ -53,4 +53,29 @@ test('Sales deep links and reloads use the protected workspace shell, not the pu
   assert(config.headers.some(rule=>new RegExp('^'+rule.source+'$').test(path)&&rule.headers.some(h=>h.key==='X-Robots-Tag'&&h.value==='noindex, nofollow')),path);
  }
  assert(!config.rewrites.some(rule=>rule.source==='/api/:path*'));
+
+ const publicRoutes=[
+  '/design','/design/a','/design/b','/design/c','/design/d',
+  '/design/a/products/:sku','/design/b/products/:sku','/design/c/products/:sku','/design/d/products/:sku',
+  '/classic','/classic/products/:id','/shop',
+ ];
+ for(const source of publicRoutes)assert.equal(config.rewrites.find(rule=>rule.source===source)?.destination,'/index.html',source);
+
+ const matches=(source,path)=>{
+  const sourceParts=source.split('/').filter(Boolean),pathParts=path.split('/').filter(Boolean);
+  return sourceParts.length===pathParts.length&&sourceParts.every((part,index)=>part.startsWith(':')||part===pathParts[index]);
+ };
+ for(const path of ['/design','/design/a','/design/d','/design/a/products/APN%203001','/design/d/products/VA1S50S','/classic','/classic/products/VA1S50S','/shop']){
+  assert.equal(config.rewrites.find(rule=>matches(rule.source,path))?.destination,'/index.html',path);
+ }
+ assert.equal(config.rewrites.find(rule=>matches(rule.source,'/products/NOPE-123')),undefined);
+ for(const [source,destination] of [
+  ['/products/synguard-blue-nitrile-exam-gloves-3-5-mil-100-box-1000-case-x-small','/products/NGPF7000'],
+  ['/products/medava-level-1-face-mask','/products/AM150'],
+  ['/products/guardian-drug-screening-cup','/products/UM-GS15-UNIT'],
+ ]){
+  const redirect=config.redirects.find(rule=>rule.source===source);
+  assert.equal(redirect?.destination,destination,source);
+  assert.equal(redirect?.permanent,true,source);
+ }
 });
