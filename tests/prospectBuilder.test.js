@@ -60,3 +60,12 @@ test('Exa domain import uses a CSV of company URLs and uploads it as text/csv',a
  let create,upload;const result=await createDomainImport(['acme.org','example.net'],{request:async(path,body)=>{create={path,body};return {id:'import_1',uploadUrl:'https://upload.example/presigned'};},fetcher:async(url,options)=>{upload={url,options};return {ok:true,status:200};}});
  assert.equal(create.path,'/imports');assert.equal(create.body.format,'csv');assert.equal(create.body.count,2);assert.equal(upload.url,'https://upload.example/presigned');assert.equal(upload.options.method,'PUT');assert.equal(upload.options.headers['Content-Type'],'text/csv');assert.match(upload.options.body,/^url\nhttps:\/\/acme\.org\nhttps:\/\/example\.net/);assert.equal(result.id,'import_1');
 });
+test('Attio list creation and entry payloads include required fields',async()=>{
+ const {pushLeadToAttio}=await import('../api/_lib/prospectAttio.js');process.env.ATTIO_API_KEY='test';const calls=[];
+ const fetcher=async(url,opts)=>{const body=opts.body?JSON.parse(opts.body):null;calls.push({url,method:opts.method,body});const ok=d=>({ok:true,json:async()=>d});
+  if(url.includes('/records/query'))return ok({data:[]});if(url.endsWith('/objects/companies/records'))return ok({data:{id:{record_id:'co1'}}});
+  if(url.includes('/lists?'))return ok({data:[]});if(url.endsWith('/lists'))return ok({data:{id:{list_id:'l1'}}});return ok({data:{id:{entry_id:'e1'}}});};
+ await pushLeadToAttio({company:'Acme DME',website:'https://acme.org'},{listTitle:'Live test – DME GA/FL',fetcher});
+ const list=calls.find(c=>c.url.endsWith('/lists')&&c.method==='POST').body.data;assert.match(list.api_slug,/^live_test_dme_ga_fl_[a-z0-9]+$/);assert.deepEqual(list.workspace_member_access,[]);
+ const entry=calls.find(c=>c.url.endsWith('/entries')).body.data;assert.deepEqual(entry,{parent_record_id:'co1',parent_object:'companies',entry_values:{}});
+});
