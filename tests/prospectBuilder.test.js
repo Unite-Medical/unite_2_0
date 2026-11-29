@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import process from 'node:process';
 import {assembleSearchInput,buildSearchQuery,ENRICHMENT_LIBRARY,exclusionDomainSet,fitGrade,validateEnrichmentSelection,attioRecordPayload} from '../api/_lib/prospectBuilder.js';
+import {pushLeadToAttio} from '../api/_lib/prospectAttio.js';
 import {createDomainImport,DEFAULT_ENRICHMENTS,searchSpec} from '../api/_lib/prospectExa.js';
 
 test('search input assembles examples, states, size, exclusions and at most five criteria',()=>{
@@ -23,8 +25,26 @@ test('search spec references Exa imports by ID',()=>{
 });
 test('Attio payload maps company domain, person email, owner and mode without sending outreach',()=>{
  const payload=attioRecordPayload({company:'Example Medical',website:'https://www.example.org',email:'buyer@example.org'},{ownerEmail:'jacobe@unitemedical.net',mode:'Autonomous'});
- assert.deepEqual(payload.data.values.domains,[{domain:'example.org'}]);assert.equal(payload.data.values.lead_owner_email,'jacobe@unitemedical.net');assert.equal(payload.data.values.lead_mode,'Autonomous');assert.deepEqual(payload.data.values.name,[{value:'Example Medical'}]);assert.equal(payload.data.values.email_addresses,undefined);
+ assert.deepEqual(payload.data.values.domains,[{domain:'example.org'}]);assert.deepEqual(payload.data.values.lead_owner_email,[{value:'jacobe@unitemedical.net'}]);assert.deepEqual(payload.data.values.lead_mode,[{value:'Autonomous'}]);assert.deepEqual(payload.data.values.name,[{value:'Example Medical'}]);assert.equal(payload.data.values.email_addresses,undefined);
  const person=attioRecordPayload({contact_name:'Alex Buyer',email:'buyer@example.org'},{object:'people',companyId:'company-1'});assert.deepEqual(person.data.values.name,{first_name:'Alex',last_name:'Buyer',full_name:'Alex Buyer'});assert.deepEqual(person.data.values.email_addresses,[{email_address:'buyer@example.org'}]);assert.deepEqual(person.data.values.company,[{target_object:'companies',target_record_id:'company-1'}]);
+});
+test('existing Attio companies receive only owner and mode updates',async()=>{
+ const previous=process.env.ATTIO_API_KEY;process.env.ATTIO_API_KEY='test-attio-key';const calls=[];
+ const fetcher=async(url,options)=>{calls.push({url,options});let data={};if(url.endsWith('/objects/companies/records/query'))data={data:[{id:{record_id:'company-existing'}}]};else if(url.endsWith('/objects/companies/records/company-existing'))data={data:{id:{record_id:'company-existing'}}};else if(url.includes('/lists?'))data={data:[{name:'Search',id:{list_id:'list-existing'}}]};else if(url.endsWith('/lists/list-existing/entries'))data={data:{id:{entry_id:'entry-existing'}}};else throw new Error(`Unexpected Attio request: ${url}`);return {ok:true,status:200,json:async()=>data};};
+ try{
+  await pushLeadToAttio({company:'A replacement name',website:'https://replacement.example'},{listTitle:'Search',fetcher});
+  const patch=calls.find(call=>call.options.method==='PATCH'&&call.url.endsWith('/objects/companies/records/company-existing'));
+  assert.deepEqual(JSON.parse(patch.options.body),{data:{values:{lead_owner_email:[{value:'jacobe@unitemedical.net'}],lead_mode:[{value:'Autopilot'}]}}});
+ }finally{if(previous===undefined)delete process.env.ATTIO_API_KEY;else process.env.ATTIO_API_KEY=previous;}
+});
+test('existing Attio people receive only the company-link update',async()=>{
+ const previous=process.env.ATTIO_API_KEY;process.env.ATTIO_API_KEY='test-attio-key';const calls=[];
+ const fetcher=async(url,options)=>{calls.push({url,options});let data={};if(url.endsWith('/objects/companies/records/query'))data={data:[{id:{record_id:'company-existing'}}]};else if(url.endsWith('/objects/companies/records/company-existing'))data={data:{id:{record_id:'company-existing'}}};else if(url.endsWith('/objects/people/records/query'))data={data:[{id:{record_id:'person-existing'}}]};else if(url.endsWith('/objects/people/records/person-existing'))data={data:{id:{record_id:'person-existing'}}};else if(url.includes('/lists?'))data={data:[{name:'Search',id:{list_id:'list-existing'}}]};else if(url.endsWith('/lists/list-existing/entries'))data={data:{id:{entry_id:'entry-existing'}}};else throw new Error(`Unexpected Attio request: ${url}`);return {ok:true,status:200,json:async()=>data};};
+ try{
+  await pushLeadToAttio({company:'Current name',website:'https://current.example',contact_name:'Different Person',email:'person@current.example'},{listTitle:'Search',fetcher});
+  const patch=calls.find(call=>call.options.method==='PATCH'&&call.url.endsWith('/objects/people/records/person-existing'));
+  assert.deepEqual(JSON.parse(patch.options.body),{data:{values:{company:[{target_object:'companies',target_record_id:'company-existing'}]}}});
+ }finally{if(previous===undefined)delete process.env.ATTIO_API_KEY;else process.env.ATTIO_API_KEY=previous;}
 });
 test('Exa domain import uses a CSV of company URLs and uploads it as text/csv',async()=>{
  let create,upload;const result=await createDomainImport(['acme.org','example.net'],{request:async(path,body)=>{create={path,body};return {id:'import_1',uploadUrl:'https://upload.example/presigned'};},fetcher:async(url,options)=>{upload={url,options};return {ok:true,status:200};}});

@@ -72,7 +72,7 @@ export function attioRecordPayload(lead,{ownerEmail='jacobe@unitemedical.net',mo
     return {data:{values}};
   }
   const values={name:[{value:lead.company}],domains:[{domain:domain(lead.website)}]};
-  if(ownerEmail)values.lead_owner_email=ownerEmail;
-  if(mode)values.lead_mode=mode;
+  if(ownerEmail)values.lead_owner_email=[{value:ownerEmail}];
+  if(mode)values.lead_mode=[{value:mode}];
   return {data:{values}};
 }
