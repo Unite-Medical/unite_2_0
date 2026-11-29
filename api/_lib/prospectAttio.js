@@ -20,10 +20,24 @@ async function upsert(object,lead,options,fetcher){
  const result=found?await attioRequest(`/objects/${object}/records/${id}`,{method:'PATCH',body:safePayload,fetcher}):await attioRequest(`/objects/${object}/records`,{method:'POST',body:payload,fetcher});
  return recordId(result)||id;
 }
-export async function loadAttioCompanies(){
+function hasAttributeValue(value){
+ if(Array.isArray(value))return value.some(hasAttributeValue);
+ if(value&&typeof value==='object')return Object.values(value).some(hasAttributeValue);
+ return String(value??'').trim()!=='';
+}
+export async function loadAttioCompanies({fetcher=fetch}={}){
  if(!process.env.ATTIO_API_KEY)return [];
- const records=[];let cursor;
- for(let page=0;page<10;page++){const result=await attioRequest('/objects/companies/records/query',{method:'POST',body:{limit:100,...(cursor?{cursor}:{})}});for(const record of result.data||[]){const values=record.values||{},name=values.name?.[0]?.value||values.name?.value||'',domains=[...(values.domains||[]),...(values.websites||[]),...(values.website||[])].map(x=>x.domain||x.website||x.value).filter(Boolean),emails=Object.entries(values).filter(([key])=>/email/i.test(key)).flatMap(([,value])=>(Array.isArray(value)?value:[value]).map(item=>item.email_address||item.email||item.value||'')).filter(value=>/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(value));records.push({name,company:name,domain:domains[0]||'',website:domains[0]?`https://${domains[0]}`:'',email:emails[0]||''});}cursor=result.next_cursor;if(!cursor)break;}
+ const records=[];
+ for(let page=0;page<10;page++){
+  const offset=page*500,result=await attioRequest('/objects/companies/records/query',{method:'POST',body:{limit:500,offset},fetcher}),pageRecords=result.data||[];
+  for(const record of pageRecords){
+   const values=record.values||{},orderCount=Number(values.order_count?.[0]?.value??values.order_count?.value??0),lifetimeSpend=Number(values.lifetime_spend?.[0]?.currency_value??values.lifetime_spend?.currency_value??0);
+   if(!(orderCount>0)&&!(lifetimeSpend>0)&&!hasAttributeValue(values.unite_customer_ids))continue;
+   const name=values.name?.[0]?.value||values.name?.value||'',domains=[...(values.domains||[]),...(values.websites||[]),...(values.website||[])].map(x=>x.domain||x.website||x.value).filter(Boolean),emails=Object.entries(values).filter(([key])=>/email/i.test(key)&&key.toLowerCase()!=='lead_owner_email').flatMap(([,value])=>(Array.isArray(value)?value:[value]).map(item=>item.email_address||item.email||item.value||'')).filter(value=>/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(value)).filter(value=>{const emailDomain=value.slice(value.lastIndexOf('@')+1).toLowerCase();return emailDomain!=='unitemedical.net'&&!emailDomain.endsWith('.unitemedical.net');});
+   records.push({name,company:name,domain:domains[0]||'',website:domains[0]?`https://${domains[0]}`:'',email:emails[0]||''});
+  }
+  if(pageRecords.length<500)break;
+ }
  return records;
 }
 export const listSlug=title=>(String(title).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'').slice(0,40)||'prospects')+'_'+Date.now().toString(36);
