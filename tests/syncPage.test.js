@@ -1,7 +1,7 @@
 import test from 'node:test';
 import { Buffer } from 'node:buffer';
 import assert from 'node:assert/strict';
-import {projectSyncPage} from '../api/_lib/syncPage.js';
+import {NON_SERVICE_HIDDEN_PREFIXES,NON_SERVICE_HIDDEN_TABLES,projectSyncPage} from '../api/_lib/syncPage.js';
 const cutoff='2026-09-09T05:00:00.000Z';
 test('sync pagination retains timestamp precision and counts every row exactly once',()=>{
  const rows=Array.from({length:501},(_,i)=>({tbl:'products',id:String(i),data:{id:String(i)},updated_at:'2026-09-09T04:00:00.123Z',cursor_at:'2026-09-09 04:00:00.123456+00'}));
@@ -17,6 +17,14 @@ test('financial BI snapshots stay out of browser raw-sync caches',()=>{
  const rows=[{tbl:'business_reports',id:'r',data:{id:'r',private_accounting:true},updated_at:cutoff,cursor_at:cutoff}];
  assert.deepEqual(projectSyncPage(rows,{cutoff}).tables,{});
  assert.equal(projectSyncPage(rows,{cutoff,serviceAccess:true}).tables.business_reports.length,1);
+});
+test('non-service hidden tables and prefixes are exported and still filtered from sync pages',()=>{
+ const expectedTables=['business_reports','welllink_requests','organization_merge_audits','auth_login_limits','telemetry_limits','staging_before_images','activation_tokens','commerce_agent_sessions','commerce_agent_requests'];
+ assert.deepEqual([...NON_SERVICE_HIDDEN_TABLES].sort(),[...expectedTables].sort());
+ assert.deepEqual(NON_SERVICE_HIDDEN_PREFIXES,['commerce_']);
+ const rows=[...NON_SERVICE_HIDDEN_TABLES,'commerce_hidden_test'].map(tbl=>({tbl,id:tbl,data:{id:tbl},updated_at:cutoff,cursor_at:cutoff}));
+ assert.deepEqual(projectSyncPage(rows,{cutoff}).tables,{});
+ assert.equal(Object.values(projectSyncPage(rows,{cutoff,serviceAccess:true}).tables).flat().length,rows.length);
 });
 test('sync pages stop at the byte budget but always make progress',()=>{
  const rows=Array.from({length:10},(_,i)=>({tbl:'orders',id:String(i),data:{id:String(i),note:'x'.repeat(1000)},updated_at:cutoff,cursor_at:cutoff}));

@@ -1,5 +1,5 @@
 import { RETAINED_TABLES } from '../_lib/retention.js';
-import { projectSyncPage } from '../_lib/syncPage.js';
+import { NON_SERVICE_HIDDEN_PREFIXES, NON_SERVICE_HIDDEN_TABLES, projectSyncPage } from '../_lib/syncPage.js';
 /**
  * Durable persistence — PRD-13 (interim row-store).
  *
@@ -133,11 +133,13 @@ export default async function handler(req, res) {
       const cursor=req.query.cursor?JSON.parse(Buffer.from(String(req.query.cursor),'base64url').toString('utf8')):null;
       const cutoff=cursor?.cutoff||new Date().toISOString();
       if(!Number.isFinite(Date.parse(cutoff))||(since&&Number.isNaN(since.getTime())))return sendJson(res,400,{error:'invalid_cursor'});
+      const hiddenPatterns=NON_SERVICE_HIDDEN_PREFIXES.map(prefix=>prefix.replace(/[\\%_]/g,char=>'\\'+char)+'%');
       const rows=await sql`SELECT tbl,id,data,updated_at,updated_at::text AS cursor_at,deleted FROM um_rows
         WHERE updated_at<=${cutoff}::timestamptz
         AND (${Boolean(since)} OR deleted=false)
         AND updated_at>${since?since.toISOString():'1970-01-01T00:00:00Z'}::timestamptz
         AND (updated_at,tbl,id)>(${cursor?.at||'1970-01-01T00:00:00Z'}::timestamptz,${cursor?.table||''},${cursor?.id||''})
+        AND (${serviceAccess} OR (tbl <> ALL(${NON_SERVICE_HIDDEN_TABLES}::text[]) AND NOT (tbl LIKE ANY(${hiddenPatterns}::text[]))))
         ORDER BY updated_at,tbl,id LIMIT ${SYNC_PAGE_ROWS+1}`;
       return sendJson(res,200,projectSyncPage(rows,{since,serviceAccess,cutoff,pageSize:SYNC_PAGE_ROWS,maxBytes:SYNC_PAGE_BYTES}));
     }
