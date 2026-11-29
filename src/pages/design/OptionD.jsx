@@ -65,7 +65,7 @@ export function HomeD() {
       <section className="a-trust"><div className="dl-wrap a-trust-row">
         {[['Same-day shipping', 'on orders placed by 2pm ET'], ['Net-30 terms', 'for approved accounts'], ['VA MSPV BPA', '36C24123A0077'], ['PDAC consulting', 'for DME bracing']].map(([t, s]) => <div key={t}><Check /><span><b>{t}</b><small>{s}</small></span></div>)}
       </div></section>
-      <section className="c-logos d-logos" aria-label="Trusted by"><div className="c-marquee">{[...PARTNER_LOGOS, ...PARTNER_LOGOS].map((l, i) => <img key={i} src={l.src} alt={i < PARTNER_LOGOS.length ? l.name : ''} loading="lazy" />)}</div></section>
+      <section className="c-logos d-logos" aria-label="Trusted by"><div className="c-marquee">{[...PARTNER_LOGOS, ...PARTNER_LOGOS].map((l, i) => { const dup = i >= PARTNER_LOGOS.length; return <a key={i} className="d-logo" href={l.url} target="_blank" rel="noopener noreferrer" aria-hidden={dup || undefined} tabIndex={dup ? -1 : undefined} title={l.name}><img src={l.src} alt={dup ? '' : l.name} loading="lazy" /></a>; })}</div></section>
       <section className="dl-wrap d-section">
         <div className="d-head" data-reveal><h2>Shop by category</h2><div className="d-head-end"><Link className="c-link" to="/catalog">All {categories.reduce((n, c) => n + c.count, 0)} products <Arrow /></Link><RailNav edge={catsEdge} go={catsGo} label="categories" /></div></div>
       </section>

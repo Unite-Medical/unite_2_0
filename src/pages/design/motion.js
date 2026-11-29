@@ -24,7 +24,7 @@ export function useMotion(rootRef, deps = []) {
       });
       root.querySelectorAll('[data-reveal-group]').forEach((group) => {
         gsap.set(group.children, { y: 28, autoAlpha: 0 });
-        onView(group, () => gsap.to(group.children, { y: 0, autoAlpha: 1, duration: 0.8, ease: 'power3.out', stagger: 0.07 }));
+        onView(group, () => gsap.to(group.children, { y: 0, autoAlpha: 1, duration: 1.1, ease: 'power3.out', stagger: 0.12 }));
       });
       root.querySelectorAll('[data-parallax]').forEach((el) => {
         const amount = Number(el.dataset.parallax) || 0.12;

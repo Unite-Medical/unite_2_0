@@ -487,3 +487,10 @@ a.c-tile:hover{transform:translateY(-3px);box-shadow:0 18px 44px rgba(11,33,27,.
 @media (max-width:760px){.dl-d .d-paths{grid-auto-rows:260px}.dl-d .b-cat>div:not(.d-cat-media){left:20px;right:20px;bottom:20px}.dl-d .d-rail-wrap .c-rail{grid-auto-columns:72%}.d-tile-copy b{font-size:20px}}
 .dl-d .d-globe{background:radial-gradient(closest-side,rgba(47,182,124,.12),transparent 75%)}
 @media (max-width:760px){.dl-d .a-stats{gap:8px}.dl-d .a-stats div{padding:14px 12px}.dl-d .a-stats dt{font-size:19px;line-height:1.15;white-space:nowrap}.dl-d .a-stats dd{font-size:12px;line-height:1.35}}
+.dl-d .d-logos .c-marquee{animation-duration:60s;padding-block:14px}
+.dl-d .d-logos:hover .c-marquee,.dl-d .d-logos:focus-within .c-marquee{animation-play-state:paused}
+.dl-d .d-logo{display:grid;place-items:center;border-radius:12px;outline-offset:6px}
+.dl-d .d-logos .c-marquee .d-logo img{transition:filter .5s ease,opacity .5s ease,transform .5s cubic-bezier(.2,.7,.2,1)}
+.dl-d .d-logos .c-marquee .d-logo:hover img,.dl-d .d-logos .c-marquee .d-logo:focus-visible img{filter:none;opacity:1;transform:scale(1.18)}
+.dl-d .d-tile,.dl-d .d-tile-media .d-img,.dl-d .d-tile-go{transition-duration:.6s}
+.dl-d .b-cat .d-cat-media img,.dl-d .c-rail>*{transition-duration:.7s}
