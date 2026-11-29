@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { auth } from '../../lib/auth.js';
-import { createMessenger, messengerAllowed } from '../../lib/intercomMessenger.js';
+import { createMessenger, messengerAllowed, messengerOpenCommand } from '../../lib/intercomMessenger.js';
 import { nudgeAllowed, nudgeFor, recordNudge } from '../../lib/proactiveNudges.js';
 
 const storage = (name) => { try { return window[name]; } catch { return null; } };
@@ -16,7 +16,8 @@ export function IntercomMessenger() {
   const [messengerBooted, setMessengerBooted] = useState(false);
   const messengerBootedRef = useRef(false);
   const openPending = useRef(null);
-  const [nudge, setNudge] = useState(null);
+  const [nudgeState, setNudgeState] = useState({ path: '', value: null });
+  const nudge = nudgeState.path === pathname ? nudgeState.value : null;
   const allowed = messengerAllowed(window.location);
   const customer = ['customer', 'distributor'].includes(session?.role);
   const principal = session ? `${session.user_id}:${session.org_id}:${session.role}:${session.session_revision || 0}` : 'anonymous';
@@ -38,7 +39,6 @@ export function IntercomMessenger() {
     if (!requested || !allowed) {
       messenger?.reset();
       messengerBootedRef.current = false;
-      setMessengerBooted(false);
       return;
     }
     messenger ||= createMessenger(window, document, 'w9bdofob', { onError: () => {
@@ -49,7 +49,6 @@ export function IntercomMessenger() {
     if (previousPrincipal.current !== principal) {
       messenger.reset();
       messengerBootedRef.current = false;
-      setMessengerBooted(false);
     }
     previousPrincipal.current = principal;
     const controller = new AbortController();
@@ -82,8 +81,8 @@ export function IntercomMessenger() {
       messengerBootedRef.current = messenger.isActive();
       setMessengerBooted(messengerBootedRef.current);
       if (openPending.current) {
-        const { message } = openPending.current;
-        window.Intercom?.(message ? 'showNewMessage' : 'show', ...(message ? [message] : []));
+        const [command, ...args] = messengerOpenCommand(openPending.current.message);
+        window.Intercom?.(command, ...args);
         openPending.current = null;
       }
       if (customer) identityTimer = setInterval(refreshIdentity, 50 * 60 * 1000);
@@ -118,7 +117,6 @@ export function IntercomMessenger() {
     return () => { controller.abort(); clearInterval(timer); };
   }, [pathname, search, hash, principal, customer, requested, allowed, messengerBooted]);
   useEffect(() => {
-    setNudge(null);
     if (!allowed || requested) return undefined;
     const candidate = nudgeFor({ pathname, role: session?.role, name: session?.name, documentTitle: document.title });
     if (!candidate || !nudgeAllowed(candidate.id, nudgeStores())) return undefined;
@@ -126,16 +124,16 @@ export function IntercomMessenger() {
       if (document.visibilityState === 'hidden' || !nudgeAllowed(candidate.id, nudgeStores())) return;
       const current = nudgeFor({ pathname, role: session?.role, name: session?.name, documentTitle: document.title }) || candidate;
       recordNudge('shown', current.id, nudgeStores());
-      setNudge(current);
+      setNudgeState({ path: pathname, value: current });
     }, candidate.delay);
     return () => clearTimeout(timer);
   }, [pathname, allowed, requested, session?.role, session?.name]);
   const openChat = (message) => {
     recordNudge('chat', nudge?.id, nudgeStores());
-    setNudge(null);
+    setNudgeState({ path: pathname, value: null });
     if (requested && messenger?.isActive()) {
-      if (message) window.Intercom?.('showNewMessage', message);
-      else window.Intercom?.('show');
+      const [command, ...args] = messengerOpenCommand(message);
+      window.Intercom?.(command, ...args);
     } else {
       openPending.current = { message };
       setRequested(true);
@@ -143,7 +141,7 @@ export function IntercomMessenger() {
   };
   const dismissNudge = () => {
     recordNudge('dismissed', nudge?.id, nudgeStores());
-    setNudge(null);
+    setNudgeState({ path: pathname, value: null });
   };
   if (!allowed) return null;
   return (

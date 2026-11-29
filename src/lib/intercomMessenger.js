@@ -6,6 +6,10 @@ export function messengerAllowed(location) {
     && !location.search && !location.hash;
 }
 
+export function messengerOpenCommand(message) {
+  return message ? ['showNewMessage', message] : ['show'];
+}
+
 export function createMessenger(win, doc, appId, {onError} = {}) {
   let active = false;
   let lastPath = '';

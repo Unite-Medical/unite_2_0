@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { messengerAllowed, createMessenger } from '../src/lib/intercomMessenger.js';
+import { messengerAllowed, createMessenger, messengerOpenCommand } from '../src/lib/intercomMessenger.js';
 
 const at = (path = '/', host = 'staging.unitemedical.net') => new URL(`https://${host}${path}`);
 
@@ -53,4 +53,9 @@ test('identity JWT is included only when provided and keeps the hidden default l
     api_base: 'https://api-iam.intercom.io',
     hide_default_launcher: true,
   }]);
+});
+
+test('main launcher opens Messenger home while nudge chips open a prefilled message',()=>{
+  assert.deepEqual(messengerOpenCommand(),['show']);
+  assert.deepEqual(messengerOpenCommand('I would like a quote.'),['showNewMessage','I would like a quote.']);
 });
