@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {assembleSearchInput,buildSearchQuery,ENRICHMENT_LIBRARY,exclusionDomainSet,fitGrade,validateEnrichmentSelection,attioRecordPayload} from '../api/_lib/prospectBuilder.js';
+import {createDomainImport,DEFAULT_ENRICHMENTS,searchSpec} from '../api/_lib/prospectExa.js';
+
+test('search input assembles examples, states, size, exclusions and at most five criteria',()=>{
+ const form={query:'Regional DME suppliers',examples:[{name:'Example Medical',website:'example.org'}],states:['GA','FL'],minEmployees:'5',maxEmployees:'200',excludeKeywords:'national chains',criteria:['braces','boots']};
+ const built=assembleSearchInput(form);assert.match(built.query,/Example Medical \(example\.org\)/);assert.match(built.query,/GA, FL/);assert.match(built.query,/5–200 employees/);assert.deepEqual(built.criteria,['braces','boots']);
+ assert.equal(buildSearchQuery({...form,override:'Edited query'}),'Edited query');
+});
+test('fit grade reflects satisfied criteria and preserves no-evaluation fallback',()=>{
+ assert.equal(fitGrade([]),'C');assert.equal(fitGrade([{satisfied:'yes'},{satisfied:'yes'}]),'A');assert.equal(fitGrade([{satisfied:'yes'},{satisfied:'no'}]),'B');assert.equal(fitGrade([{satisfied:'no'},{satisfied:'no'},{satisfied:'yes'}]),'C');
+});
+test('exclusion domains normalize and deduplicate customer, lead, DNC and upload sources while ignoring social providers',()=>{
+ const set=exclusionDomainSet({customers:[{email:'buyer@acme.org',website:'https://www.acme.org'}],attioCompanies:[{web_url:'https://attio.example'}],leads:[{website:'lead.example'}],dnc:[{email:'stop@blocked.example'}],uploaded:['https://upload.example/path','linkedin.com/company/nope','youtube.com/c/nope','acme.org','gmail.com','domain,company']});
+ assert.deepEqual([...set].sort(),['acme.org','attio.example','blocked.example','lead.example','upload.example']);
+});
+test('enrichment selection uses Exa validation and enforces the ten-column limit',()=>{
+ const good=Array.from({length:10},(_,i)=>({title:`Column ${i}`,description:'Cite the source and do not guess.',format:'text'}));assert.equal(validateEnrichmentSelection(good).length,10);assert.throws(()=>validateEnrichmentSelection([...good,{title:'Eleventh',description:'Cite the source and do not guess.'}]),/10/);assert.throws(()=>validateEnrichmentSelection([{description:'short'}]),/8/);assert.equal(ENRICHMENT_LIBRARY.length,13);assert.equal(DEFAULT_ENRICHMENTS.length,5);assert.ok(DEFAULT_ENRICHMENTS.every(c=>/cite the source/i.test(c.description)&&/not found/i.test(c.description)));
+});
+test('search spec references Exa imports by ID',()=>{
+ assert.deepEqual(searchSpec({query:'Independent medical suppliers',exclude_import_id:'import_1'}).search.exclude,[{source:'import',id:'import_1'}]);
+});
+test('Attio payload maps company domain, person email, owner and mode without sending outreach',()=>{
+ const payload=attioRecordPayload({company:'Example Medical',website:'https://www.example.org',email:'buyer@example.org'},{ownerEmail:'jacobe@unitemedical.net',mode:'Autonomous'});
+ assert.deepEqual(payload.data.values.domains,[{domain:'example.org'}]);assert.equal(payload.data.values.lead_owner_email,'jacobe@unitemedical.net');assert.equal(payload.data.values.lead_mode,'Autonomous');assert.deepEqual(payload.data.values.name,[{value:'Example Medical'}]);assert.equal(payload.data.values.email_addresses,undefined);
+ const person=attioRecordPayload({contact_name:'Alex Buyer',email:'buyer@example.org'},{object:'people',companyId:'company-1'});assert.deepEqual(person.data.values.name,{first_name:'Alex',last_name:'Buyer',full_name:'Alex Buyer'});assert.deepEqual(person.data.values.email_addresses,[{email_address:'buyer@example.org'}]);assert.deepEqual(person.data.values.company,[{target_object:'companies',target_record_id:'company-1'}]);
+});
+test('Exa domain import uses a CSV of company URLs and uploads it as text/csv',async()=>{
+ let create,upload;const result=await createDomainImport(['acme.org','example.net'],{request:async(path,body)=>{create={path,body};return {id:'import_1',uploadUrl:'https://upload.example/presigned'};},fetcher:async(url,options)=>{upload={url,options};return {ok:true,status:200};}});
+ assert.equal(create.path,'/imports');assert.equal(create.body.format,'csv');assert.equal(create.body.count,2);assert.equal(upload.url,'https://upload.example/presigned');assert.equal(upload.options.method,'PUT');assert.equal(upload.options.headers['Content-Type'],'text/csv');assert.match(upload.options.body,/^url\nhttps:\/\/acme\.org\nhttps:\/\/example\.net/);assert.equal(result.id,'import_1');
+});
