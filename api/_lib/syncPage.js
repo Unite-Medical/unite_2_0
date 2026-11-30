@@ -11,7 +11,7 @@ export const NON_SERVICE_HIDDEN_TABLES=[
  'commerce_agent_sessions',
  'commerce_agent_requests',
 ];
-export const NON_SERVICE_HIDDEN_PREFIXES=['commerce_'];
+export const NON_SERVICE_HIDDEN_PREFIXES=['commerce_','bi_'];
 
 export function projectSyncPage(rows,{since=null,serviceAccess=false,cutoff,pageSize=500,maxBytes=Infinity}={}){
   let size=0,count=0;
