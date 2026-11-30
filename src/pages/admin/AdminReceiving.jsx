@@ -12,7 +12,7 @@ import { wmsCan } from '../../lib/wms/access.js';
 import { isNotApplicable, trackingPolicyForSku } from '../../lib/productTracking.js';
 
 const INPUT = { padding: '12px 14px', borderRadius: 10, border: `1px solid ${D.line}`, fontFamily: D.sans, fontSize: 15, color: D.ink, background: D.card, width: '100%', boxSizing: 'border-box' };
-const LABEL = { fontFamily: D.mono, fontSize: 10, letterSpacing: 1, color: D.ink3, marginBottom: 6, display: 'block' };
+const LABEL = { fontSize: 12, fontWeight: 600, color: D.ink2, marginBottom: 6, display: 'block' };
 
 const STATE_COLOR = { exact: '#3b8760', short: D.terra || '#b8553a', over: '#b8a04a', unexpected: '#9a2b2b' };
 const newReceiptKey = () => globalThis.crypto?.randomUUID?.() || `receipt_${Date.now()}_${Math.random().toString(36).slice(2)}`;
@@ -158,14 +158,13 @@ export function AdminReceiving() {
 
   return (
     <AdminShell active="receiving" unsavedChanges={queue.length>0||!!pending}>
-      <main id="main" style={{ padding: `${isMobile ? 24 : 40}px ${padX}px 64px`, maxWidth: 940, margin: '0 auto' }}>
-        <div style={{ fontFamily: D.mono, fontSize: 11, letterSpacing: 1.4, color: D.plum, marginBottom: 12 }}>OPS · RECEIVING WORKSTATION</div>
-        <h1 style={{ fontFamily: D.display, fontSize: 'clamp(30px, 5vw, 48px)', fontWeight: 400, letterSpacing: -1.2, margin: '0 0 20px' }}>Receive.</h1>
+      <main id="main" className="ui-root font-sans" style={{ padding: `${isMobile ? 24 : 32}px ${padX}px 64px`, maxWidth: 1100, margin: '0 auto' }}>
+                <header style={{ marginBottom: 20 }}><h1 className="m-0 font-display text-2xl font-semibold text-ink">Receive a delivery</h1><p className="mt-1 text-sm text-ink-2">Pick the purchase order, scan each carton, then post only what physically arrived.</p></header>
 
-        <AdminCard title="01 · Against which order?">
+        <AdminCard title="1. Purchase order">
           <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 200px', gap: 12 }}>
             <div>
-              <label style={LABEL}>OPEN PURCHASE ORDER</label>
+              <label style={LABEL}>Open purchase order</label>
               <select aria-label="Open purchase order" disabled={queue.length>0||busy} value={poId} onChange={(e) => { setPoId(e.target.value); setPending(null); setQueue([]); setReceiptKey(newReceiptKey()); }} style={INPUT}>
                 <option value="">Select an open purchase order…</option>
                 {po&&!receivable&&<option value={po.id} disabled>{po.id} · {po.status} · receiving complete</option>}
@@ -173,7 +172,7 @@ export function AdminReceiving() {
               </select>
             </div>
             <div>
-              <label style={LABEL}>WAREHOUSE</label>
+              <label style={LABEL}>Warehouse</label>
               <select aria-label="Warehouse" disabled={queue.length>0||busy} value={warehouse} onChange={(e) => setWarehouse(e.target.value)} style={INPUT}>
                 <option value="wh_unite">Unite Medical Warehouse (wh_unite)</option>
               </select>
@@ -184,10 +183,10 @@ export function AdminReceiving() {
         <div style={{ height: 14 }} />
 
         {!openPos.length&&<p className="uw-notice">No open purchase orders are available for receiving.</p>}
-        <AdminCard title="02 · Scan a carton">
+        <AdminCard title="2. Scan a carton">
           <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 120px 120px', gap: 12, alignItems: 'end' }}>
             <div>
-              <label style={LABEL}>SCAN UPC / GTIN / BARCODE</label>
+              <label style={LABEL}>Scan UPC / GTIN / barcode</label>
               <input
                 aria-label="Scan UPC GTIN or barcode" ref={scanRef}
                 autoFocus
@@ -200,7 +199,7 @@ export function AdminReceiving() {
               />
             </div>
             <div>
-              <label style={LABEL}>QTY</label>
+              <label style={LABEL}>Quantity</label>
               <input type="number" inputMode="numeric" aria-label="Quantity to receive" value={scanQty} onChange={(e) => setScanQty(e.target.value)} placeholder="0" disabled={!receivable} style={INPUT} />
             </div>
             <button onClick={addToQueue} disabled={!receivable} style={{ background: po ? D.ink : D.ink3, color: D.paper, border: 'none', padding: '12px 16px', borderRadius: 4, cursor: po ? 'pointer' : 'not-allowed', fontSize: 14, fontWeight: 600 }}>
@@ -214,19 +213,19 @@ export function AdminReceiving() {
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 10, marginTop: 10 }}>
                 <div>
-                  <label style={LABEL}>LOT NUMBER · ACTUAL OR N/A</label>
+                  <label style={LABEL}>Lot number · actual or N/A</label>
                   <input aria-label="Lot number" value={manualLot} onChange={(e) => setManualLot(e.target.value)} placeholder="Scan/type lot number" style={INPUT} />
                   {trackingPolicyForSku(pending.sku).lot !== 'required' && <button type="button" onClick={() => setManualLot('N/A')} style={{ marginTop: 5, border: 'none', background: 'transparent', color: D.plum, cursor: 'pointer', fontSize: 11 }}>Attest lot N/A</button>}
                 </div>
                 <div>
-                  <label style={LABEL}>EXPIRATION · ACTUAL OR N/A</label>
+                  <label style={LABEL}>Expiration · actual or N/A</label>
                   <input aria-label="Expiration date" value={manualExpiration} onChange={(e) => setManualExpiration(e.target.value)} placeholder="YYYY-MM-DD or N/A" style={INPUT} />
                   {trackingPolicyForSku(pending.sku).expiration !== 'required' && <button type="button" onClick={() => setManualExpiration('N/A')} style={{ marginTop: 5, border: 'none', background: 'transparent', color: D.plum, cursor: 'pointer', fontSize: 11 }}>Attest expiration N/A</button>}
                 </div>
               </div>
               {(isNotApplicable(manualLot) || isNotApplicable(manualExpiration)) && (
                 <label style={{ display: 'block', marginTop: 10 }}>
-                  <span style={LABEL}>N/A ATTESTATION REASON</span>
+                  <span style={LABEL}>N/A attestation reason</span>
                   <select value={notApplicableReason} onChange={(e) => setNotApplicableReason(e.target.value)} style={INPUT}>
                     <option value="">Select reason…</option>
                     <option value="manufacturer_does_not_assign">Manufacturer does not assign this value</option>
@@ -247,13 +246,13 @@ export function AdminReceiving() {
         {queue.length > 0 && (
           <>
             <div style={{ height: 14 }} />
-            <AdminCard title={`03 · Staged (${queue.length})`}>
+            <AdminCard title={`3. Ready to post (${queue.length})`}>
               {queue.map((r, i) => (
                 <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderTop: i === 0 ? 'none' : `1px solid ${D.line}`, fontSize: 13 }}>
                   <span style={{ fontFamily: D.mono, fontSize: 12 }}>{r.sku}{r.name && r.name !== r.sku ? ` · ${r.name}` : ''}{r.lot_number ? ` · lot ${r.lot_number}` : ''}{r.expiration_date ? ` · exp ${r.expiration_date}` : ''}</span>
                   <span style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
                     <span>× {r.qty}</span>
-                    <button onClick={() => removeLine(i)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: D.ink3, fontFamily: D.mono, fontSize: 11 }}>REMOVE</button>
+                    <button onClick={() => removeLine(i)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: D.ink2, fontSize: 12, fontWeight: 600, padding: '8px 4px', minHeight: 34 }}>Remove</button>
                   </span>
                 </div>
               ))}
@@ -267,7 +266,7 @@ export function AdminReceiving() {
         {po && recon && recon.ok && (
           <>
             <div style={{ height: 14 }} />
-            <AdminCard title={`04 · Reconcile ${po.id}`}>
+            <AdminCard title={`4. Check against ${po.id}`}>
               <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap', marginBottom: 14 }}>
                 <Stat label="ORDERED" value={recon.totals.ordered} />
                 <Stat label="RECEIVED" value={recon.totals.received} />
@@ -282,9 +281,9 @@ export function AdminReceiving() {
                     <tr style={{ textAlign: 'left', fontFamily: D.mono, fontSize: 10, letterSpacing: 1, color: D.ink3 }}>
                       <th style={{ padding: '8px 12px' }}>SKU</th>
                       <th style={{ padding: '8px 12px' }}>ITEM</th>
-                      <th style={{ padding: '8px 12px', textAlign: 'right' }}>ORDERED</th>
-                      <th style={{ padding: '8px 12px', textAlign: 'right' }}>RECEIVED</th>
-                      <th style={{ padding: '8px 12px', textAlign: 'right' }}>VARIANCE</th>
+                      <th style={{ padding: '8px 12px', textAlign: 'right' }}>Ordered</th>
+                      <th style={{ padding: '8px 12px', textAlign: 'right' }}>Received</th>
+                      <th style={{ padding: '8px 12px', textAlign: 'right' }}>Variance</th>
                       <th style={{ padding: '8px 12px' }}>STATE</th>
                     </tr>
                   </thead>
@@ -297,7 +296,7 @@ export function AdminReceiving() {
                         <td style={{ padding: '10px 12px', textAlign: 'right', fontFamily: D.mono }}>{l.received}</td>
                         <td style={{ padding: '10px 12px', textAlign: 'right', fontFamily: D.mono, color: l.variance === 0 ? D.ink2 : STATE_COLOR[l.state] }}>{l.variance > 0 ? `+${l.variance}` : l.variance}</td>
                         <td style={{ padding: '10px 12px' }}>
-                          <span style={{ fontFamily: D.mono, fontSize: 10, letterSpacing: 0.8, padding: '3px 8px', borderRadius: 3, background: `${STATE_COLOR[l.state]}22`, color: STATE_COLOR[l.state] }}>{l.state.toUpperCase()}</span>
+                          <span style={{ fontFamily: D.mono, fontSize: 10, letterSpacing: 0.8, padding: '3px 8px', borderRadius: 3, background: `${STATE_COLOR[l.state]}22`, color: STATE_COLOR[l.state] }}>{l.state.replaceAll('_', ' ')}</span>
                         </td>
                       </tr>
                     ))}

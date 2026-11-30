@@ -8,6 +8,7 @@ import { logEvent, readRawBody, sendJson } from '../_lib/http.js';
 import { createHostedOrderPayment } from '../_lib/stripeOrders.js';
 import { releasePaidOrder } from '../_lib/orderLifecycle.js';
 import { createOrderLabel } from '../_lib/orderShipping.js';
+import { buildOrderPlacedEvent, trackIntercomEvent } from '../_lib/intercomEvents.js';
 
 async function rowsFor(sql, table) {
   const rows = await sql`SELECT data FROM um_rows WHERE tbl=${table} AND deleted=false`;
@@ -171,7 +172,7 @@ export default async function handler(req, res) {
     const checked=validateEstimate(estimates[0]?.data,draft,body.shipping_option_id);
     if(!checked.ok)return sendJson(res,409,{error:checked.reason});
     const option=checked.option;
-    Object.assign(draft.order,{freight:option.freight,shipping_cost:option.freight,shipping_calculated:option.calculated_shipping??option.freight,shipping_materials_markup_pct:option.materials_markup_pct,shipping_handling_fee:option.handling,tax:option.tax,total:option.total,ship_method:option.service,carrier:option.carrier,shipping_package:option.shipping_package,ship_from:option.ship_from,tax_calculation_id:option.tax_calculation_id,tax_basis:option.tax_basis,estimate_id:body.estimate_id,totals_verified:true});
+    Object.assign(draft.order,{freight:option.freight,shipping_cost:option.freight,shipping_calculated:option.calculated_shipping??option.freight,shipping_materials_markup_pct:option.materials_markup_pct,shipping_handling_fee:option.handling,tax:option.tax,card_surcharge:option.card_surcharge||0,total:option.total,ship_method:option.service,carrier:option.carrier,shipping_package:option.shipping_package,ship_from:option.ship_from,tax_calculation_id:option.tax_calculation_id,tax_basis:option.tax_basis,estimate_id:body.estimate_id,totals_verified:true});
     if(draft.payment_grant.credit_limit!=null&&/^net\d+$/.test(draft.order.payment_method)&&draft.order.total>Number(draft.payment_grant.credit_limit))return sendJson(res,409,{error:'over_credit_limit'});
 
 
@@ -221,6 +222,16 @@ export default async function handler(req, res) {
       return sendJson(res, 200, { ok: true, duplicate: true, order: publicOrder(ensuredWinner.order), payment: ensuredWinner.payment || null });
     }
     const ensured = await ensureOrderPayment(sql, order, orderItems);
+    try {
+      const event = buildOrderPlacedEvent({
+        order: ensured.order || order,
+        userId: session.user_id,
+        email: session.email,
+        itemCount: orderItems.length,
+        createdAt: ensured.order?.placed_at || order.placed_at,
+      });
+      if (event) await trackIntercomEvent(event);
+    } catch { /* ignore */ }
     logEvent('orders.place', 'created', { order_id: order.id, user_id: session.user_id, org_id: session.org_id, total: order.total, payment: ensured.payment?.ok || false });
     return sendJson(res, 201, {
       ok: true,

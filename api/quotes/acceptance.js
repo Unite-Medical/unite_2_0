@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { neon } from '@neondatabase/serverless';
 import { readRawBody, sendJson, logEvent } from '../_lib/http.js';
 import { buildCustomerIoOutbox, queueCustomerIoTransactional } from '../_lib/customerioOutbox.js';
+import { buildQuoteAcceptedEvent, findIntercomCustomerProfile, trackIntercomEvent } from '../_lib/intercomEvents.js';
 
 const CHALLENGE_TTL_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
@@ -557,6 +558,17 @@ export default async function handler(req, res) {
         return sendJson(res, 409, { error: 'quote_acceptance_conflict' });
       }
       if (!results[1]?.length) return sendJson(res, 500, { error: 'acceptance_transaction_incomplete' });
+
+      try {
+        const profile = await findIntercomCustomerProfile(sql, acceptedQuote.customer_id, acceptedQuote.contact_email);
+        const event = profile && buildQuoteAcceptedEvent({
+          quote: acceptedQuote,
+          userId: profile.id,
+          email: profile.email,
+          createdAt: now,
+        });
+        if (event) await trackIntercomEvent(event);
+      } catch { /* ignore */ }
 
       const delivery = await queueCustomerIoTransactional(sql, {
         idempotency_key: `quote:${quote.id}:accepted:${orderId}`,

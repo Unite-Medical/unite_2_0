@@ -5,8 +5,12 @@ import { AdminCard } from '../../components/layout/AdminCard.jsx';
 import { db } from '../../lib/db.js';
 import { useViewport } from '../../lib/viewport.js';
 import { lots as lotsApi } from '../../lib/wms/lots.js';
+import { DataTable } from '../../components/ui/data-table.jsx';
+import '../../styles/ui.css';
 
-const INPUT = { padding: '12px 14px', borderRadius: 10, border: `1px solid ${D.line}`, fontFamily: D.mono, fontSize: 14, color: D.ink, background: D.card, minWidth: 220 };
+const INPUT = { padding: '12px 14px', borderRadius: 10, border: `1px solid ${D.line}`, fontFamily: 'inherit', fontSize: 14, color: D.ink, background: D.card, minWidth: 220 };
+
+const warehouseName = (id) => db.get('warehouses', id)?.name || id || '—';
 
 export function AdminLots() {
   const { isMobile } = useViewport();
@@ -36,24 +40,24 @@ export function AdminLots() {
   const live = useMemo(() => lots.filter((l) => Number(l.qty_remaining) > 0), [lots]);
 
   return (
-    <AdminShell active="inventory">
+    <AdminShell active="lots">
       <div style={{ padding: `${isMobile ? 28 : 40}px ${padX}px 64px` }}>
-        <div style={{ fontFamily: D.mono, fontSize: 11, letterSpacing: 1.4, color: D.plum, marginBottom: 12 }}>OPS · LOTS & RECALL</div>
-        <h1 style={{ fontFamily: D.display, fontSize: 'clamp(34px, 5.6vw, 56px)', fontWeight: 400, letterSpacing: -1.3, margin: '0 0 22px' }}>Lots.</h1>
+        <div style={{ fontSize: 12, fontWeight: 600, color: D.ink2, marginBottom: 12 }}>Operations</div>
+        <h1 style={{ fontFamily: D.display, fontSize: 28, fontWeight: 600, letterSpacing: -0.4, margin: '0 0 22px' }}>Lots</h1>
 
-        <AdminCard title="Lot genealogy lookup — monitoring only">
-          <div style={{ color: D.ink2, fontSize: 13, marginBottom: 12 }}>Use this to trace exact shipments. Recall case ownership remains in Damon’s existing system and is assigned to Jacoby.</div>
+        <AdminCard title="Trace a lot">
+          <div style={{ color: D.ink2, fontSize: 13, marginBottom: 12 }}>See every order and customer that received a lot. Recall cases are managed outside this app.</div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
             <select value={recallLotId} onChange={(e) => setRecallLotId(e.target.value)} style={INPUT}>
-              <option value="">Select exact lot…</option>
+              <option value="">Choose a lot…</option>
               {lots.map((lot) => <option key={lot.id} value={lot.id}>{lot.product_sku} · {lot.lot_number} · {lot.expiration_date || 'N/A'} · {lot.owner_org_id || 'Unite'}</option>)}
             </select>
-            <button onClick={runRecall} style={{ background: D.terra, color: D.paper, border: 'none', padding: '12px 20px', borderRadius: 4, cursor: 'pointer', fontSize: 14, fontWeight: 600 }}>Trace genealogy</button>
-            {recallMs != null && <span style={{ fontFamily: D.mono, fontSize: 12, color: recallMs < 1000 ? '#3b8760' : D.terra }}>{recallResult?.length || 0} customer(s) · {recallMs.toFixed(1)}ms {recallMs < 1000 ? '✓ < 1s SLA' : ''}</span>}
+            <button onClick={runRecall} style={{ background: D.terra, color: D.paper, border: 'none', padding: '12px 20px', borderRadius: 4, cursor: 'pointer', fontSize: 14, fontWeight: 600 }}>Trace lot</button>
+            {recallMs != null && <span style={{ fontFamily: D.mono, fontSize: 12, color: recallMs < 1000 ? '#3b8760' : D.terra }}>{recallResult?.length || 0} customer(s) · {recallMs.toFixed(1)}ms</span>}
           </div>
           {recallResult && recallResult.length > 0 && (
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, marginTop: 14 }}>
-              <thead><tr style={{ fontFamily: D.mono, fontSize: 10, letterSpacing: 1, color: D.ink3 }}>{['ORDER', 'CUSTOMER', 'SKU', 'QTY', 'SHIPPED'].map((h) => <th key={h} style={{ padding: '8px 12px', textAlign: 'left', borderBottom: `1px solid ${D.line}` }}>{h}</th>)}</tr></thead>
+              <thead><tr style={{ fontSize: 12, fontWeight: 600, color: D.ink2 }}>{['Order', 'Customer', 'SKU', 'Quantity', 'Shipped'].map((h) => <th key={h} style={{ padding: '8px 12px', textAlign: 'left', borderBottom: `1px solid ${D.line}` }}>{h}</th>)}</tr></thead>
               <tbody>
                 {recallResult.map((r, i) => (
                   <tr key={i} style={{ borderTop: `1px solid ${D.line}` }}>
@@ -73,46 +77,33 @@ export function AdminLots() {
         <div style={{ height: 14 }} />
 
         <AdminCard title={`Expiring within 120 days (${expiring.length})`}>
-          {expiring.length === 0 ? <div style={{ color: D.ink3, fontSize: 13 }}>Nothing expiring soon.</div> : (
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-              <thead><tr style={{ fontFamily: D.mono, fontSize: 10, letterSpacing: 1, color: D.ink3 }}>{['SKU', 'LOT', 'WAREHOUSE', 'EXPIRES', 'REMAINING'].map((h) => <th key={h} style={{ padding: '8px 12px', textAlign: 'left', borderBottom: `1px solid ${D.line}` }}>{h}</th>)}</tr></thead>
-              <tbody>
-                {expiring.map((l) => (
-                  <tr key={l.id} style={{ borderTop: `1px solid ${D.line}` }}>
-                    <td style={{ padding: '8px 12px', fontFamily: D.mono, fontSize: 12 }}>{l.product_sku}</td>
-                    <td style={{ padding: '8px 12px', fontFamily: D.mono, fontSize: 12 }}>{l.lot_number}</td>
-                    <td style={{ padding: '8px 12px' }}>{l.warehouse_id}</td>
-                    <td style={{ padding: '8px 12px', color: D.terra }}>{l.expiration_date}</td>
-                    <td style={{ padding: '8px 12px', fontFamily: D.mono }}>{l.qty_remaining}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+          <div className="ui-root font-sans text-sm text-ink"><DataTable label="Expiring lots" rows={expiring} searchPlaceholder="Search SKU or lot" defaultSort={{ id: 'exp', dir: 'asc' }}
+            filters={[{ id: 'wh', label: 'Warehouse', value: (l) => warehouseName(l.warehouse_id) }]}
+            empty={<p className="p-6 text-ink-3">Nothing expiring soon.</p>}
+            columns={[
+              { id: 'sku', header: 'SKU', accessor: 'product_sku', className: 'font-mono text-xs' },
+              { id: 'lot', header: 'Lot', accessor: 'lot_number', className: 'font-mono text-xs' },
+              { id: 'wh', header: 'Warehouse', sortValue: (l) => warehouseName(l.warehouse_id), cell: (l) => warehouseName(l.warehouse_id) },
+              { id: 'exp', header: 'Expires', accessor: 'expiration_date', cell: (l) => <span className="text-warn">{l.expiration_date}</span> },
+              { id: 'left', header: 'Remaining', align: 'right', sortValue: (l) => Number(l.qty_remaining) },
+            ]} /></div>
         </AdminCard>
 
         <div style={{ height: 14 }} />
 
         <AdminCard title={`Active lots (${live.length})`}>
-          {live.length === 0 ? <div style={{ color: D.ink3, fontSize: 13 }}>No lots received yet — receive a PO with lot + expiry on the receiving workstation.</div> : (
-            <div className="um-scroll-x">
-              <table style={{ width: '100%', minWidth: 640, borderCollapse: 'collapse', fontSize: 13 }}>
-                <thead><tr style={{ fontFamily: D.mono, fontSize: 10, letterSpacing: 1, color: D.ink3 }}>{['SKU', 'LOT', 'WH', 'EXPIRES', 'RECEIVED', 'REMAINING'].map((h) => <th key={h} style={{ padding: '8px 12px', textAlign: 'left', borderBottom: `1px solid ${D.line}` }}>{h}</th>)}</tr></thead>
-                <tbody>
-                  {live.map((l) => (
-                    <tr key={l.id} style={{ borderTop: `1px solid ${D.line}` }}>
-                      <td style={{ padding: '8px 12px', fontFamily: D.mono, fontSize: 12 }}>{l.product_sku}</td>
-                      <td style={{ padding: '8px 12px', fontFamily: D.mono, fontSize: 12 }}>{l.lot_number}</td>
-                      <td style={{ padding: '8px 12px' }}>{l.warehouse_id}</td>
-                      <td style={{ padding: '8px 12px', color: D.ink2 }}>{l.expiration_date || '—'}</td>
-                      <td style={{ padding: '8px 12px', fontFamily: D.mono }}>{l.qty_received}</td>
-                      <td style={{ padding: '8px 12px', fontFamily: D.mono }}>{l.qty_remaining}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <div className="ui-root font-sans text-sm text-ink"><DataTable label="Lots" rows={live} searchPlaceholder="Search SKU or lot" defaultSort={{ id: 'exp', dir: 'asc' }}
+            tabs={[{ id: 'all', label: 'All' }, { id: 'exp', label: 'Has expiry', filter: (l) => Boolean(l.expiration_date) }, { id: 'noexp', label: 'No expiry recorded', filter: (l) => !l.expiration_date }]}
+            filters={[{ id: 'wh', label: 'Warehouse', value: (l) => warehouseName(l.warehouse_id) }]}
+            empty={<p className="p-6 text-ink-3">No lots yet. Lots appear here after a purchase order is received with lot numbers and expiry dates.</p>}
+            columns={[
+              { id: 'sku', header: 'SKU', accessor: 'product_sku', className: 'font-mono text-xs' },
+              { id: 'lot', header: 'Lot', accessor: 'lot_number', className: 'font-mono text-xs' },
+              { id: 'wh', header: 'Warehouse', sortValue: (l) => warehouseName(l.warehouse_id), cell: (l) => warehouseName(l.warehouse_id) },
+              { id: 'exp', header: 'Expires', accessor: 'expiration_date', cell: (l) => l.expiration_date || '—' },
+              { id: 'recv', header: 'Received', align: 'right', sortValue: (l) => Number(l.qty_received) },
+              { id: 'left', header: 'Remaining', align: 'right', sortValue: (l) => Number(l.qty_remaining) },
+            ]} /></div>
         </AdminCard>
       </div>
     </AdminShell>

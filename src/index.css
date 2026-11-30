@@ -1,3 +1,37 @@
+@font-face {
+  font-family: 'Archivo';
+  font-style: italic;
+  font-weight: 400 700;
+  font-stretch: 100%;
+  font-display: swap;
+  src: url(/fonts/archivo-italic-400-700-latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Archivo';
+  font-style: normal;
+  font-weight: 400 700;
+  font-stretch: 100%;
+  font-display: swap;
+  src: url(/fonts/archivo-normal-400-700-latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(/fonts/ibm-plex-mono-normal-400-latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url(/fonts/ibm-plex-mono-normal-500-latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 /* ======================================================================
    Unite Medical — "Precision" base styles (redesign/precision-v3)
 
@@ -514,3 +548,43 @@ button {
 /* Environment notice stays visible without competing with the workspace. */
 .um-staging-banner{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;padding:7px 16px;background:#f6f2e6;border-bottom:1px solid #e9e2cf;color:#887541;font:11px/1.5 'Unite Manrope',Arial,sans-serif;letter-spacing:.01em}
 .um-staging-banner a{text-decoration:underline;text-underline-offset:3px;color:#6f613f}
+
+/* Build-time public summary: useful content before the route bundle is ready. */
+.um-static-preview{max-width:1240px;margin:0 auto;padding:40px 32px 90px;font-family:'Unite Manrope',Arial,sans-serif;color:#16201a}
+.um-static-preview>a{display:inline-block;min-height:45px}.um-static-preview img{height:auto;max-width:180px}
+.um-static-preview .um-static-label{font-size:11px;letter-spacing:.16em;margin-top:90px;color:#57635a}
+.um-static-preview h1{font-size:clamp(36px,6vw,76px);font-weight:400;letter-spacing:-.05em;line-height:1.08;max-width:1000px;margin:24px 0}
+.um-static-preview>p:not(.um-static-label){max-width:690px;font-size:17px;line-height:1.8}
+.um-static-preview nav{display:flex;gap:30px;flex-wrap:wrap;margin-top:40px}.um-static-preview nav a{color:#1d5c4d;padding:12px 0;border-bottom:1px solid #9dbcae}
+
+/* A lightweight launcher keeps support available without booting chat on page load. */
+.um-chat-dock{position:fixed;right:20px;bottom:20px;z-index:1000;display:flex;flex-direction:column;align-items:flex-end;gap:12px;pointer-events:none;font-family:"Unite Manrope",Arial,sans-serif}
+.um-chat-dock>*{pointer-events:auto}
+.um-chat-launcher{display:flex;align-items:center;gap:11px;min-height:54px;padding:8px 20px 8px 8px;border:1px solid #ffffff1f;border-radius:999px;background:#0e1713;color:#f3f2eb;box-shadow:0 10px 30px #0e171340,0 2px 6px #0e171326;cursor:pointer;transition:transform .18s ease,box-shadow .18s ease,background .18s ease}
+.um-chat-launcher:hover{transform:translateY(-2px);background:#16201a;box-shadow:0 14px 36px #0e17134d,0 3px 8px #0e171333}
+.um-chat-launcher:focus-visible,.um-chat-nudge button:focus-visible{outline:3px solid #bce49b;outline-offset:3px}
+.um-chat-launcher-mark{position:relative;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:#f3f2eb;flex-shrink:0}
+.um-chat-launcher-mark img{display:block;object-fit:contain}
+.um-chat-launcher-mark i,.um-chat-nudge-from i{position:absolute;right:-1px;bottom:-1px;width:11px;height:11px;border-radius:50%;background:#4fbf7f;border:2px solid #0e1713}
+.um-chat-label{display:flex;flex-direction:column;align-items:flex-start;line-height:1.15;text-align:left}
+.um-chat-label strong{font-size:14px;font-weight:600;letter-spacing:-.1px}
+.um-chat-label span{font-size:11.5px;color:#9dbcae;margin-top:2px}
+.um-chat-nudge{width:340px;max-width:calc(100vw - 32px);background:#fcfbf6;color:#16201a;border:1px solid #dbd9cc;border-radius:18px;box-shadow:0 24px 60px #0e171333,0 4px 14px #0e17131f;padding:14px 14px 16px;transform-origin:bottom right;animation:um-nudge-in .32s cubic-bezier(.2,.8,.2,1) both}
+.um-chat-nudge-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.um-chat-avatar{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#0e1713;flex-shrink:0}
+.um-chat-avatar img{filter:brightness(0) invert(1);opacity:.95}
+.um-chat-nudge-from{display:flex;flex-direction:column;line-height:1.2;flex:1;min-width:0}
+.um-chat-nudge-from strong{font-size:13px;font-weight:600}
+.um-chat-nudge-from span{position:relative;font-size:11.5px;color:#57635a;padding-left:13px;margin-top:1px}
+.um-chat-nudge-from span i{left:0;top:50%;right:auto;bottom:auto;width:7px;height:7px;border:0;transform:translateY(-50%)}
+.um-chat-nudge-close{display:grid;place-items:center;width:28px;height:28px;border:0;border-radius:50%;background:transparent;color:#57635a;cursor:pointer}
+.um-chat-nudge-close:hover{background:#e9e7dc;color:#16201a}
+.um-chat-nudge-copy{display:flex;flex-direction:column;gap:5px;width:100%;padding:0;border:0;background:none;color:inherit;text-align:left;font:inherit;cursor:pointer}
+.um-chat-nudge-copy strong{font-size:16px;font-weight:600;letter-spacing:-.25px;line-height:1.25}
+.um-chat-nudge-copy span{font-size:13.5px;line-height:1.45;color:#57635a}
+.um-chat-nudge-chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:13px}
+.um-chat-nudge-chips button{padding:7px 12px;border:1px solid #1d5c4d40;border-radius:999px;background:#1d5c4d0d;color:#1d5c4d;font:600 12.5px "Unite Manrope",Arial,sans-serif;cursor:pointer;transition:background .15s ease,border-color .15s ease}
+.um-chat-nudge-chips button:hover{background:#1d5c4d;border-color:#1d5c4d;color:#fcfbf6}
+@keyframes um-nudge-in{from{opacity:0;transform:translateY(10px) scale(.97)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.um-chat-nudge{animation:none}.um-chat-launcher{transition:none}}
+@media(max-width:600px){.um-chat-dock{right:16px;bottom:16px}.um-chat-dock.is-home{bottom:86px}.um-chat-launcher{padding:8px}.um-chat-label{display:none}.um-chat-nudge{width:calc(100vw - 32px)}}

@@ -47,7 +47,7 @@ export function HomepageRobotics() {
   return (
     <section ref={frame} className="uf-robotics-feature" aria-labelledby="home-robotics-heading">
       <div className="uf-robotics-media" aria-hidden="true">
-        <img src="/images/robotics/da-vinci-xi-system.jpg" alt="" width="1728" height="1117" loading="lazy" decoding="async" />
+        <img src="/images/mobile-v1/robotics-system.webp" alt="" width="1728" height="1117" loading="lazy" decoding="async" />
         <video ref={film} hidden={failed} muted loop playsInline preload="none"
           onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
           onError={() => { setFailed(true); setPlaying(false); }} />
@@ -61,7 +61,7 @@ export function HomepageRobotics() {
       </div>
       <div className="uf-robotics-bottomline">
         <span>Remanufactured &amp; certified pre-owned instruments</span>
-        <div><small>AI motion · robot &amp; instrument references</small>
+        <div>
           {!failed && <button type="button" className="uf-robotics-film-toggle"
             aria-label={playing ? "Pause Restore Robotics film" : "Play Restore Robotics film"}
             onClick={() => { preference.current = film.current.paused; sync.current(); }}>

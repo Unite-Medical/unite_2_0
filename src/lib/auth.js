@@ -24,8 +24,14 @@ if (typeof window !== 'undefined') {
 
 const subs = new Set();
 const notify = () => {
-  try { localStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch (e) { void e; }
-  if (!session) try { localStorage.removeItem(SESSION_KEY); } catch (e) { void e; }
+  // Unchanged values must not be rewritten: every write fires `storage` in other tabs, which re-bootstrap.
+  try {
+    const next = session ? JSON.stringify(session) : null;
+    if (localStorage.getItem(SESSION_KEY) !== next) {
+      if (next === null) localStorage.removeItem(SESSION_KEY);
+      else localStorage.setItem(SESSION_KEY, next);
+    }
+  } catch (e) { void e; }
   subs.forEach((fn) => fn());
 };
 if (typeof window !== 'undefined') {
@@ -95,7 +101,7 @@ export const auth = {
       return null;
     }
     try {
-      const response = await fetch('/api/auth/session', { credentials: 'include' });
+      const response = await fetch('/api/auth/session', { credentials: 'include', signal: AbortSignal.timeout(15000) });
       if (!response.ok) {
         const error = new Error(`HTTP ${response.status}`);
         error.invalidSession = [401, 403].includes(response.status);
@@ -125,20 +131,20 @@ export const auth = {
   async switchRole(role){
     const response=await fetch('/api/auth/role',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({role})});const body=await response.json();if(!response.ok)throw new Error(body.error||'Role switch failed');const {stopRemoteDb,startRemoteDb}=await import('./remoteDb.js');stopRemoteDb();session=body.session;db.clearPublic();notify();if(session?.role==='admin')await startRemoteDb({session});return session;
   },
-  async completeMfa(challenge,code,recoveryCode) {
-    const response=await fetch('/api/auth/mfa',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({challenge,code,recovery_code:recoveryCode})});
+  async completeMfa(challenge,code,recoveryCode,remember=false,passkey=undefined,trustDevice=false) {
+    const response=await fetch('/api/auth/mfa',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({challenge,code,recovery_code:recoveryCode,remember,passkey,trust_device:trustDevice===true})});
     const body=await response.json();if(!response.ok)throw new Error((body.error||'Verification failed').replaceAll('_',' '));
     session=body.session;try{localStorage.removeItem(LOGOUT_PENDING_KEY);}catch{/* storage unavailable */}notify();
     if(session?.role==='admin'){const {startRemoteDb}=await import('./remoteDb.js');await startRemoteDb({session});}
     return body;
   },
-  async login(email, password) {
+  async login(email, password, remember=false) {
     if (typeof window !== 'undefined') {
       try {
         const response = await fetch('/api/auth/session', {
           method: 'POST', credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password }),
+          body: JSON.stringify({ email, password, remember }),
         });
         if (response.ok) {
           const body = await response.json();

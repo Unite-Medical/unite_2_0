@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv } from 'vite';
 import { googleVerification } from './scripts/google-verification.mjs';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -13,7 +14,7 @@ const DEV_API_TARGET = process.env.VITE_DEV_API_TARGET || 'http://127.0.0.1:4399
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig(({ command, mode }) => ({
-  plugins: [react(), googleVerification(loadEnv(mode, process.cwd(), '').GOOGLE_SITE_VERIFICATION)],
+  plugins: [react(), tailwindcss(), googleVerification(loadEnv(mode, process.cwd(), '').GOOGLE_SITE_VERIFICATION)],
   resolve: {
     alias: command === 'build'
       ? [
@@ -34,6 +35,7 @@ export default defineConfig(({ command, mode }) => ({
     },
   },
   build: {
+    manifest: true,
     target: 'es2020',
     cssCodeSplit: true,
     sourcemap: false,
@@ -43,10 +45,10 @@ export default defineConfig(({ command, mode }) => ({
           if (!id.includes('node_modules')) return undefined;
           if (id.includes('/@zxing/')) return 'barcode-scanner';
           if (id.includes('/three/')) return 'warehouse-3d';
-          if (id.includes('/pdfjs-dist/')) return 'pdf-import';
           if (id.includes('react-router')) return 'router';
           if (id.includes('react-dom') || id.includes('/react/')) return 'react';
-          return 'vendor';
+          if (id.includes('/posthog-js/')) return 'analytics';
+          return undefined;
         },
       },
     },

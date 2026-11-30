@@ -1,16 +1,31 @@
+const SalesOrders=lazy(()=>import('./pages/SalesOperations.jsx').then(m=>({default:m.SalesOrders})));
+const SalesPurchases=lazy(()=>import('./pages/SalesOperations.jsx').then(m=>({default:m.SalesPurchases})));
+const DesignLab = lazy(() => import('./pages/design/DesignLab.jsx').then(m=>({default:m.DesignLab})));
+const HomeA = lazy(() => import('./pages/design/OptionA.jsx').then(m=>({default:m.HomeA})));
+const ProductA = lazy(() => import('./pages/design/OptionA.jsx').then(m=>({default:m.ProductA})));
+const HomeB = lazy(() => import('./pages/design/OptionB.jsx').then(m=>({default:m.HomeB})));
+const ProductB = lazy(() => import('./pages/design/OptionB.jsx').then(m=>({default:m.ProductB})));
+const HomeC = lazy(() => import('./pages/design/OptionC.jsx').then(m=>({default:m.HomeC})));
+const ProductC = lazy(() => import('./pages/design/OptionC.jsx').then(m=>({default:m.ProductC})));
+const HomeD = lazy(() => import('./pages/design/OptionD.jsx').then(m=>({default:m.HomeD})));
+const ProductD = lazy(() => import('./pages/design/OptionD.jsx').then(m=>({default:m.ProductD})));
+const NotFound = lazy(() => import('./pages/NotFound.jsx').then(m=>({default:m.NotFound})));
 import { AnalyticsPageTracker } from './components/AnalyticsPageTracker.jsx';
 const WarehouseMobile = lazy(() => import('./pages/WarehouseMobile.jsx').then(m=>({default:m.WarehouseMobile})));
-import {StaffShipments} from './pages/admin/StaffShipments.jsx';
-import {AdminDecisions} from './pages/admin/AdminDecisions.jsx';
-import { AdminRefundReviews } from './pages/admin/AdminRefundReviews.jsx';
-import { AdminInquiries } from './pages/admin/AdminInquiries.jsx';
-import { RegeniCool } from './pages/RegeniCool.jsx';
+const WarehouseLabels = lazy(() => import('./pages/admin/WarehouseLabels.jsx').then(m=>({default:m.WarehouseLabels})));
+const StaffShipments = lazy(() => import('./pages/admin/StaffShipments.jsx').then(m=>({default:m.StaffShipments})));
+const AdminDecisions = lazy(() => import('./pages/admin/AdminDecisions.jsx').then(m=>({default:m.AdminDecisions})));
+const AdminRefundReviews = lazy(() => import('./pages/admin/AdminRefundReviews.jsx').then(m=>({default:m.AdminRefundReviews})));
+const AdminInquiries = lazy(() => import('./pages/admin/AdminInquiries.jsx').then(m=>({default:m.AdminInquiries})));
+const RegeniCool = lazy(() => import('./pages/RegeniCool.jsx').then(m=>({default:m.RegeniCool})));
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 
 import { ScrollToTop } from './components/layout/ScrollToTop.jsx';
 import { IntercomMessenger } from './components/layout/IntercomMessenger.jsx';
 import { PageLoader } from './components/layout/PageLoader.jsx';
+import { DLoader } from './pages/design/DLoader.jsx';
+import { useStartupReady } from './lib/startup.js';
 import { Bootstrap } from './components/layout/Bootstrap.jsx';
 import { RequireAdmin } from './components/layout/RequireAdmin.jsx';
 import { RequireSession } from './components/layout/RequireSession.jsx';
@@ -19,6 +34,7 @@ const AdminTesting = lazy(() => import('./pages/admin/AdminTesting.jsx').then(m=
 const Homepage = lazy(() => import('./pages/Homepage.jsx').then((m) => ({ default: m.Homepage })));
 const Catalog = lazy(() => import('./pages/Catalog.jsx').then((m) => ({ default: m.Catalog })));
 const Quote = lazy(() => import('./pages/Quote.jsx').then((m) => ({ default: m.Quote })));
+const WellLink = lazy(() => import('./pages/WellLink.jsx').then(m=>({default:m.WellLink})));
 const QuoteStart = lazy(() => import('./pages/QuoteStart.jsx').then((m) => ({ default: m.QuoteStart })));
 const QuotePrint = lazy(() => import('./pages/QuotePrint.jsx').then((m) => ({ default: m.QuotePrint })));
 const QuoteAccept = lazy(() => import('./pages/QuoteAccept.jsx').then((m) => ({ default: m.QuoteAccept })));
@@ -26,6 +42,7 @@ const PortalQuote = lazy(() => import('./pages/PortalQuote.jsx').then((m) => ({ 
 const AccountQuotes = lazy(() => import('./pages/AccountQuotes.jsx').then((m) => ({ default: m.AccountQuotes })));
 const AccountTeam = lazy(() => import('./pages/AccountTeam.jsx').then((m) => ({ default: m.AccountTeam })));
 const RepPortal = lazy(() => import('./pages/RepPortal.jsx').then((m) => ({ default: m.RepPortal })));
+const CustomerDirectory = lazy(() => import('./pages/CustomerDirectory.jsx').then((m) => ({ default: m.CustomerDirectory })));
 const Surplus = lazy(() => import('./pages/Surplus.jsx').then((m) => ({ default: m.Surplus })));
 const ShortageMatch = lazy(() => import('./pages/ShortageMatch.jsx').then((m) => ({ default: m.ShortageMatch })));
 const SupplyRisk = lazy(() => import('./pages/SupplyRisk.jsx').then((m) => ({ default: m.SupplyRisk })));
@@ -67,6 +84,7 @@ const Login = lazy(() => import('./pages/Login.jsx').then((m) => ({ default: m.L
 const Register = lazy(() => import('./pages/Register.jsx').then((m) => ({ default: m.Register })));
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx').then((m) => ({ default: m.Dashboard })));
 const AccountSettings = lazy(() => import('./pages/AccountSettings.jsx').then((m) => ({ default: m.AccountSettings })));
+const AccountOrderDetails = lazy(() => import('./pages/AccountOrderDetails.jsx').then((m) => ({ default: m.AccountOrderDetails })));
 const Invoices = lazy(() => import('./pages/Invoices.jsx').then((m) => ({ default: m.Invoices })));
 const InvoicePrint = lazy(() => import('./pages/InvoicePrint.jsx').then((m) => ({ default: m.InvoicePrint })));
 const PurchaseOrderPrint = lazy(() => import('./pages/admin/PurchaseOrderPrint.jsx').then((m) => ({ default: m.PurchaseOrderPrint })));
@@ -87,6 +105,7 @@ const AdminCustomers = lazy(() => import('./pages/admin/CommerceCustomers.jsx').
 const CommerceChat = lazy(() => import('./pages/admin/CommerceChat.jsx').then(m=>({default:m.CommerceChat})));
 const CommerceOrderCreate = lazy(() => import('./pages/admin/CommerceOrderCreate.jsx').then(m=>({default:m.CommerceOrderCreate})));
 const CommerceOrders = lazy(() => import('./pages/admin/CommerceOrders.jsx').then(m=>({default:m.CommerceOrders})));
+const OrderApprovals = lazy(() => import('./pages/admin/OrderApprovals.jsx').then(m=>({default:m.OrderApprovals})));
 const CommercePricing = lazy(() => import('./pages/admin/CommercePricing.jsx').then(m=>({default:m.CommercePricing})));
 const CommerceDataReview = lazy(() => import('./pages/admin/CommercePricing.jsx').then(m=>({default:m.CommerceDataReview})));
 const CommerceCatalogReview = lazy(() => import('./pages/admin/CommercePricing.jsx').then(m=>({default:m.CommerceCatalogReview})));
@@ -108,6 +127,7 @@ const AdminCompliance = lazy(() => import('./pages/admin/AdminCompliance.jsx').t
 const AdminUdi = lazy(() => import('./pages/admin/AdminUdi.jsx').then((m) => ({ default: m.AdminUdi })));
 const AdminWebhooks = lazy(() => import('./pages/admin/AdminWebhooks.jsx').then((m) => ({ default: m.AdminWebhooks })));
 const AdminFulfillment = lazy(() => import('./pages/admin/AdminFulfillment.jsx').then((m) => ({ default: m.AdminFulfillment })));
+const PurchaseOrderCreate = lazy(() => import('./pages/admin/PurchaseOrderCreate.jsx').then((m) => ({ default: m.PurchaseOrderCreate })));
 const AdminPurchaseOrders = lazy(() => import('./pages/admin/AdminPurchaseOrders.jsx').then((m) => ({ default: m.AdminPurchaseOrders })));
 const AdminReceiving = lazy(() => import('./pages/admin/AdminReceiving.jsx').then((m) => ({ default: m.AdminReceiving })));
 const AdminLots = lazy(() => import('./pages/admin/AdminLots.jsx').then((m) => ({ default: m.AdminLots })));
@@ -124,11 +144,17 @@ const VendorPurchaseOrderReview = lazy(() => import('./pages/VendorPurchaseOrder
 const ActivateAccount = lazy(() => import('./pages/ActivateAccount.jsx').then(m=>({default:m.ActivateAccount})));
 const AdminPacking = lazy(() => import('./pages/admin/AdminPacking.jsx').then(m=>({default:m.AdminPacking})));
 const AdminWellLink = lazy(() => import('./pages/admin/AdminWellLink.jsx').then(m=>({default:m.AdminWellLink})));
+const StaffSecurity = lazy(() => import('./pages/StaffSecurity.jsx').then(m=>({default:m.StaffSecurity})));
 const StaffWork = lazy(() => import('./pages/StaffWork.jsx').then(m=>({default:m.StaffWork})));
 const AdminDocuments = lazy(() => import('./pages/admin/AdminDocuments.jsx').then(m=>({default:m.AdminDocuments})));
 const AdminDesk = lazy(() => import('./pages/admin/AdminDesk.jsx').then(m=>({default:m.AdminDesk})));
 const AdminLaunch = lazy(() => import('./pages/admin/AdminLaunch.jsx').then(m=>({default:m.AdminLaunch})));
 const AccountDocuments = lazy(() => import('./pages/AccountDocuments.jsx').then(m=>({default:m.AccountDocuments})));
+
+// Keep sign-in and activation mutations from racing the initial session lookup.
+function SessionStartup({ children }) {
+  return useStartupReady() ? children : <PageLoader />;
+}
 
 export default function App() {
   return (
@@ -141,10 +167,22 @@ export default function App() {
       <Bootstrap />
       <Suspense fallback={<PageLoader />}>
         <Routes>
-          <Route path="/" element={<Homepage />} />
+          <Route path="/" element={<Suspense fallback={<DLoader />}><HomeD /></Suspense>} />
+          <Route path="/design" element={<DesignLab />} />
+          <Route path="/design/a" element={<HomeA />} />
+          <Route path="/design/a/products/:sku" element={<ProductA />} />
+          <Route path="/design/b" element={<HomeB />} />
+          <Route path="/design/b/products/:sku" element={<ProductB />} />
+          <Route path="/design/c" element={<HomeC />} />
+          <Route path="/design/c/products/:sku" element={<ProductC />} />
+          <Route path="/design/d" element={<Suspense fallback={<DLoader />}><HomeD /></Suspense>} />
+          <Route path="/design/d/products/:sku" element={<Suspense fallback={<DLoader />}><ProductD /></Suspense>} />
+          <Route path="/classic" element={<Homepage />} />
+          <Route path="/classic/products/:id" element={<ProductDetail />} />
           <Route path="/catalog" element={<Catalog />} />
           {/* A5 quote router (PRD-28 §5.4) — the chooser is the front door;
               the engine demo moves to /quote/engine. */}
+          <Route path="/welllink" element={<WellLink />} />
           <Route path="/quote" element={<QuoteStart />} />
           <Route path="/quote/engine" element={<RequireSession roles={['sales', 'sales_manager', 'customer_service', 'admin']}><Quote /></RequireSession>} />
           <Route path="/quote/new" element={<RequireSession roles={['sales', 'sales_manager', 'customer_service', 'admin']}><Navigate to="/admin/quotes?new=1" replace /></RequireSession>} />
@@ -156,7 +194,8 @@ export default function App() {
           <Route path="/surplus/market" element={<Navigate to="/surplus" replace />} />
           <Route path="/shortage-list" element={<ShortageMatch />} />
           <Route path="/supply-risk" element={<SupplyRisk />} />
-          <Route path="/products/:id" element={<ProductDetail />} />
+          <Route path="/products" element={<Navigate to="/catalog" replace />} />
+          <Route path="/products/:id" element={<Suspense fallback={<DLoader />}><ProductD /></Suspense>} />
 
           <Route path="/cart" element={<RequireSession approvedAccount><Cart /></RequireSession>} />
           <Route path="/checkout" element={<RequireSession approvedAccount><Checkout /></RequireSession>} />
@@ -213,20 +252,23 @@ export default function App() {
           <Route path="/segments/ems" element={<SegmentEMS />} />
           <Route path="/segments/distributors" element={<SegmentDealers />} />
 
-          <Route path="/activate" element={<ActivateAccount />} />
+          <Route path="/activate" element={<SessionStartup><ActivateAccount /></SessionStartup>} />
           <Route path="/account/documents" element={<RequireSession roles={['customer','distributor']}><AccountDocuments /></RequireSession>} />
           <Route path="/staff/welllink" element={<RequireSession roles={['admin','sales','sales_manager','finance','warehouse_operator','warehouse_manager']}><AdminWellLink /></RequireSession>} />
+          <Route path="/warehouse/labels" element={<RequireSession roles={['admin','warehouse_manager','warehouse_operator']}><WarehouseLabels /></RequireSession>} />
           <Route path="/warehouse" element={<RequireSession roles={['admin','warehouse_manager','warehouse_operator']}><WarehouseMobile /></RequireSession>} />
+          <Route path="/work/security" element={<RequireSession><StaffSecurity /></RequireSession>} />
           <Route path="/work" element={<RequireSession roles={['admin','sales','sales_manager','customer_service','warehouse_operator','warehouse_manager','finance','sourcing','sourcing_manager']}><StaffWork /></RequireSession>} />
           <Route path="/admin/packing" element={<RequireAdmin><AdminPacking /></RequireAdmin>} />
           <Route path="/admin/documents" element={<RequireAdmin><AdminDocuments /></RequireAdmin>} />
           <Route path="/admin/desk" element={<RequireAdmin><AdminDesk /></RequireAdmin>} />
           <Route path="/admin/launch" element={<RequireAdmin><AdminLaunch /></RequireAdmin>} />
           <Route path="/admin/testing" element={<RequireAdmin><AdminTesting /></RequireAdmin>} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Register />} />
+          <Route path="/login" element={<SessionStartup><Login /></SessionStartup>} />
+          <Route path="/register" element={<SessionStartup><Register /></SessionStartup>} />
 
           <Route path="/dashboard" element={<RequireSession roles={['customer', 'distributor']}><Dashboard /></RequireSession>} />
+          <Route path="/account/orders/:id" element={<RequireSession roles={['customer', 'distributor']}><AccountOrderDetails /></RequireSession>} />
           <Route path="/account/settings" element={<RequireSession roles={['customer', 'distributor']}><AccountSettings /></RequireSession>} />
           <Route path="/account/invoices" element={<RequireSession roles={['customer', 'distributor']}><Invoices /></RequireSession>} />
           <Route path="/account/quotes" element={<RequireSession roles={['customer', 'distributor']}><AccountQuotes /></RequireSession>} />
@@ -244,6 +286,7 @@ export default function App() {
           <Route path="/invoices/:id/print" element={<RequireSession><InvoicePrint /></RequireSession>} />
           <Route path="/portal/quote" element={<PortalQuote />} />
           <Route path="/rep" element={<RequireSession roles={['sales', 'sales_manager', 'customer_service', 'admin']}><RepPortal /></RequireSession>} />
+          <Route path="/rep/customers" element={<RequireSession roles={['sales', 'sales_manager']}><CustomerDirectory /></RequireSession>} />
 
           <Route path="/admin"           element={<RequireAdmin><AdminOverview /></RequireAdmin>} />
           <Route path="/admin/advanced-bi" element={<RequireAdmin><AdvancedBI /></RequireAdmin>} />
@@ -268,7 +311,14 @@ export default function App() {
           <Route path="/admin/quotes"    element={<RequireSession roles={['admin','sales','sales_manager']}><AdminQuotes /></RequireSession>} />
           <Route path="/admin/sourcing"  element={<RequireAdmin><AdminSourcing /></RequireAdmin>} />
           <Route path="/admin/orders" element={<RequireAdmin><CommerceOrders /></RequireAdmin>} />
+          <Route path="/staff/order-approvals" element={<RequireSession roles={['admin','sales','sales_manager','customer_service','warehouse_operator','warehouse_manager','finance','sourcing','sourcing_manager']}><OrderApprovals /></RequireSession>} />
           <Route path="/admin/chat" element={<RequireAdmin><CommerceChat /></RequireAdmin>} />
+          <Route path="/sales/orders" element={<RequireSession roles={['admin','sales','sales_manager']}><SalesOrders /></RequireSession>} />
+          <Route path="/sales/orders/new" element={<RequireSession roles={['admin','sales','sales_manager']}><CommerceOrderCreate /></RequireSession>} />
+          <Route path="/sales/orders/:id" element={<RequireSession roles={['admin','sales','sales_manager']}><SalesOrders /></RequireSession>} />
+          <Route path="/sales/purchase-orders" element={<RequireSession roles={['admin','sales','sales_manager']}><SalesPurchases /></RequireSession>} />
+          <Route path="/sales/purchase-orders/new" element={<RequireSession roles={['admin','sales','sales_manager']}><PurchaseOrderCreate /></RequireSession>} />
+          <Route path="/sales/purchase-orders/:id" element={<RequireSession roles={['admin','sales','sales_manager']}><PurchaseOrderCreate /></RequireSession>} />
           <Route path="/admin/orders/new" element={<RequireAdmin><CommerceOrderCreate /></RequireAdmin>} />
           <Route path="/admin/orders/:id" element={<RequireAdmin><CommerceOrders /></RequireAdmin>} />
           <Route path="/admin/order-operations" element={<RequireAdmin><AdminOrders /></RequireAdmin>} />
@@ -298,6 +348,8 @@ export default function App() {
           <Route path="/admin/compliance"       element={<RequireAdmin><AdminCompliance /></RequireAdmin>} />
           <Route path="/admin/udi"              element={<RequireAdmin><AdminUdi /></RequireAdmin>} />
           <Route path="/admin/fulfillment"      element={<RequireAdmin><AdminFulfillment /></RequireAdmin>} />
+          <Route path="/admin/purchase-orders/new" element={<RequireAdmin><PurchaseOrderCreate /></RequireAdmin>} />
+          <Route path="/admin/purchase-orders/:id" element={<RequireAdmin><PurchaseOrderCreate /></RequireAdmin>} />
           <Route path="/admin/purchase-orders"  element={<RequireAdmin><AdminPurchaseOrders /></RequireAdmin>} />
           <Route path="/admin/inventory/receive" element={<RequireSession roles={['admin', 'warehouse_manager', 'warehouse_operator']}><AdminReceiving /></RequireSession>} />
           <Route path="/admin/inventory/lots"   element={<RequireAdmin><AdminLots /></RequireAdmin>} />
@@ -305,7 +357,8 @@ export default function App() {
           <Route path="/admin/inventory/transfers" element={<RequireAdmin><AdminTransfers /></RequireAdmin>} />
           <Route path="/admin/webhooks"         element={<RequireAdmin><AdminWebhooks /></RequireAdmin>} />
 
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="/shop" element={<Navigate to="/catalog" replace />} />
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>
     </BrowserRouter>

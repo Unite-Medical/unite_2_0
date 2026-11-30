@@ -6,6 +6,7 @@ import {atomicTransition} from '../_lib/atomicTransition.js';
 import {planShipmentExecution,shipmentPermissions,shipmentInvoiceId,shipmentRecordId,shipmentBillFingerprint} from '../_lib/shipmentExecution.js';
 import {buildSettlementDrafts} from '../_lib/distributorSettlement.js';
 import {isJacobe} from '../_lib/launchPolicy.js';
+import {buildOrderShippedEvent, resolveOrderIntercomRecipient, trackIntercomEvent} from '../_lib/intercomEvents.js';
 
 const TABLES=['orders','order_items','invoices','shipments','reservations','inventory','lots','inventory_lots','distributor_products','organizations'];
 export default async function handler(req,res){
@@ -56,6 +57,13 @@ export default async function handler(req,res){
       for(const [team,kind,owner_email,next_action]of reviewers)writes.push({table:'tasks',data:{id:crypto.randomUUID(),kind,owner_email,team,ref_type:'order',ref_id:order.id,order_id:order.id,shipment_plan_id:input.shipment_id,subject:`Shipment needs review · ${order.id} / ${input.shipment_id}`,next_action,status:'open',created_at:at}});
     }
     const saved=await atomicTransition(sql,{checks,writes});if(!saved.ok)return sendJson(res,409,{error:saved.reason});
+    if(input.action==='handoff'&&plan.record?.status==='shipped'){
+      try{
+        const recipient=await resolveOrderIntercomRecipient(sql,plan.order);
+        const event=recipient&&buildOrderShippedEvent({order:plan.order,shipment:plan.record,...recipient,createdAt:plan.record.handed_off_at||at});
+        if(event)await trackIntercomEvent(event);
+      }catch{ /* ignore */ }
+    }
     return sendJson(res,200,{ok:true,status:plan.order.status});
   }catch{return sendJson(res,500,{error:'shipment_action_failed'});}
 }

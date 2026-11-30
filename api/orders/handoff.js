@@ -3,6 +3,7 @@ import { authorizeLiveProfile, sessionFromRequest } from '../_lib/auth.js';
 import { queueCustomerIoTransactional } from '../_lib/customerioOutbox.js';
 import { logEvent, readRawBody, sendJson } from '../_lib/http.js';
 import { persistOrderHandoff } from '../_lib/orderLifecycle.js';
+import { buildOrderShippedEvent, resolveOrderIntercomRecipient, trackIntercomEvent } from '../_lib/intercomEvents.js';
 
 async function getRow(sql, table, id) {
   const rows = await sql`SELECT data FROM um_rows WHERE tbl=${table} AND id=${String(id)} AND deleted=false LIMIT 1`;
@@ -29,6 +30,19 @@ export default async function handler(req, res) {
       handoffReference: reference,
     });
     if (!result.ok) return sendJson(res, result.reason.includes('conflict') || result.reason.includes('already') ? 409 : 400, { error: result.reason });
+
+    if (!result.idempotent && result.shipment?.status === 'shipped') {
+      try {
+        const recipient = await resolveOrderIntercomRecipient(sql, result.order);
+        const event = recipient && buildOrderShippedEvent({
+          order: result.order,
+          shipment: result.shipment,
+          ...recipient,
+          createdAt: result.shipment.handed_off_at || result.order.shipped_at,
+        });
+        if (event) await trackIntercomEvent(event);
+      } catch { /* ignore */ }
+    }
 
     let notification = 'blocked';
     if (result.notification?.deliveries?.length) {

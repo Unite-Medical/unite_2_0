@@ -8,6 +8,12 @@ import { neon } from '@neondatabase/serverless';
 import { authorizeLiveProfile, sessionFromRequest } from '../_lib/auth.js';
 import { buildCustomerIoOutbox, queueCustomerIoTransactional } from '../_lib/customerioOutbox.js';
 import { logEvent, readRawBody, sendJson } from '../_lib/http.js';
+import {
+  buildQuoteSentEvent,
+  findIntercomCustomerProfile,
+  INTERCOM_STAGING_ORIGIN,
+  trackIntercomEvent,
+} from '../_lib/intercomEvents.js';
 
 function stableId(prefix, value) {
   return `${prefix}_${crypto.createHash('sha256').update(String(value)).digest('hex').slice(0, 20)}`;
@@ -104,6 +110,18 @@ export default async function handler(req, res) {
     const durableOutbox = buildCustomerIoOutbox(notificationArgs);
     const committed=await atomicTransition(sql,{checks:[{table:'quotes',id:quote.id,before:quote},...itemRows.map(r=>({table:'quote_items',id:r.data.id,before:r.data})),...pricingSource.filter(r=>r.tbl==='organizations'?r.data.id===quote.customer_id:itemRows.some(i=>r.data.sku===i.data.sku||r.data.product_sku===i.data.sku||(r.data.variants||[]).some(v=>v.sku===i.data.sku))).map(r=>({table:r.tbl,id:r.data.id,before:r.data}))],writes:[{table:'quotes',before:quote,data:plan.quote},{table:'gmail_outbox',data:outbox},{table:'customerio_outbox',data:durableOutbox},{table:'audit_log',data:audit}]});
     if(!committed.ok)return sendJson(res,409,{error:'quote_issue_conflict'});
+
+    try {
+      const profile = await findIntercomCustomerProfile(sql, plan.quote.customer_id, plan.quote.contact_email);
+      const event = profile && buildQuoteSentEvent({
+        quote: plan.quote,
+        userId: profile.id,
+        email: profile.email,
+        quoteUrl: `${INTERCOM_STAGING_ORIGIN}/account/quotes`,
+        createdAt: plan.quote.issued_at,
+      });
+      if (event) await trackIntercomEvent(event);
+    } catch { /* ignore */ }
 
     const delivery = await queueCustomerIoTransactional(sql, notificationArgs);
     const deliveredOutbox = {

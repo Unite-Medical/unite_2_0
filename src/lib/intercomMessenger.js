@@ -1,4 +1,4 @@
-const PUBLIC_PATH = /^\/(?:$|catalog(?:\/|$)|products?(?:\/|$)|about(?:\/|$)|contact(?:\/|$)|support(?:\/|$)|services(?:\/|$)|segments(?:\/|$)|blog(?:\/|$)|resources(?:\/|$)|regenicool(?:\/|$)|compliance(?:\/|$)|locations(?:\/|$)|careers(?:\/|$)|portfolio(?:\/|$)|procurement(?:\/|$)|government(?:\/|$)|privacy$|terms$|returns$|shipping$)/;
+const PUBLIC_PATH = /^\/(?:$|catalog(?:\/|$)|products?(?:\/|$)|about(?:\/|$)|contact(?:\/|$)|support(?:\/|$)|services(?:\/|$)|segments(?:\/|$)|blog(?:\/|$)|resources(?:\/|$)|regenicool(?:\/|$)|compliance(?:\/|$)|locations(?:\/|$)|careers(?:\/|$)|portfolio(?:\/|$)|procurement(?:\/|$)|government(?:\/|$)|privacy$|terms$|returns$|shipping$|register$|cart$|dashboard$|account\/(?:orders\/[^/]+|invoices|quotes|order|reorder|settings)$|orders\/[^/]+\/track$)/;
 
 export function messengerAllowed(location) {
   return location.hostname === 'staging.unitemedical.net'
@@ -6,8 +6,29 @@ export function messengerAllowed(location) {
     && !location.search && !location.hash;
 }
 
-// Visitor chat only. Account identity and order data require a separate verified integration.
-export function createMessenger(win, doc, appId) {
+export function messengerOpenCommand(message) {
+  return message ? ['showNewMessage', message] : ['show'];
+}
+
+export function scheduleMessengerBootOnIdle(win, callback) {
+  if (typeof win.requestIdleCallback === 'function') {
+    const idleId = win.requestIdleCallback(callback, { timeout: 4000 });
+    return () => win.cancelIdleCallback?.(idleId);
+  }
+  const timerId = win.setTimeout(callback, 4000);
+  return () => win.clearTimeout(timerId);
+}
+
+export function registerMessengerActivityListeners(intercom, onActivity) {
+  if (typeof intercom !== 'function') return false;
+  intercom('onShow', () => onActivity({ messengerShown: true }));
+  intercom('onUnreadCountChange', (unreadCount) => {
+    if (Number(unreadCount) > 0) onActivity({ unreadCount });
+  });
+  return true;
+}
+
+export function createMessenger(win, doc, appId, {onError} = {}) {
   let active = false;
   let lastPath = '';
   return {
@@ -16,7 +37,10 @@ export function createMessenger(win, doc, appId) {
       active = false;
       lastPath = '';
     },
-    sync(location) {
+    isActive() {
+      return active;
+    },
+    sync(location, { userJwt } = {}) {
       if (!messengerAllowed(location)) {
         if (active) win.Intercom?.('shutdown');
         active = false;
@@ -29,7 +53,9 @@ export function createMessenger(win, doc, appId) {
         win.Intercom = queue;
       }
       if (!active) {
-        win.Intercom('boot', { app_id: appId, api_base: 'https://api-iam.intercom.io' });
+        const payload = { app_id: appId, api_base: 'https://api-iam.intercom.io', hide_default_launcher: true };
+        if (typeof userJwt === 'string' && userJwt.trim()) payload.intercom_user_jwt = userJwt;
+        win.Intercom('boot', payload);
         active = true;
       } else if (lastPath !== location.pathname) {
         win.Intercom('update');
@@ -43,6 +69,7 @@ export function createMessenger(win, doc, appId) {
         script.onerror = () => {
           active = false;
           script.remove();
+          onError?.();
         };
         doc.head.appendChild(script);
       }

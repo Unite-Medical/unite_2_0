@@ -1,29 +1,36 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { D } from '../tokens.js';
+import { cartStore } from '../store/cart.js';
 import { Nav } from '../components/layout/Nav.jsx';
 import { auth } from '../lib/auth.js';
 import { db } from '../lib/db.js';
 import { fmt } from '../lib/format.js';
-import { cartStore } from '../store/cart.js';
 import { parseQuickOrder } from '../lib/quickOrder.js';
-import { buildReorder, buildReorderFromList, reorderLists } from '../lib/reorder.js';
+import { addReorderLinesToCart, buildReorder, buildReorderFromList, reorderLists } from '../lib/reorder.js';
 import { useViewport } from '../lib/viewport.js';
 import { useSEO } from '../lib/seo.js';
+import { accountOrderTabSearch, resolveAccountOrderTab } from '../lib/accountOrderTabs.js';
 
 const TABS = [['quick', 'Quick order'], ['reorder', 'Reorder'], ['lists', 'Saved lists']];
 
 export function AccountOrder() {
   const navigate = useNavigate();
+  const location = useLocation();
   const session = auth.use();
   const { isMobile } = useViewport();
-  useSEO({ title: 'Order', canonical: '/account/order', noindex: true });
+  useSEO({ title: 'Order', canonical: location.pathname, noindex: true });
   const orgId = session.org_id;
   const org = useMemo(() => db.get('organizations', orgId) || { id: orgId }, [orgId]);
-  const [tab, setTab] = useState('quick');
+  const tab = resolveAccountOrderTab(location.pathname, location.search);
 
   function addLines(lines) {
-    for (const l of lines) cartStore.add(l.sku, l.qty);
+    return addReorderLinesToCart(lines);
+  }
+
+  function selectTab(nextTab) {
+    const search = accountOrderTabSearch(location.pathname, location.search, nextTab);
+    navigate({ pathname: location.pathname, search: search ? `?${search}` : '' });
   }
 
   return (
@@ -35,7 +42,7 @@ export function AccountOrder() {
 
         <div style={{ display: 'flex', gap: 8, marginBottom: 24, flexWrap: 'wrap' }}>
           {TABS.map(([id, label]) => (
-            <button key={id} onClick={() => setTab(id)} style={{ padding: '9px 16px', borderRadius: 4, border: `1.5px solid ${tab === id ? D.plum : D.line}`, background: tab === id ? D.plum : D.card, color: tab === id ? D.paper : D.ink2, cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>{label}</button>
+            <button key={id} onClick={() => selectTab(id)} aria-current={tab === id ? 'page' : undefined} style={{ padding: '9px 16px', borderRadius: 4, border: `1.5px solid ${tab === id ? D.plum : D.line}`, background: tab === id ? D.plum : D.card, color: tab === id ? D.paper : D.ink2, cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>{label}</button>
           ))}
         </div>
 

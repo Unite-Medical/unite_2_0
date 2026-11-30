@@ -4,6 +4,7 @@ import { createSessionToken, hashStoredPassword, setSessionCookie } from '../_li
 import { buildCustomerIoOutbox, queueCustomerIoTransactional } from '../_lib/customerioOutbox.js';
 import { logEvent, readRawBody, sendJson } from '../_lib/http.js';
 import { evaluateAccount } from '../../src/lib/accountApproval.js';
+import { buildAccountApprovedEvent, trackIntercomEvent } from '../_lib/intercomEvents.js';
 
 function stableId(prefix, value) {
   return `${prefix}_${crypto.createHash('sha256').update(String(value)).digest('hex').slice(0, 20)}`;
@@ -160,6 +161,12 @@ export default async function handler(req, res) {
         ON CONFLICT (tbl,id) DO NOTHING`,
     ]);
     if (!results[0]?.length || !results[1]?.length) return sendJson(res, 409, { error: 'account_exists' });
+    if (approved) {
+      try {
+        const event = buildAccountApprovedEvent({ organization, profile, createdAt: now });
+        if (event) await trackIntercomEvent(event);
+      } catch { /* ignore */ }
+    }
     const delivery = await queueCustomerIoTransactional(sql, notificationArgs);
 
     const session = safeSession(profile, organization);

@@ -1,15 +1,17 @@
-import { beginMfa,requiresMfa } from '../_lib/mfa.js';
+import { beginMfa,requiresMfa,secondFactorEnabled } from '../_lib/mfa.js';
+import { relyingParty } from '../_lib/passkeys.js';
 import crypto from 'node:crypto';
 import { neon } from '@neondatabase/serverless';
 import {
   authorizeLiveProfile,
   clearSessionCookie,
-  createSessionToken,
+  issueSession,
   hashStoredPassword,
   passwordNeedsUpgrade,
   sessionFromRequest,
-  setSessionCookie,
+  withPolicyIdentity,
   verifyStoredPassword,
+  trustedDevice,
 } from '../_lib/auth.js';
 import { logEvent, readRawBody, sendJson } from '../_lib/http.js';
 
@@ -21,6 +23,7 @@ const DUMMY_PASSWORD_RECORD = hashStoredPassword('not-a-valid-password', { salt:
 
 function safeSession(profile, organization = null) {
   return {
+    second_factor: secondFactorEnabled(),
     user_id: profile.id,
     email: profile.email,
     name: profile.name || null,
@@ -120,9 +123,9 @@ export default async function handler(req, res) {
         clearSessionCookie(res);
         return sendJson(res, 401, { error: live.reason });
       }
-      const session = {...safeSession(profile, await organizationFor(sql, profile)),mfa_verified:claimed.mfa_verified===true,role:claimed.role};
-      setSessionCookie(res, createSessionToken(session));
-      return sendJson(res, 200, { session });
+      const session = {...safeSession(profile, await organizationFor(sql, profile)),mfa_verified:claimed.mfa_verified===true,role:claimed.role,...(claimed.remember_until?{remember_until:claimed.remember_until}:{}),...(claimed.mfa_at?{mfa_at:claimed.mfa_at}:{})};
+      issueSession(res, session);
+      return sendJson(res, 200, { session: withPolicyIdentity(session) });
     } catch (error) {
       logEvent('auth.session', 'validation_error', { error: error.message });
       return sendJson(res, 503, { error: 'session_validation_failed' });
@@ -154,7 +157,7 @@ export default async function handler(req, res) {
 
   try {
     const raw = await readRawBody(req);
-    const { email: rawEmail = '', password = '' } = JSON.parse(raw.toString('utf8') || '{}');
+    const { email: rawEmail = '', password = '', remember = false } = JSON.parse(raw.toString('utf8') || '{}');
     const email = String(rawEmail).trim().toLowerCase();
     if (!email || !password) return sendJson(res, 400, { error: 'credentials_required' });
     const descriptors = loginThrottleDescriptors(email, req);
@@ -209,11 +212,19 @@ export default async function handler(req, res) {
       clearThrottle(sql, descriptors.find((row) => row.scope === 'pair').id),
       releaseSuccessfulIpAttempt(sql, descriptors.find((row) => row.scope === 'ip').id),
     ]);
-    if(requiresMfa([profile.role,...(profile.roles||[])])) { clearSessionCookie(res); return sendJson(res,200,await beginMfa(sql,profile)); }
+    if(requiresMfa([profile.role,...(profile.roles||[])])) {
+      if(trustedDevice(req,profile)){
+        const session={...safeSession(profile, await organizationFor(sql, profile)),mfa_verified:true};
+        issueSession(res, session, {remember: remember === true});
+        logEvent('auth.session', 'login_trusted_device', { user_id: session.user_id, role: session.role });
+        return sendJson(res, 200, { session });
+      }
+      clearSessionCookie(res); return sendJson(res,200,await beginMfa(sql,profile,{rp:relyingParty(req)}));
+    }
     const session = safeSession(profile, await organizationFor(sql, profile));
-    setSessionCookie(res, createSessionToken(session));
+    issueSession(res, session, {remember: remember === true});
     logEvent('auth.session', 'login_succeeded', { user_id: session.user_id, role: session.role });
-    return sendJson(res, 200, { session });
+    return sendJson(res, 200, { session: withPolicyIdentity(session) });
   } catch (error) {
     logEvent('auth.session', 'error', { error: error.message });
     return sendJson(res, 500, { error: 'auth_failed' });

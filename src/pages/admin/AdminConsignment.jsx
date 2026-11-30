@@ -43,14 +43,14 @@ export function AdminConsignment() {
   return (
     <AdminShell active="consignment">
       <div style={{ padding: `${isMobile ? 28 : 40}px ${padX}px 24px`, borderBottom: `1px solid ${D.line}` }}>
-        <div style={{ fontFamily: D.mono, fontSize: 11, letterSpacing: 1.4, color: D.plum, marginBottom: 12 }}>WAREHOUSE · 3PL CONSIGNMENT</div>
-        <h1 style={{ fontFamily: D.display, fontSize: 'clamp(34px, 5.6vw, 56px)', fontWeight: 400, letterSpacing: -1.3, lineHeight: 1.02, margin: 0 }}>Consignment</h1>
+        <div style={{ fontSize: 12, fontWeight: 600, color: D.ink2, marginBottom: 12 }}>Warehouse</div>
+        <h1 style={{ fontFamily: D.display, fontSize: 28, fontWeight: 600, letterSpacing: -0.4, lineHeight: 1.02, margin: 0 }}>Consignment</h1>
         <p style={{ color: D.ink2, marginTop: 10, maxWidth: 680 }}>Distributor-owned stock stored in the Unite warehouse — tracked separately from Unite&apos;s, never commingled. Sell-through draws down the owner&apos;s lots for settlement.</p>
       </div>
 
       <div style={{ padding: isMobile ? 20 : 32, display: 'grid', gap: 20 }}>
         <div style={{ background: D.card, border: `1px solid ${D.line}`, borderRadius: 12, padding: 18 }}>
-          <div style={{ fontFamily: D.mono, fontSize: 10, letterSpacing: 1, color: D.ink3, marginBottom: 10 }}>SHIPPING MARKUP</div>
+          <div style={{ fontSize: 12, fontWeight: 600, color: D.ink3, marginBottom: 10 }}>Shipping markup</div>
           <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'center' }}>
             <label style={{ fontSize: 13, color: D.ink2, display: 'flex', alignItems: 'center', gap: 8 }}>
               Global default
@@ -81,8 +81,8 @@ export function AdminConsignment() {
             <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr 1fr' : 'repeat(4,1fr)', gap: 12 }}>
               {[[String(inventory.reduce((a, b) => a + b.on_hand, 0)), 'Units on hand'], [String(inventory.length), 'Consignment SKUs'], [fmt.money(settlement.owed), 'Owed (sell-through)'], [String(settlement.units), 'Units sold']].map(([b, s]) => (
                 <div key={s} style={{ padding: 16, background: D.card, border: `1px solid ${D.line}`, borderRadius: 10 }}>
-                  <div style={{ fontFamily: D.display, fontSize: 22 }}>{b}</div>
-                  <div style={{ fontFamily: D.mono, fontSize: 10, letterSpacing: 1, color: D.ink3, marginTop: 4 }}>{s.toUpperCase()}</div>
+                  <div style={{ fontSize: 12, color: D.ink2 }}>{s}</div>
+                  <div style={{ fontSize: 24, fontWeight: 600, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>{b}</div>
                 </div>
               ))}
             </div>
@@ -90,8 +90,8 @@ export function AdminConsignment() {
             <div style={{ background: D.card, border: `1px solid ${D.line}`, borderRadius: 12, overflow: 'hidden' }}>
               <div style={{ padding: '12px 16px', fontFamily: D.display, fontSize: 18, borderBottom: `1px solid ${D.line}` }}>Inventory</div>
               <div className="um-scroll-x">
-                <table style={{ width: '100%', minWidth: 980, borderCollapse: 'collapse', fontSize: 13 }}>
-                  <thead><tr style={{ background: D.paperAlt, fontFamily: D.mono, fontSize: 10, letterSpacing: 1, color: D.ink3 }}>{['SKU', 'NAME', 'ON HAND', 'RUN RATE', 'AGREED COST', 'PRICE VALID UNTIL', 'LOW AT', 'NEAREST EXPIRY'].map((h) => <th key={h} style={{ padding: '10px 12px', textAlign: 'left' }}>{h}</th>)}</tr></thead>
+                <table style={{ width: '100%', minWidth: inventory.length ? 980 : 0, borderCollapse: 'collapse', fontSize: 13 }}>
+                  <thead><tr style={{ background: D.paperAlt, fontSize: 12, fontWeight: 500, color: D.ink2 }}>{['SKU', 'Name', 'On hand', 'Run rate', 'Agreed cost', 'Price valid until', 'Low at', 'Nearest expiry'].map((h) => <th key={h} style={{ padding: '12px 16px', textAlign: 'left', whiteSpace: 'nowrap', fontWeight: 500 }}>{h}</th>)}</tr></thead>
                   <tbody>
                     {inventory.map((product) => {
                       const metric = metrics.get(product.id) || {};
