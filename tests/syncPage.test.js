@@ -23,16 +23,16 @@ test('financial BI snapshots stay out of browser raw-sync caches',()=>{
 test('non-service hidden tables and prefixes are exported and still filtered from sync pages',()=>{
  const expectedTables=['business_reports','welllink_requests','organization_merge_audits','auth_login_limits','telemetry_limits','staging_before_images','activation_tokens','commerce_agent_sessions','commerce_agent_requests'];
  assert.deepEqual([...NON_SERVICE_HIDDEN_TABLES].sort(),[...expectedTables].sort());
- assert.deepEqual(NON_SERVICE_HIDDEN_PREFIXES,['commerce_']);
- const rows=[...NON_SERVICE_HIDDEN_TABLES,'commerce_hidden_test'].map(tbl=>({tbl,id:tbl,data:{id:tbl},updated_at:cutoff,cursor_at:cutoff}));
+ assert.deepEqual(NON_SERVICE_HIDDEN_PREFIXES,['commerce_','bi_']);
+ const rows=[...NON_SERVICE_HIDDEN_TABLES,'commerce_hidden_test','bi_hidden_test'].map(tbl=>({tbl,id:tbl,data:{id:tbl},updated_at:cutoff,cursor_at:cutoff}));
  assert.deepEqual(projectSyncPage(rows,{cutoff}).tables,{});
  assert.equal(Object.values(projectSyncPage(rows,{cutoff,serviceAccess:true}).tables).flat().length,rows.length);
 });
 test('db table registry matches the shared client sync list',()=>assert.deepEqual(__TABLES,CLIENT_SYNC_TABLES));
 test('non-service sync keeps client tables and drops tables outside the browser store',()=>{
- const rows=['products','bi_records','ap_intake_queue'].map(tbl=>({tbl,id:tbl,data:{id:tbl},updated_at:cutoff,cursor_at:cutoff}));
+ const rows=['products','bi_records','ap_intake_queue','commerce_secret','business_reports','unrecognized_table'].map(tbl=>({tbl,id:tbl,data:{id:tbl},updated_at:cutoff,cursor_at:cutoff}));
  assert.deepEqual(projectSyncPage(rows,{cutoff}).tables,{products:[{id:'products'}]});
- assert.deepEqual(Object.keys(projectSyncPage(rows,{cutoff,serviceAccess:true}).tables).sort(),['ap_intake_queue','bi_records','products']);
+ assert.deepEqual(Object.keys(projectSyncPage(rows,{cutoff,serviceAccess:true}).tables).sort(),['ap_intake_queue','bi_records','business_reports','commerce_secret','products','unrecognized_table']);
 });
 test('sync pages stop at the byte budget but always make progress',()=>{
  const rows=Array.from({length:10},(_,i)=>({tbl:'orders',id:String(i),data:{id:String(i),note:'x'.repeat(1000)},updated_at:cutoff,cursor_at:cutoff}));

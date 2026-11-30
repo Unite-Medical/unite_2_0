@@ -19,8 +19,11 @@
     <meta name="robots" content="index,follow" />
     <link rel="canonical" href="https://unitemedical.net/" />
 
-    <!-- Official transparent Unite mark. Versioned to refresh cached app icons. -->
+    <!-- Favicons -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=official-20260928" />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=official-20260928" sizes="any" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=official-20260928" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png?v=official-20260928" />
     <link
       rel="icon"
       type="image/png"
@@ -48,10 +51,7 @@
     />
     <meta property="og:site_name" content="Unite Medical" />
     <meta property="og:url" content="https://unitemedical.net/" />
-    <meta
-      property="og:image"
-      content="https://unitemedical.net/brand/unite-medical-logo.png"
-    />
+    <meta property="og:image" content="https://unitemedical.net/favicon-512.png" />
     <meta property="og:locale" content="en_US" />
 
     <!-- Twitter -->
@@ -64,10 +64,7 @@
       name="twitter:description"
       content="FDA-registered. MSPV BPA 36C24123A0077. No minimums on stocked items. Same-day shipping on orders before 2pm EST to surgery centers, pharmacies, EMS, and government buyers."
     />
-    <meta
-      name="twitter:image"
-      content="https://unitemedical.net/brand/unite-medical-logo.png"
-    />
+    <meta name="twitter:image" content="https://unitemedical.net/favicon-512.png" />
 
     <!-- Default Organization JSON-LD (Homepage hook upgrades / replaces this) -->
     <script type="application/ld+json">
@@ -76,7 +73,7 @@
         "@type": "Organization",
         "name": "Unite Medical",
         "url": "https://unitemedical.net",
-        "logo": "https://unitemedical.net/brand/unite-medical-logo.png",
+        "logo": "https://unitemedical.net/favicon-512.png",
         "description": "Veteran-owned, FDA-registered wholesale medical supply distribution.",
         "address": {
           "@type": "PostalAddress",
@@ -91,6 +88,30 @@
 
     <!-- Self-hosted fonts avoid a blocking third-party stylesheet. -->
     <link rel="preload" as="font" type="font/woff2" href="/fonts/manrope-latin-variable.woff2" crossorigin />
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="preload"
+      as="style"
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Archivo:ital,wght@0,400..700;1,400..700&family=IBM+Plex+Mono:wght@400;500&display=swap"
+    />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Archivo:ital,wght@0,400..700;1,400..700&family=IBM+Plex+Mono:wght@400;500&display=swap"
+    />
+    <script>
+      window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
+      var publicPages = new Set(['/', '/regenicool', '/catalog', '/cart', '/checkout', '/quote', '/quote/engine', '/surplus', '/surplus/market', '/shortage-list', '/supply-risk', '/about', '/compliance', '/careers', '/portfolio', '/procurement', '/government', '/contact', '/support', '/locations', '/blog', '/resources', '/privacy', '/terms', '/returns', '/shipping', '/services', '/robotics', '/diagnostics']);
+      window.va('beforeSend', function(event) {
+        try {
+          var url = new URL(event.url);
+          if (!publicPages.has(url.pathname) && url.pathname !== '/welllink' && !/^\/(products|blog|services|segments|resources|case-studies)\/[^/]+\/?$/.test(url.pathname)) return null;
+          return Object.assign({}, event, {url: url.origin + url.pathname});
+        } catch (_) { return null; }
+      });
+    </script>
+    <script defer src="/_vercel/insights/script.js"></script>
   </head>
   <body>
     <div id="root"></div>

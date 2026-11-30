@@ -1,6 +1,6 @@
 /** Metadata is emitted into HTML at build time, then updated on SPA navigation. */
 import { useEffect } from 'react';
-import { resolveMetadata, routeSchema, SITE_NAME, SITE_URL, DEFAULT_DESCRIPTION, shareImagePath } from './seoMetadata.js';
+import { resolveMetadata, routeSchema, SITE_NAME, SITE_URL, DEFAULT_DESCRIPTION } from './seoMetadata.js';
 export { organizationSchema, websiteSchema, breadcrumbSchema } from './seoMetadata.js';
 
 /** Idempotently replaces (or creates) a meta tag. */
@@ -45,7 +45,6 @@ function setJsonLd(jsonLd) {
   }
   tag.textContent = JSON.stringify(jsonLd);
 }
-
 
 export function useSEO(options = {}) {
   const path = options.canonical || (typeof window !== 'undefined' ? window.location.pathname : '/');
@@ -130,7 +129,7 @@ export function articleSchema(post) {
     publisher: {
       '@type': 'Organization',
       name: SITE_NAME,
-      logo: { '@type': 'ImageObject', url: `${SITE_URL}/brand/unite-medical-logo.png` },
+      logo: { '@type': 'ImageObject', url: `${SITE_URL}/favicon-512.png` },
     },
     mainEntityOfPage: {
       '@type': 'WebPage',
@@ -139,5 +138,4 @@ export function articleSchema(post) {
   };
 }
 
-
-export const SEO_DEFAULTS = {siteName:SITE_NAME,siteUrl:SITE_URL,defaultDescription:DEFAULT_DESCRIPTION,defaultOgImage:shareImagePath('/')};
+export const SEO_DEFAULTS = {siteName:SITE_NAME,siteUrl:SITE_URL,defaultDescription:DEFAULT_DESCRIPTION,defaultOgImage:'/favicon-512.png'};

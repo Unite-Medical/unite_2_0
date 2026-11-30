@@ -54,7 +54,7 @@ export function resolveMetadata(path, overrides = {}, { staging = false, origin 
 export function organizationSchema() {
   return {
     '@context':'https://schema.org', '@type':'Organization', '@id':`${SITE_URL}/#organization`,
-    name:SITE_NAME, url:SITE_URL, logo:`${SITE_URL}/brand/unite-medical-logo.png`,
+    name:SITE_NAME, url:SITE_URL, logo:`${SITE_URL}/favicon-512.png`,
     description:'Veteran-owned medical supplies, product sourcing and private-label programs.',
     address:{'@type':'PostalAddress',streetAddress:'1487 Trae Lane',addressLocality:'Lithia Springs',addressRegion:'GA',postalCode:'30122',addressCountry:'US'},
     contactPoint:[{'@type':'ContactPoint',telephone:'+1-833-868-6483',email:'support@unitemedical.net',contactType:'customer support',areaServed:'US',availableLanguage:'English'}],
