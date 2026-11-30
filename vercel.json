@@ -929,6 +929,10 @@
       "schedule": "*/5 * * * *"
     },
     {
+      "path": "/api/qbo/payment-sync",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/internal/bi-refresh",
       "schedule": "*/5 * * * *"
     }
@@ -946,6 +950,9 @@
       "maxDuration": 60
     },
     "api/qbo/order-outbox.js": {
+      "maxDuration": 60
+    },
+    "api/qbo/payment-sync.js": {
       "maxDuration": 60
     },
     "api/public/inquiry.js": {
