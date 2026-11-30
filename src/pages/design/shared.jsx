@@ -84,7 +84,7 @@ export function TierTable({ d }) {
   );
 }
 
-export function useCutoff() {
+function useCutoff() {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 30000); return () => clearInterval(t); }, []);
   const et = new Date(now.toLocaleString('en-US', { timeZone: 'America/New_York' }));

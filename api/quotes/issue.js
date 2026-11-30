@@ -121,7 +121,7 @@ export default async function handler(req, res) {
         createdAt: plan.quote.issued_at,
       });
       if (event) await trackIntercomEvent(event);
-    } catch {}
+    } catch { /* ignore */ }
 
     const delivery = await queueCustomerIoTransactional(sql, notificationArgs);
     const deliveredOutbox = {

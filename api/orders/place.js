@@ -231,7 +231,7 @@ export default async function handler(req, res) {
         createdAt: ensured.order?.placed_at || order.placed_at,
       });
       if (event) await trackIntercomEvent(event);
-    } catch {}
+    } catch { /* ignore */ }
     logEvent('orders.place', 'created', { order_id: order.id, user_id: session.user_id, org_id: session.org_id, total: order.total, payment: ensured.payment?.ok || false });
     return sendJson(res, 201, {
       ok: true,

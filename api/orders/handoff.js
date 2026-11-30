@@ -41,7 +41,7 @@ export default async function handler(req, res) {
           createdAt: result.shipment.handed_off_at || result.order.shipped_at,
         });
         if (event) await trackIntercomEvent(event);
-      } catch {}
+      } catch { /* ignore */ }
     }
 
     let notification = 'blocked';

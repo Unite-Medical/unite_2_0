@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { gsap } from 'gsap';
-import { prefersReducedMotion } from './motion.js';
 import { imageFor, productHref } from './designData.js';
 import { categorize } from '../../lib/taxonomy.js';
 import { Arrow } from './shared.jsx';
@@ -26,15 +25,6 @@ export function DCard({ product }) {
   );
 }
 
-export function useRail() {
-  const ref = useRef(null);
-  const [edge, setEdge] = useState({ start: true, end: false });
-  const update = () => { const el = ref.current; if (el) setEdge({ start: el.scrollLeft < 8, end: el.scrollLeft + el.clientWidth > el.scrollWidth - 8 }); };
-  useEffect(() => { const el = ref.current; if (!el) return undefined; update(); const ro = new ResizeObserver(update); ro.observe(el); return () => ro.disconnect(); }, []);
-  const go = (dir) => ref.current?.scrollBy({ left: dir * ref.current.clientWidth * 0.8, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
-  return { ref, onScroll: update, edge, go };
-}
-
 export function RailNav({ edge, go, label }) {
   return (
     <div className="d-rail-nav" role="group" aria-label={`Scroll ${label}`}>
@@ -57,13 +47,6 @@ export function Faq({ items }) {
       );
     })}</div>
   );
-}
-
-const INTRO_KEY = 'unite-design-d-intro';
-export function useIntro() {
-  const [show] = useState(() => { try { return !prefersReducedMotion() && !sessionStorage.getItem(INTRO_KEY); } catch { return false; } });
-  const [lifted, setLifted] = useState(!show);
-  return { show, lifted, lift: () => { try { sessionStorage.setItem(INTRO_KEY, '1'); } catch { /* private mode */ } setLifted(true); } };
 }
 
 export function Intro({ onLift }) {

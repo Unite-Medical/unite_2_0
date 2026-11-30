@@ -166,7 +166,7 @@ function filteredMetadata(metadata) {
 function logResult(eventName, status) {
   try {
     console.info(eventName, status);
-  } catch {}
+  } catch { /* ignore */ }
 }
 
 export async function trackIntercomEvent(input = {}, options = {}) {

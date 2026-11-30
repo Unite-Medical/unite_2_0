@@ -117,7 +117,7 @@ export default async function handler(req, res) {
           createdAt: plan.organization.updated_at,
         });
         if (event) await trackIntercomEvent(event);
-      } catch {}
+      } catch { /* ignore */ }
     }
     return sendJson(res, 200, { ok: true, organization: plan.organization });
   } catch {

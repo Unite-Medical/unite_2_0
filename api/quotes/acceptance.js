@@ -568,7 +568,7 @@ export default async function handler(req, res) {
           createdAt: now,
         });
         if (event) await trackIntercomEvent(event);
-      } catch {}
+      } catch { /* ignore */ }
 
       const delivery = await queueCustomerIoTransactional(sql, {
         idempotency_key: `quote:${quote.id}:accepted:${orderId}`,

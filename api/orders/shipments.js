@@ -62,7 +62,7 @@ export default async function handler(req,res){
         const recipient=await resolveOrderIntercomRecipient(sql,plan.order);
         const event=recipient&&buildOrderShippedEvent({order:plan.order,shipment:plan.record,...recipient,createdAt:plan.record.handed_off_at||at});
         if(event)await trackIntercomEvent(event);
-      }catch{}
+      }catch{ /* ignore */ }
     }
     return sendJson(res,200,{ok:true,status:plan.order.status});
   }catch{return sendJson(res,500,{error:'shipment_action_failed'});}

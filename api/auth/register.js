@@ -165,7 +165,7 @@ export default async function handler(req, res) {
       try {
         const event = buildAccountApprovedEvent({ organization, profile, createdAt: now });
         if (event) await trackIntercomEvent(event);
-      } catch {}
+      } catch { /* ignore */ }
     }
     const delivery = await queueCustomerIoTransactional(sql, notificationArgs);
 

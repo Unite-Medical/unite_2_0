@@ -7,7 +7,7 @@ import { commerceAccessFor } from '../../lib/accessPolicy.js';
 import { cartStore } from '../../store/cart.js';
 import { Arrow, Check } from './shared.jsx';
 
-export function useBuyer() {
+function useBuyer() {
   const session = auth.use();
   const organization = db.useRow('organizations', session?.org_id || '__anonymous__');
   const commerce = commerceAccessFor(session, organization);
@@ -24,7 +24,7 @@ function findSku(code) {
   }
   return null;
 }
-export function parseLines(text) {
+function parseLines(text) {
   return text.split(/\n|;/).map((l) => l.trim()).filter(Boolean).map((line) => {
     const m = line.match(/^(.+?)[\s,\t]+x?(\d+)$/i);
     const code = m ? m[1].replace(/,$/, '') : line; const qty = m ? Number(m[2]) : 1;

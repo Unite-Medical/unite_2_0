@@ -9,7 +9,8 @@ import { PARTNER_LOGOS } from '../../data/partnerLogos.js';
 import { fmt } from '../../lib/format.js';
 import { useCategories, useFeatured, useDesignProduct, productSkuForRoute, productHref, CREATIVE, CATEGORY_META, inUseImage, QUICK_PATHS, SEGMENTS, PHONE, PHONE_HREF } from './designData.js';
 import { SearchBox, Arrow, Check, QtyStepper, Cutoff, TierTable } from './shared.jsx';
-import { Media, DCard, useRail, RailNav, Faq, useIntro, Intro } from './polish.jsx';
+import { Media, DCard, RailNav, Faq, Intro } from './polish.jsx';
+import { useRail, useIntro } from './polishHooks.js';
 import './design-lab.css';
 
 const O = 'd';

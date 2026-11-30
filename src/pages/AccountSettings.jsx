@@ -48,7 +48,7 @@ export function AccountSettings() {
   const billing = customerBillingSummary(paymentMethods, orgId);
   const [saving, setSaving] = useState(false);
   const [profileNotice, setProfileNotice] = useState('');
-  const [tab, setTab] = useState(() => tabForHash(location.hash));
+  const tab = tabForHash(location.hash);
   const [name, setName] = useState(profile?.name || '');
   const [title, setTitle] = useState(profile?.title || '');
   const [editing, setEditing] = useState(false);
@@ -56,10 +56,6 @@ export function AccountSettings() {
   const [addressKey, setAddressKey] = useState('');
   const [addressBusy, setAddressBusy] = useState(false);
   const [addressNotice, setAddressNotice] = useState('');
-
-  useEffect(() => {
-    setTab(tabForHash(location.hash));
-  }, [location.hash]);
 
   if (!session) {
     return (
@@ -105,7 +101,6 @@ export function AccountSettings() {
   }
 
   function selectTab(section) {
-    setTab(section);
     navigate({ pathname: location.pathname, search: location.search, hash: `#${TAB_HASHES[section]}` });
   }
 
