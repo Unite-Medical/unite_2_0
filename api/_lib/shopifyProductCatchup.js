@@ -47,7 +47,7 @@ export function mapShopifyProduct(source, { runId, retrievedAt, template, varian
       status: String(source.status || template.status).toLowerCase(),
       inventory: [],
       inventory_source_date: null,
-      cost: template.cost ?? null,
+      cost: null,
       review_note: '',
       revision: 0,
       catchup_import: {

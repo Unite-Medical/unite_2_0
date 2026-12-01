@@ -7,7 +7,7 @@ const template = {
   id: '1', variant_id: 'gid://shopify/ProductVariant/1', product_id: 'gid://shopify/Product/2',
   sku: 'OLD', name: 'Existing product', variant: 'Default Title', retail: 10, compare_at: 0,
   image: '', barcode: '', status: 'active', inventory: [], inventory_source_date: '2026-09-21',
-  cost: null, review_note: '', revision: 0,
+  cost: 40, review_note: '', revision: 0,
 };
 const source = {
   id: 900,
