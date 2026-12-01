@@ -6,3 +6,5 @@
 
 .um-trust-device{display:flex;align-items:center;gap:10px;margin:4px 0 18px;font-size:14px;line-height:1.4;cursor:pointer;min-height:44px}
 .um-trust-device input{width:20px;height:20px;margin:0;flex:none;accent-color:currentColor}
+.um-signin .um-signin-form label.um-passkey-enrollment-trust{display:flex;align-items:center;gap:10px;margin:4px 0 18px;font-size:14px;line-height:1.4;font-weight:400;cursor:pointer;min-height:44px}
+.um-signin .um-signin-form .um-passkey-enrollment-trust input[type=checkbox]{width:20px;min-width:20px;height:20px;min-height:0;margin:0;padding:0;flex:none;accent-color:currentColor}

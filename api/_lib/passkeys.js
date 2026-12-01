@@ -4,7 +4,7 @@ export function relyingParty(req){
  const host=String(req.headers?.['x-forwarded-host']||req.headers?.host||'').split(',')[0].trim().toLowerCase();
  const hostname=host.replace(/:\d+$/,'');
  const local=hostname==='localhost'||hostname==='127.0.0.1';
- return {rpID:process.env.WEBAUTHN_RP_ID||hostname,origin:process.env.WEBAUTHN_ORIGIN||`${local?'http':'https'}://${host}`};
+ return {rpID:process.env.WEBAUTHN_RP_ID||hostname.replace(/^www\./,''),origin:process.env.WEBAUTHN_ORIGIN||`${local?'http':'https'}://${host}`};
 }
 let passkeySchemaReady=null;
 export function ensurePasskeySchema(sql){return passkeySchemaReady||=createPasskeySchema(sql).catch(e=>{passkeySchemaReady=null;throw e;});}
