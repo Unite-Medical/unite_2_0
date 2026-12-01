@@ -6,7 +6,7 @@ export function ownsOperationalCustomer(customer,session,organizations=[]) {
 }
 export async function operationalCustomerScope(sql,session,req,env=process.env){
  if(session.role==='admin')return null;
- if(canReadUniteCustomerBook(session,env,req.headers?.host)&&await approvedCustomerDatabase(sql,env.DATABASE_URL))return null;
+ if(canReadUniteCustomerBook(session,env,req.headers?.host)&&await approvedCustomerDatabase(sql,env.DATABASE_URL,env))return null;
  const rows=await sql`SELECT tbl,data FROM um_rows WHERE tbl=ANY(${['organizations','commerce_customers']}) AND deleted=false`;
  const organizations=rows.filter(r=>r.tbl==='organizations').map(r=>r.data);
  return rows.filter(r=>r.tbl==='commerce_customers'&&ownsOperationalCustomer(r.data,session,organizations)).map(r=>r.data.id);

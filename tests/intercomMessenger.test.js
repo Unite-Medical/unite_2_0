@@ -4,10 +4,11 @@ import { messengerAllowed, createMessenger, messengerOpenCommand, registerMessen
 
 const at = (path = '/', host = 'staging.unitemedical.net') => new URL(`https://${host}${path}`);
 
-test('visitor chat stays on approved staging public pages', () => {
+test('visitor chat stays on approved staging and production public pages', () => {
   for (const path of ['/', '/catalog', '/product/example', '/support', '/regenicool', '/register', '/cart', '/dashboard', '/account/orders/1', '/account/reorder', '/orders/1/track']) assert.equal(messengerAllowed(at(path)), true);
   for (const path of ['/admin', '/work', '/account/documents', '/account/team', '/orders/1/confirmed', '/checkout', '/login', '/activate?token=secret', '/support?email=private', '/#token']) assert.equal(messengerAllowed(at(path)), false);
-  for (const host of ['unitemedical.net', 'tjs.unitemedical.net', 'localhost']) assert.equal(messengerAllowed(at('/', host)), false);
+  for (const host of ['unitemedical.net', 'www.unitemedical.net']) assert.equal(messengerAllowed(at('/', host)), true);
+  for (const host of ['tjs.unitemedical.net', 'localhost']) assert.equal(messengerAllowed(at('/', host)), false);
 });
 
 test('queues anonymous boot once, updates routes, shuts down on private pages and reboots on return', () => {

@@ -1,4 +1,5 @@
 import { neon } from "@neondatabase/serverless";
+import { allowedAppOrigins } from "../_lib/appOrigin.js";
 import { authorizeLiveRequest } from "../_lib/auth.js";
 import { sendJson, readRawBody } from "../_lib/http.js";
 import { atomicTransition, storedRow } from "../_lib/atomicTransition.js";
@@ -72,11 +73,8 @@ export default async function handler(req, res) {
     return failure(res, "method_not_allowed", 405);
   if (!process.env.DATABASE_URL) return failure(res, "not_configured", 503);
   const origin = req.headers.origin;
-  if (
-    origin &&
-    origin !== process.env.PUBLIC_APP_ORIGIN &&
-    origin !== "https://staging.unitemedical.net"
-  )
+  const allowedOrigins = new Set([...allowedAppOrigins(process.env), "https://staging.unitemedical.net"]);
+  if (origin && !allowedOrigins.has(origin))
     return failure(res, "invalid_origin", 403);
   const sql = neon(process.env.DATABASE_URL);
   try {

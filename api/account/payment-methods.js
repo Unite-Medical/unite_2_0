@@ -1,4 +1,5 @@
 import { neon } from '@neondatabase/serverless';
+import { allowedAppOrigins } from '../_lib/appOrigin.js';
 import { sessionFromRequest } from '../_lib/auth.js';
 import { loadCommerceContext } from '../_lib/commerce.js';
 import { readRawBody, sendJson } from '../_lib/http.js';
@@ -32,10 +33,11 @@ function paymentMethodId(method) {
   return typeof method === 'string' ? method : method?.id || '';
 }
 
-function accountOriginAllowed(req) {
+function accountOriginAllowed(req, env = process.env) {
   const origin = req.headers?.origin || '';
-  if (origin && !ALLOWED_ORIGINS.has(origin)) return false;
-  return req.method !== 'POST' || ALLOWED_ORIGINS.has(origin);
+  const allowedOrigins = new Set([...ALLOWED_ORIGINS, ...allowedAppOrigins(env)]);
+  if (origin && !allowedOrigins.has(origin)) return false;
+  return req.method !== 'POST' || allowedOrigins.has(origin);
 }
 
 export function createPaymentMethodsHandler({
@@ -48,7 +50,7 @@ export function createPaymentMethodsHandler({
   return async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store, private');
     if (!['GET', 'POST'].includes(req.method)) return sendJson(res, 405, { error: 'method_not_allowed' });
-    if (!accountOriginAllowed(req)) return sendJson(res, 403, { error: 'forbidden' });
+    if (!accountOriginAllowed(req, env)) return sendJson(res, 403, { error: 'forbidden' });
 
     const session = getSession(req);
     if (!session || !['customer', 'distributor'].includes(session.role)) {

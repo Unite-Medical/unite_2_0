@@ -1,3 +1,5 @@
+import { appOrigin, liveEnvironment } from './appOrigin.js';
+
 const EVENT_API_URL = 'https://api.intercom.io/events';
 const CONTACTS_API_URL = 'https://api.intercom.io/contacts';
 export const INTERCOM_STAGING_ORIGIN = 'https://staging.unitemedical.net';
@@ -38,7 +40,7 @@ function eventInput({ userId, email, eventName, metadata, createdAt } = {}) {
   };
 }
 
-export function buildOrderPlacedEvent({ order, userId, email, itemCount, createdAt } = {}) {
+export function buildOrderPlacedEvent({ order, userId, email, itemCount, createdAt, env = process.env } = {}) {
   if (!order?.id) return null;
   const count = Number(itemCount);
   return eventInput({
@@ -50,13 +52,13 @@ export function buildOrderPlacedEvent({ order, userId, email, itemCount, created
       total: money(order.total),
       item_count: Number.isFinite(count) ? Math.max(0, Math.trunc(count)) : 0,
       payment_status: optionalString(order.payment_status),
-      order_url: `${INTERCOM_STAGING_ORIGIN}/account/orders/${encodeURIComponent(String(order.id))}`,
+      order_url: `${appOrigin(env)}/account/orders/${encodeURIComponent(String(order.id))}`,
     },
     createdAt,
   });
 }
 
-export function buildOrderShippedEvent({ order, shipment, userId, email, createdAt } = {}) {
+export function buildOrderShippedEvent({ order, shipment, userId, email, createdAt, env = process.env } = {}) {
   if (!order?.id) return null;
   return eventInput({
     userId: userId ?? order.placed_by,
@@ -66,7 +68,7 @@ export function buildOrderShippedEvent({ order, shipment, userId, email, created
       order_number: order.order_number || order.source_order_number || order.id,
       carrier: optionalString(shipment?.carrier || order.carrier),
       tracking_number: optionalString(shipment?.tracking_number || order.tracking_number),
-      order_url: `${INTERCOM_STAGING_ORIGIN}/account/orders/${encodeURIComponent(String(order.id))}`,
+      order_url: `${appOrigin(env)}/account/orders/${encodeURIComponent(String(order.id))}`,
     },
     createdAt,
   });
@@ -182,7 +184,7 @@ export async function trackIntercomEvent(input = {}, options = {}) {
       fetchImpl = fetch,
     } = options || {};
     const accessToken = optionalString(token);
-    if (environment !== 'staging' || !accessToken) return { skipped: 'disabled' };
+    if (!liveEnvironment({ UNITE_ENVIRONMENT: environment }) || !accessToken) return { skipped: 'disabled' };
     const resolvedUserId = userIdString(userId);
     if (!resolvedUserId) return { skipped: 'no_user' };
 

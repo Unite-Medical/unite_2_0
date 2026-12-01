@@ -12,10 +12,10 @@ function response(payload, status = 200) {
   return { ok: status >= 200 && status < 300, status, async json() { return payload; } };
 }
 
-function fixture({ session = buyer, authorizedContext = context, fetchImpl = async () => response({}) } = {}) {
+function fixture({ session = buyer, authorizedContext = context, fetchImpl = async () => response({}), appEnv = {} } = {}) {
   const calls = [];
   const handler = createPaymentMethodsHandler({
-    env: { DATABASE_URL: 'synthetic', STRIPE_SECRET_KEY: 'sk_test_mock_only' },
+    env: { DATABASE_URL: 'synthetic', STRIPE_SECRET_KEY: 'sk_test_mock_only', ...appEnv },
     sqlFactory: () => db,
     getSession: () => session,
     loadContext: async () => authorizedContext,
@@ -55,6 +55,17 @@ test('payment methods rejects untrusted origins before contacting Stripe', async
   const result = await f.call({ method: 'POST', origin: 'https://evil.example', body: { action: 'portal' } });
   assert.equal(result.status, 403);
   assert.equal(f.calls.length, 0);
+});
+
+test('payment methods accepts both production origins', async () => {
+  const f = fixture({
+    appEnv: { UNITE_ENVIRONMENT: 'production', PUBLIC_APP_ORIGIN: 'https://unitemedical.net' },
+    fetchImpl: async () => response({ data: [] }),
+  });
+  for (const origin of ['https://unitemedical.net', 'https://www.unitemedical.net']) {
+    const result = await f.call({ origin });
+    assert.equal(result.status, 200);
+  }
 });
 
 test('GET maps only saved card fields and marks the customer default', async () => {
