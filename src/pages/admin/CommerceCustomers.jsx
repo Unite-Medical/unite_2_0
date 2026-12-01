@@ -33,7 +33,7 @@ function CustomerList(){const [params]=useSearchParams();const [q,setQ]=useState
   <header className="flex flex-wrap items-end justify-between gap-4">
    <div><h1 className="m-0 font-display text-2xl font-semibold text-ink">Customers</h1><p className="mt-1 text-sm text-ink-2">{data?.total!=null?data.total.toLocaleString()+' customers':'Loading customers…'}</p></div>
    <div className="flex flex-wrap items-center gap-2">
-    <Button variant="ghost" onClick={()=>window.dispatchEvent(new CustomEvent('unite-assistant',{detail:'Help me find customers who need tax certificates or pricing review.'}))}><Sparkles className="h-4 w-4"/>Ask Unite</Button>
+    <Button variant="ghost" onClick={()=>window.dispatchEvent(new CustomEvent('unite-assistant',{detail:'Help me find customers who need tax certificates or pricing review.'}))}><Sparkles className="h-4 w-4"/>Ask Beckett</Button>
     <Button onClick={exportAll}><Download className="h-4 w-4"/>Export</Button>
     <ButtonLink to="/admin/data-review"><Upload className="h-4 w-4"/>Import & review</ButtonLink>
     <Button variant="primary" onClick={()=>setAdd(true)}><Plus className="h-4 w-4"/>Add customer</Button>

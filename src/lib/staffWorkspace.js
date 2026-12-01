@@ -18,7 +18,7 @@ export function staffShortcuts(role, options) {
 function roleShortcuts(role, {inquiries=false,customerDirectory=false,welllink=true}={}) {
  const base=[{label:'Home',path:'/work',id:'work',group:'Your workspace'},...((((role==='admin'||role==='finance'||role?.startsWith('warehouse_'))&&welllink)||inquiries)?[{label:'WellLink',path:'/staff/welllink',id:'welllink',group:'Partner programs'}]:[]),...(['admin','finance','warehouse_operator','warehouse_manager'].includes(role)||inquiries?[{label:'Split shipments',path:'/staff/shipments',id:'shipments',group:'Daily work'}]:[])];
  if(role==='admin')return [base[0],
-  {label:'Chat',path:'/admin/chat',id:'chat',group:'Your workspace'},
+  {label:'Ask Beckett',path:'/admin/chat',id:'chat',group:'Your workspace'},
   {label:'Orders',path:'/admin/orders',id:'orders',group:'Store'},
   {label:'Products',path:'/admin/products',id:'products',group:'Store'},
   {label:'Inventory',path:'/admin/inventory',id:'inventory',group:'Store'},
