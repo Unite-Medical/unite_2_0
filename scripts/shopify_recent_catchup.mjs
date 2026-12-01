@@ -1,0 +1,439 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { dirname, resolve } from 'node:path';
+import process from 'node:process';
+import { fileURLToPath } from 'node:url';
+import { neon } from '@neondatabase/serverless';
+import { planQboHistoricalMatches, reconciledQboPayment } from '../api/_lib/qboHistoricalMatch.js';
+import { mapShopifyCustomer } from '../api/_lib/shopifyCustomerCatchup.js';
+import { normalizeShopifyId, planShopifyCatchup, shopifyCatchupHash } from '../api/_lib/shopifyCatchup.js';
+
+const BASE = 'https://staging.unitemedical.net';
+const CUSTOMER_MIN = '2026-10-21T00:00:00Z';
+const PRODUCT_MIN = '2026-09-23T00:00:00Z';
+const LIMIT = 250;
+const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
+const OUTPUT_DIR = resolve(SCRIPT_DIR, '../migration-data');
+const PLAN_PATH = resolve(OUTPUT_DIR, 'recent-catchup-plan.json');
+const FRESHNESS_PATH = resolve(OUTPUT_DIR, 'product-freshness.json');
+const DRYRUN_PATH = resolve(OUTPUT_DIR, 'recent-catchup-dryrun.txt');
+const TABLES = ['commerce_orders', 'commerce_customers', 'commerce_products', 'profiles'];
+
+function fail(reason) { throw new Error(reason); }
+function parseArgs(args) {
+  let apply = false, planSha;
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] === '--apply') apply = true;
+    else if (args[i] === '--plan-sha' && args[i + 1]) planSha = args[++i];
+    else if (args[i] !== '--dry-run') fail('invalid_arguments');
+  }
+  if (apply && !/^[a-f0-9]{64}$/.test(planSha || '')) fail('apply_requires_plan_sha256');
+  if (!apply && planSha) fail('plan_sha_requires_apply');
+  return { apply, planSha };
+}
+
+function cookieHeader(cookieText) {
+  const host = new URL(BASE).hostname;
+  const now = Math.floor(Date.now() / 1000);
+  const values = [];
+  for (let line of cookieText.split(/\r?\n/)) {
+    if (line.startsWith('#HttpOnly_')) line = line.slice('#HttpOnly_'.length);
+    else if (!line || line.startsWith('#')) continue;
+    const fields = line.split('\t');
+    if (fields.length < 7) continue;
+    const [domain, , path, secure, expires, name, value] = fields;
+    const cookieDomain = domain.replace(/^\./, '').toLowerCase();
+    if (!(host === cookieDomain || host.endsWith(`.${cookieDomain}`))) continue;
+    if (path && !new URL(BASE).pathname.startsWith(path)) continue;
+    if (secure.toUpperCase() === 'TRUE' && !BASE.startsWith('https:')) continue;
+    if (Number(expires) && Number(expires) < now) continue;
+    values.push(`${name}=${value}`);
+  }
+  if (!values.length) fail('staging_cookie_missing');
+  return values.join('; ');
+}
+
+const jarPath = resolve(homedir(), '.unite-secrets/cj.txt');
+const cookie = cookieHeader(await readFile(jarPath, 'utf8'));
+
+async function proxyJson(path) {
+  const response = await fetch(new URL(path, BASE), {
+    method: 'GET',
+    headers: { Accept: 'application/json', Origin: BASE, Cookie: cookie },
+    redirect: 'error',
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!response.ok) fail(`proxy_http_${response.status}`);
+  const payload = await response.json().catch(() => fail('proxy_invalid_json'));
+  return payload;
+}
+
+async function shopifyCollection(resource, params, key) {
+  const rows = [], seen = new Set();
+  let sinceId = null;
+  for (let page = 0; page < 100; page += 1) {
+    const query = new URLSearchParams({ ...params, limit: String(LIMIT), order: 'created_at asc' });
+    if (sinceId) query.set('since_id', sinceId);
+    const payload = await proxyJson(`/api/proxy/shopify/admin/api/2025-01/${resource}?${query}`);
+    if (!Array.isArray(payload?.[key])) fail(`unexpected_shopify_${key}_shape`);
+    const batch = payload[key];
+    for (const row of batch) {
+      const id = normalizeShopifyId(row?.id);
+      if (seen.has(id)) fail(`duplicate_shopify_${key}_id`);
+      seen.add(id);
+      rows.push(row);
+    }
+    if (rows.length > 50000) fail(`shopify_${key}_scope_too_large`);
+    if (batch.length < LIMIT) return rows;
+    const next = normalizeShopifyId(batch.at(-1)?.id);
+    if (next === sinceId) fail(`shopify_${key}_pagination_stalled`);
+    sinceId = next;
+  }
+  fail(`shopify_${key}_pagination_limit`);
+}
+
+function sourceIds(order) {
+  const values = [order.shopify_order_id, order.source_order_id, order.source?.id, order.catchup_import?.source_order_id].filter(value => value != null);
+  return values.flatMap(value => { try { return [normalizeShopifyId(value)]; } catch { return []; } });
+}
+function rowShopifyIds(row) {
+  return sourceIds(row.data).concat(/^\d+$/.test(row.id) ? [row.id] : []);
+}
+function orderName(value) { return String(value || '').trim().replace(/^#/, '').toLowerCase(); }
+function normalizedEmail(value) { return String(value || '').trim().toLowerCase(); }
+function reasonCounts(rows) {
+  return rows.reduce((counts, row) => { counts[row.reason] = (counts[row.reason] || 0) + 1; return counts; }, {});
+}
+function normalizeReference(value) { return String(value || '').trim().replace(/^#/, '').toLowerCase(); }
+function customValues(invoice, label) {
+  return (Array.isArray(invoice.CustomField) ? invoice.CustomField : [])
+    .filter(field => field?.Name === label && field?.StringValue)
+    .map(field => normalizeReference(field.StringValue));
+}
+function purchaseOrderReferences(order) {
+  const result = new Set();
+  for (const value of [order.po_number, order.source?.po_number, ...(order.source?.note_attributes || []).map(item => item?.value)]) {
+    const normalized = normalizeReference(value);
+    if (normalized) result.add(normalized);
+  }
+  for (const match of String(order.notes || order.source?.note || '').matchAll(/\b(?:PO|P\.O\.|Purchase Order)\s*#?\s*([A-Z0-9-]+)/gi)) result.add(normalizeReference(match[1]));
+  return result;
+}
+
+async function fetchQboQuery(query) {
+  const payload = await proxyJson(`/api/proxy/qbo/query?q=${encodeURIComponent(query)}`);
+  if (!payload?.QueryResponse || !Array.isArray(payload.QueryResponse.Invoice)) fail('unexpected_qbo_invoice_shape');
+  return payload.QueryResponse;
+}
+async function fetchInvoices() {
+  const all = [];
+  let start = 1, total = null;
+  while (total === null || all.length < total) {
+    const page = await fetchQboQuery(`SELECT * FROM Invoice STARTPOSITION ${start} MAXRESULTS 1000`);
+    const count = Number(page.totalCount);
+    if (!Number.isInteger(count) || count < 0) fail('unexpected_qbo_invoice_count');
+    if (total === null) total = count;
+    else if (count !== total) fail('qbo_invoice_count_changed_during_read');
+    all.push(...page.Invoice);
+    if (all.length > total || (page.Invoice.length === 0 && all.length < total)) fail('qbo_invoice_pagination_incomplete');
+    if (page.Invoice.length === 0) break;
+    start = all.length + 1;
+  }
+  if (new Set(all.map(invoice => String(invoice.Id))).size !== all.length) fail('duplicate_qbo_invoice_id');
+  return all;
+}
+async function fetchInvoicesByIds(ids) {
+  const unique = [...new Set(ids)].sort();
+  const invoices = [];
+  for (let offset = 0; offset < unique.length; offset += 500) {
+    const group = unique.slice(offset, offset + 500);
+    if (group.some(id => !/^\d+$/.test(id))) fail('invalid_qbo_invoice_id');
+    const query = `SELECT * FROM Invoice WHERE Id IN (${group.map(id => `'${id}'`).join(',')}) MAXRESULTS 1000`;
+    const page = await fetchQboQuery(query);
+    if (page.Invoice.length !== group.length || page.Invoice.some(invoice => !group.includes(String(invoice.Id)))) fail('qbo_invoice_scope_mismatch');
+    invoices.push(...page.Invoice);
+  }
+  if (new Set(invoices.map(invoice => String(invoice.Id))).size !== invoices.length) fail('duplicate_qbo_invoice_id');
+  return invoices;
+}
+async function fetchCustomers(ids) {
+  const unique = [...new Set(ids)].sort();
+  const customers = [];
+  for (let offset = 0; offset < unique.length; offset += 500) {
+    const group = unique.slice(offset, offset + 500);
+    if (group.some(id => !/^\d+$/.test(id))) fail('invalid_qbo_customer_id');
+    const query = `SELECT * FROM Customer WHERE Id IN (${group.map(id => `'${id}'`).join(',')}) MAXRESULTS 1000`;
+    const payload = await proxyJson(`/api/proxy/qbo/query?q=${encodeURIComponent(query)}`);
+    if (!payload?.QueryResponse || !Array.isArray(payload.QueryResponse.Customer)) fail('unexpected_qbo_customer_shape');
+    customers.push(...payload.QueryResponse.Customer);
+  }
+  if (new Set(customers.map(customer => String(customer.Id))).size !== customers.length) fail('duplicate_qbo_customer_id');
+  return customers;
+}
+
+function getProductFreshness(shopifyProducts, commerceProducts) {
+  const byId = new Map(), bySku = new Map();
+  for (const row of commerceProducts) {
+    const product = row.data;
+    for (const value of [product.variant_id, row.id]) {
+      if (!value) continue;
+      try {
+        const key = normalizeShopifyId(value);
+        byId.set(key, [...(byId.get(key) || []), row]);
+      } catch { /* ignore non-Shopify product IDs */ }
+    }
+    if (product.sku) bySku.set(String(product.sku).trim().toLowerCase(), [...(bySku.get(String(product.sku).trim().toLowerCase()) || []), row]);
+  }
+  const report = { updated_since: PRODUCT_MIN, products: shopifyProducts.length, variants: 0, matched: 0, unmatched: 0, ambiguous: 0,
+    changed: { title: 0, status: 0, price: 0, compare_at_price: 0, inventory_quantity: 0 } };
+  for (const product of shopifyProducts) {
+    if (!Array.isArray(product.variants)) fail('unexpected_shopify_product_variants_shape');
+    for (const variant of product.variants) {
+      report.variants += 1;
+      const id = normalizeShopifyId(variant.id);
+      const sku = String(variant.sku || '').trim().toLowerCase();
+      let matches = byId.get(id) || [];
+      if (!matches.length && sku) matches = bySku.get(sku) || [];
+      if (matches.length > 1) { report.ambiguous += 1; continue; }
+      if (!matches.length) { report.unmatched += 1; continue; }
+      report.matched += 1;
+      const local = matches[0].data;
+      const values = {
+        title: [product.title, local.title ?? local.name ?? local.product_title],
+        status: [product.status, local.status],
+        price: [variant.price, local.price ?? local.retail],
+        compare_at_price: [variant.compare_at_price ?? null, local.compare_at_price ?? null],
+        inventory_quantity: [variant.inventory_quantity, local.inventory_quantity],
+      };
+      for (const [field, [source, current]] of Object.entries(values)) {
+        const normalizedSource = ['price', 'compare_at_price'].includes(field) && source != null ? Number(source) : source;
+        const normalizedCurrent = ['price', 'compare_at_price'].includes(field) && current != null ? Number(current) : current;
+        if (normalizedSource !== normalizedCurrent) report.changed[field] += 1;
+      }
+    }
+  }
+  return report;
+}
+
+async function main() {
+  const { apply, planSha } = parseArgs(process.argv.slice(2));
+  const prior = apply ? JSON.parse(await readFile(PLAN_PATH, 'utf8')) : null;
+  if (apply && (!prior?.run_id || !prior?.retrieved_at)) fail('reviewed_plan_file_required');
+  const runId = prior?.run_id || `recent-${Date.now()}-${randomUUID()}`;
+  const retrievedAt = prior?.retrieved_at || new Date().toISOString();
+
+  const dbUrl = process.env.UNITE_STAGING_DATABASE_URL;
+  if (!dbUrl) fail('staging_database_url_required');
+  const target = new URL(dbUrl);
+  target.pathname = '/unite_staging';
+  const sql = neon(target.toString());
+  const [identityRows, snapshot, qboMetadataRows] = await sql.transaction(tx => [
+    tx.query('SELECT current_database() AS database_name,current_schema() AS schema_name'),
+    tx.query('SELECT tbl,id,data,deleted FROM public.um_rows WHERE tbl=ANY($1::text[]) ORDER BY tbl,id', [TABLES]),
+    tx.query(`SELECT
+      (SELECT data->>'realm_id' FROM public.um_rows WHERE tbl='accounting_settings' AND id='qbo' AND deleted=false LIMIT 1) AS setting_realm_id,
+      (SELECT data->>'realm_id' FROM public.um_rows WHERE tbl='service_credentials' AND id='qbo' AND deleted=false LIMIT 1) AS credential_realm_id,
+      (SELECT data->>'environment' FROM public.um_rows WHERE tbl='service_credentials' AND id='qbo' AND deleted=false LIMIT 1) AS environment`),
+  ], { readOnly: true, isolationLevel: 'RepeatableRead' });
+  if (identityRows[0]?.database_name !== 'unite_staging' || identityRows[0]?.schema_name !== 'public') fail('staging_database_target_mismatch');
+  const qboMetadata = qboMetadataRows[0];
+  if (!qboMetadata?.setting_realm_id || qboMetadata.setting_realm_id !== qboMetadata.credential_realm_id || !['production', 'sandbox'].includes(qboMetadata.environment)) fail('qbo_accounting_realm_mismatch');
+  const customerRows = snapshot.filter(row => row.tbl === 'commerce_customers');
+  const existingOrders = snapshot.filter(row => row.tbl === 'commerce_orders');
+  const commerceProducts = snapshot.filter(row => row.tbl === 'commerce_products');
+  const profiles = snapshot.filter(row => row.tbl === 'profiles');
+  const paymentReview = customerRows.find(row => typeof row.data?.payment_review === 'string' && row.data.payment_review)?.data.payment_review;
+  if (!paymentReview) fail('imported_customer_payment_review_template_missing');
+
+  const company = await proxyJson(`/api/proxy/qbo/companyinfo/${encodeURIComponent(qboMetadata.setting_realm_id)}`);
+  if (company?.CompanyInfo?.CompanyName !== 'Unite Medical, LLC') fail('qbo_company_scope_mismatch');
+
+  const newestExistingShopifyOrder = existingOrders
+    .filter(row => rowShopifyIds(row).length && Number.isFinite(Date.parse(row.data?.created_at)))
+    .sort((a, b) => Date.parse(b.data.created_at) - Date.parse(a.data.created_at))[0];
+  if (!newestExistingShopifyOrder) fail('shopify_order_baseline_missing');
+  const orderCreatedAtMin = newestExistingShopifyOrder.data.created_at;
+  const shopifyOrders = await shopifyCollection('orders.json', { status: 'any', created_at_min: orderCreatedAtMin }, 'orders');
+  const shopifyRecentCustomers = await shopifyCollection('customers.json', { created_at_min: CUSTOMER_MIN }, 'customers');
+  const shopifyProducts = await shopifyCollection('products.json', { updated_at_min: PRODUCT_MIN }, 'products');
+  const existingIds = new Set(existingOrders.flatMap(row => sourceIds(row.data).concat(/^\d+$/.test(row.id) ? [row.id] : [])));
+  const existingNames = new Set(existingOrders.map(row => orderName(row.data?.number)).filter(Boolean));
+  const newOrders = [], excludedOrders = [];
+  for (const order of shopifyOrders) {
+    const id = normalizeShopifyId(order.id);
+    const name = orderName(order.name);
+    if (existingIds.has(id)) excludedOrders.push({ reason: 'existing_id' });
+    else if (name && existingNames.has(name)) excludedOrders.push({ reason: 'existing_name' });
+    else newOrders.push(order);
+  }
+  if (!newOrders.length || newOrders.length > LIMIT) fail('recent_order_scope_out_of_bounds');
+
+  const existingCustomerIds = new Set(customerRows.map(row => row.id));
+  const requiredMissingIds = new Set(newOrders.map(order => order.customer?.id).filter(Boolean).map(id => normalizeShopifyId(id)));
+  for (const id of [...requiredMissingIds]) if (existingCustomerIds.has(id)) requiredMissingIds.delete(id);
+  const sourceCustomers = new Map();
+  for (const customer of shopifyRecentCustomers) sourceCustomers.set(normalizeShopifyId(customer.id), customer);
+  const fetchIds = [...requiredMissingIds].filter(id => !sourceCustomers.has(id));
+  for (let offset = 0; offset < fetchIds.length; offset += LIMIT) {
+    const group = fetchIds.slice(offset, offset + LIMIT);
+    const payload = await proxyJson(`/api/proxy/shopify/admin/api/2025-01/customers.json?ids=${group.join(',')}&limit=${LIMIT}`);
+    if (!Array.isArray(payload?.customers)) fail('unexpected_shopify_customers_shape');
+    for (const customer of payload.customers) sourceCustomers.set(normalizeShopifyId(customer.id), customer);
+  }
+
+  const customerCandidates = new Map();
+  for (const [id, customer] of sourceCustomers) {
+    const createdSince = String(customer.created_at || '') >= CUSTOMER_MIN;
+    if (createdSince && !existingCustomerIds.has(id)) customerCandidates.set(id, customer);
+  }
+  for (const id of requiredMissingIds) {
+    if (existingCustomerIds.has(id)) continue;
+    const customer = sourceCustomers.get(id);
+    if (customer) customerCandidates.set(id, customer);
+  }
+
+  const emailOwners = new Map();
+  for (const row of [...customerRows, ...profiles]) {
+    if (row.deleted) continue;
+    const email = normalizedEmail(row.data?.email);
+    if (!email) continue;
+    emailOwners.set(email, [...(emailOwners.get(email) || []), { id: row.id, kind: row.tbl }]);
+  }
+  const candidateEmailOwners = new Map();
+  for (const [id, customer] of customerCandidates) {
+    const email = normalizedEmail(customer.email);
+    if (email) candidateEmailOwners.set(email, [...(candidateEmailOwners.get(email) || []), id]);
+  }
+  const customerInserts = [], blockedCustomers = [];
+  for (const [id, customer] of customerCandidates) {
+    if (!Array.isArray(customer.addresses)) fail('unexpected_shopify_customer_addresses_shape');
+    const email = normalizedEmail(customer.email);
+    const collisions = (emailOwners.get(email) || []).filter(owner => {
+      const sameCommerceId = owner.kind === 'commerce_customers' && owner.id === id;
+      const sameProfileId = owner.kind === 'profiles' && owner.id === `usr_shopify_${id}`;
+      return !sameCommerceId && !sameProfileId;
+    });
+    if (collisions.length) { blockedCustomers.push({ id, reason: 'email_matches_existing_different_id' }); continue; }
+    if (email && (candidateEmailOwners.get(email) || []).length > 1) { blockedCustomers.push({ id, reason: 'email_matches_another_candidate' }); continue; }
+    try {
+      customerInserts.push({ table: 'commerce_customers', id, data: mapShopifyCustomer(customer, { runId, retrievedAt, paymentReview }) });
+    } catch (error) {
+      blockedCustomers.push({ id, reason: String(error.message || 'customer_mapping_failed') });
+    }
+  }
+  for (const id of requiredMissingIds) {
+    if (!sourceCustomers.has(id) && !customerInserts.some(row => row.id === id) && !blockedCustomers.some(row => row.id === id)) blockedCustomers.push({ id, reason: 'shopify_customer_not_found' });
+  }
+
+  const planBaselineHash = shopifyCatchupHash({ scope: { kind: 'recent', expectedCount: newOrders.length }, orders: shopifyOrders, customers: [...sourceCustomers.values()], snapshot });
+  const customersForOrders = [...customerRows, ...customerInserts.map(row => ({ id: row.id, data: row.data, deleted: false }))];
+  const orderPlan = planShopifyCatchup({
+    allowedIds: newOrders.map(order => normalizeShopifyId(order.id)),
+    sourceOrders: newOrders,
+    existingOrders,
+    customers: customersForOrders,
+    products: commerceProducts,
+    runId,
+    retrievedAt,
+    actor: { user_id: 'local-shopify-recent-catchup', role: 'admin' },
+    baselinePlanHash: planBaselineHash,
+    scope: { kind: 'recent', expectedCount: newOrders.length },
+  });
+
+  const productFreshness = getProductFreshness(shopifyProducts, commerceProducts);
+  const qboInvoices = await fetchInvoices();
+  const orderNumberSet = new Set(orderPlan.inserts.map(row => normalizeReference(row.data.number)));
+  const poSet = new Set(orderPlan.inserts.flatMap(row => [...purchaseOrderReferences(row.data)]));
+  const invoiceCandidates = qboInvoices.filter(invoice => {
+    const orderRefs = customValues(invoice, 'Order Number');
+    if (orderRefs.some(value => orderNumberSet.has(value))) return true;
+    return !orderRefs.length && customValues(invoice, 'P.O. Number').some(value => poSet.has(value));
+  });
+  const candidateInvoices = await fetchInvoicesByIds(invoiceCandidates.map(invoice => String(invoice.Id)));
+  const qboCustomers = await fetchCustomers(candidateInvoices.map(invoice => String(invoice.CustomerRef?.value || '')).filter(Boolean));
+  const qboPlan = orderPlan.inserts.length
+    ? planQboHistoricalMatches({ orders: orderPlan.inserts.map(row => row.data), invoices: candidateInvoices, customers: qboCustomers,
+      allowedIds: orderPlan.inserts.map(row => row.id), expectedCount: orderPlan.inserts.length })
+    : { counts: { confirmed: 0, ambiguous: 0, unmatched: 0 }, rows: [] };
+  const qboScopeHash = shopifyCatchupHash({ orders: orderPlan.inserts, invoices: candidateInvoices, customers: qboCustomers, realm: qboMetadata.setting_realm_id });
+  const realmFingerprint = shopifyCatchupHash({ realm: qboMetadata.setting_realm_id, environment: qboMetadata.environment });
+  const qboRows = new Map(qboPlan.rows.map(row => [row.order_id, row]));
+  const orderInserts = orderPlan.inserts.map(row => {
+    const match = qboRows.get(row.id);
+    if (match?.status !== 'confirmed') return row;
+    return { ...row, data: reconciledQboPayment(row.data, match, { realmFingerprint, retrievedAt, scopeEvidenceHash: qboScopeHash }) };
+  });
+  const inserts = [...customerInserts.sort((a, b) => a.id.localeCompare(b.id)), ...orderInserts];
+  const planSha256 = shopifyCatchupHash(inserts);
+  const counts = {
+    customer_inserts: customerInserts.length,
+    customer_blocked: blockedCustomers.length,
+    order_inserts: orderInserts.length,
+    order_blocked: orderPlan.conflicts.length,
+    order_skipped: orderPlan.skipped.length,
+    qbo_confirmed: qboPlan.counts.confirmed,
+    qbo_ambiguous: qboPlan.counts.ambiguous,
+    qbo_unmatched: qboPlan.counts.unmatched,
+  };
+  const plan = {
+    kind: 'shopify_recent_catchup_v1', run_id: runId, retrieved_at: retrievedAt, plan_sha256: planSha256,
+    baseline_plan_sha256: planBaselineHash, source_created_at_min: orderCreatedAtMin,
+    scope: { kind: 'recent', expected_count: newOrders.length },
+    counts, inserts, blocked_customers: blockedCustomers, blocked_orders: orderPlan.conflicts,
+    excluded_orders: { total: excludedOrders.length, reasons: reasonCounts(excludedOrders) },
+    order_number_range: newOrders.length
+      ? newOrders.map(order => order.name).sort((a, b) => Number(orderName(a)) - Number(orderName(b))).filter(Boolean).filter((_, index, all) => index === 0 || index === all.length - 1)
+      : [],
+    qbo_matches: qboPlan, product_freshness: productFreshness,
+  };
+  const summary = JSON.stringify({
+    mode: apply ? 'apply-plan-verified' : 'dry-run',
+    run_id: runId,
+    source_created_at_min: orderCreatedAtMin,
+    customers: { inserts: customerInserts.length, blocked: blockedCustomers.length, blocked_reasons: reasonCounts(blockedCustomers) },
+    orders: { inserts: orderInserts.length, blocked: orderPlan.conflicts.length, blocked_reasons: reasonCounts(orderPlan.conflicts),
+      excluded_existing: excludedOrders.length, excluded_reasons: reasonCounts(excludedOrders), number_range: plan.order_number_range },
+    qbo_matches: qboPlan.counts,
+    product_freshness: productFreshness,
+    plan_sha256: planSha256,
+  }, null, 2);
+  await mkdir(OUTPUT_DIR, { recursive: true, mode: 0o700 });
+  await writeFile(FRESHNESS_PATH, `${JSON.stringify(productFreshness, null, 2)}\n`, { mode: 0o600 });
+  if (apply) {
+    if (planSha256 !== planSha) fail('plan_sha256_mismatch');
+    if (!inserts.length) fail('apply_plan_has_no_inserts');
+    const now = new Date().toISOString();
+    const audit = { id: `recent-catchup-${runId}`, kind: 'shopify_recent_catchup_v1', run_id: runId, plan_sha256: planSha256, counts, at: now };
+    await sql.transaction(async tx => {
+      const inserted = await tx.query(`WITH inserted AS (
+        INSERT INTO public.um_rows(tbl,id,data,deleted,updated_at)
+        SELECT rows.tbl,rows.id,rows.data,false,now()
+        FROM jsonb_to_recordset($1::jsonb) AS rows(tbl text,id text,data jsonb)
+        ON CONFLICT (tbl,id) DO NOTHING RETURNING tbl,id
+      ) SELECT 1/CASE WHEN COUNT(*)=$2 THEN 1 ELSE 0 END AS verified FROM inserted`, [JSON.stringify(inserts), inserts.length]);
+      if (!inserted[0]?.verified) fail('insert_count_mismatch');
+      const confirmed = qboPlan.rows.filter(row => row.status === 'confirmed');
+      for (const match of confirmed) {
+        const row = orderInserts.find(item => item.id === match.order_id);
+        const result = await tx.query('UPDATE public.um_rows SET data=$2::jsonb,updated_at=now() WHERE tbl=$3 AND id=$1 AND deleted=false RETURNING id',
+          [row.id, JSON.stringify(row.data), 'commerce_orders']);
+        if (result.length !== 1) fail('qbo_patch_count_mismatch');
+      }
+      const audited = await tx.query(`INSERT INTO public.um_rows(tbl,id,data,deleted,updated_at)
+        VALUES ('staging_imports',$1,$2::jsonb,false,now()) ON CONFLICT (tbl,id) DO NOTHING RETURNING id`,
+      [audit.id, JSON.stringify(audit)]);
+      if (audited.length !== 1) fail('staging_import_audit_conflict');
+    });
+    console.log(summary);
+    return;
+  }
+  await writeFile(PLAN_PATH, `${JSON.stringify(plan, null, 2)}\n`, { mode: 0o600 });
+  await writeFile(DRYRUN_PATH, `${summary}\n`, { mode: 0o600 });
+  console.log(summary);
+}
+
+main().catch(error => {
+  console.error(`recent_catchup_failed: ${String(error.message || 'unknown_error')}`);
+  process.exitCode = 1;
+});

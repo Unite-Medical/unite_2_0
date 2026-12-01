@@ -39,9 +39,10 @@ export function qboCustomerEvidence(order,invoice,customers=[]){
  }
  return result;
 }
-export function planQboHistoricalMatches({orders,invoices,customers=[],allowedIds}){
- if(!Array.isArray(allowedIds)||allowedIds.length!==48||new Set(allowedIds).size!==48)throw new Error('exact_48_scope_required');
- if(orders.length!==48||new Set(orders.map(o=>o.id)).size!==48||orders.some(o=>!allowedIds.includes(o.id)||o.historical!==true))throw new Error('historical_scope_mismatch');
+export function planQboHistoricalMatches({orders,invoices,customers=[],allowedIds,expectedCount=48}){
+ if(!Number.isInteger(expectedCount)||expectedCount<1||expectedCount>250)throw new Error(expectedCount===48?'exact_48_scope_required':'invalid_expected_count');
+ if(!Array.isArray(allowedIds)||allowedIds.length!==expectedCount||new Set(allowedIds).size!==expectedCount)throw new Error(expectedCount===48?'exact_48_scope_required':'expected_scope_required');
+ if(orders.length!==expectedCount||new Set(orders.map(o=>o.id)).size!==expectedCount||orders.some(o=>!allowedIds.includes(o.id)||o.historical!==true))throw new Error('historical_scope_mismatch');
  if(new Set(invoices.map(i=>String(i.Id))).size!==invoices.length)throw new Error('duplicate_invoice_id');
  const rows=orders.map(order=>{
   const number=reference(order.number),pos=poReferences(order),candidates=[];

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 
 const KIND = 'shopify_historical_catchup_v1';
+const RECENT_KIND = 'shopify_recent_catchup_v1';
 const copy = value => structuredClone(value);
 function fail(reason) { throw new Error(reason); }
 
@@ -168,7 +169,7 @@ function mapOrder(source, context) {
     fulfillments: fulfillments(source.fulfillments), refunds: copy(source.refunds || []),
     refund_liability: null, events: [], source: copy(source),
     catchup_import: {
-      kind: KIND, schema_version: 1, run_id: context.runId, source_order_id: id,
+      kind: context.kind, schema_version: 1, run_id: context.runId, source_order_id: id,
       source_payload_sha256: shopifyCatchupHash(source), source_updated_at: source.updated_at,
       source_retrieved_at: context.retrievedAt, actor: copy(context.actor),
       baseline_plan_sha256: context.baselinePlanHash, allowed_ids_sha256: context.allowedHash,
@@ -179,13 +180,15 @@ function mapOrder(source, context) {
 }
 
 /** Pure insert-only plan. Production callers must provide all 48 approved stable IDs.
+ * Recent catch-ups accept an explicit scope of 1–250 stable IDs.
  * Tests can explicitly use scope: { kind: 'test', expectedCount: N }.
  * Missing customers are blocked unless their exact order ID is in pendingCustomerOrderIds.
  */
 export function planShopifyCatchup({ allowedIds, sourceOrders, existingOrders = [], customers = [], products = [],
   runId, retrievedAt, actor, baselinePlanHash, pendingCustomerOrderIds = [], scope = { kind: 'production', expectedCount: 48 } }) {
   const allowed = ids(allowedIds).sort();
-  if (!scope || !['production', 'test'].includes(scope.kind) || !Number.isInteger(scope.expectedCount) || scope.expectedCount < 1 || scope.expectedCount > 48 || (scope.kind === 'production' && scope.expectedCount !== 48)) fail('invalid_catchup_scope');
+  const maxScope = scope?.kind === 'recent' ? 250 : 48;
+  if (!scope || !['production', 'test', 'recent'].includes(scope.kind) || !Number.isInteger(scope.expectedCount) || scope.expectedCount < 1 || scope.expectedCount > maxScope || (scope.kind === 'production' && scope.expectedCount !== 48)) fail('invalid_catchup_scope');
   if (allowed.length !== scope.expectedCount) fail('catchup_scope_count_mismatch');
   if (!Array.isArray(sourceOrders)) fail('source_orders_required');
   const sourceIds = ids(sourceOrders.map(order => order.id)).sort();
@@ -199,7 +202,7 @@ export function planShopifyCatchup({ allowedIds, sourceOrders, existingOrders = 
   const customerRows = rows(customers).filter(row => !row.deleted).map(row => row.data);
   const productRows = rows(products).filter(row => !row.deleted).map(row => row.data);
   const existing = rows(existingOrders);
-  const context = { runId, retrievedAt, actor, baselinePlanHash, customers: customerRows, products: productRows, pendingCustomers: new Set(pending), allowedHash: shopifyCatchupHash(allowed) };
+  const context = { runId, retrievedAt, actor, baselinePlanHash, kind: scope.kind === 'recent' ? RECENT_KIND : KIND, customers: customerRows, products: productRows, pendingCustomers: new Set(pending), allowedHash: shopifyCatchupHash(allowed) };
   const inserts = [], skipped = [], conflicts = [];
   for (const source of [...sourceOrders].sort((a, b) => normalizeShopifyId(a.id).localeCompare(normalizeShopifyId(b.id)))) {
     const id = normalizeShopifyId(source.id);
@@ -208,7 +211,7 @@ export function planShopifyCatchup({ allowedIds, sourceOrders, existingOrders = 
     const matches = existing.filter(row => sourceIdentity(row.data).includes(id) || String(row.rowId) === id || (source.name && row.data.number === source.name));
     if (matches.length) {
       const row = matches[0], audit = row.data.catchup_import;
-      if (matches.length === 1 && !row.deleted && row.data.historical === true && audit?.kind === KIND && sourceIdentity(row.data).includes(id)
+      if (matches.length === 1 && !row.deleted && row.data.historical === true && audit?.kind === context.kind && sourceIdentity(row.data).includes(id)
         && audit.source_payload_sha256 === record.catchup_import.source_payload_sha256 && audit.record_sha256 === recordHash(row.data)
         && recordHash({ ...record, catchup_import: { ...record.catchup_import, ...audit, record_sha256: undefined } }) === audit.record_sha256) {
         skipped.push({ id, status: 'skipped', reason: 'unchanged_same_imported_payload', run_id: audit.run_id });
