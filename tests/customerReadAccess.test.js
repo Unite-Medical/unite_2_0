@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canReadUniteCustomerBook } from '../api/_lib/customerReadAccess.js';
+import { approvedCustomerDatabase, canReadUniteCustomerBook } from '../api/_lib/customerReadAccess.js';
 import { buildCustomerWorkspace } from '../api/_lib/customerWorkspace.js';
 import { canSetNewPrice } from '../api/_lib/launchPolicy.js';
 const env = { VERCEL_PROJECT_ID: 'prj_PL5BOZooLBtLiPQlrn34SyC0MRKS', PUBLIC_APP_ORIGIN: 'https://staging.unitemedical.net' };
+const productionEnv = { VERCEL_PROJECT_ID: 'prj_TayCm6qqbWlZsTrsBaeIf9tz8cOo', PUBLIC_APP_ORIGIN: 'https://unitemedical.net' };
 const host = 'staging.unitemedical.net';
+const productionHosts = ['unitemedical.net', 'www.unitemedical.net', 'unite-2-0.vercel.app'];
 const actor = { user_id: "usr_shopify_'7337833922726", email: 'jacobe@unitemedical.net', role: 'sales' };
 const data = { organizations: [
   { id: 'assigned', account_owner_email: actor.email },
@@ -34,6 +36,28 @@ test('exception fails closed outside approved project, origin and host', () => {
     assert.equal(view(actor, environment, hostname).accounts.length, 1);
   }
 });
+test('approved production project and hosts can read the customer book', () => {
+  for (const hostname of productionHosts) {
+    assert.equal(canReadUniteCustomerBook(actor, productionEnv, hostname), true);
+  }
+  assert.equal(canReadUniteCustomerBook(actor, env, 'unitemedical.net'), false);
+  assert.equal(canReadUniteCustomerBook(actor, { ...productionEnv, PUBLIC_APP_ORIGIN: 'https://www.unitemedical.net' }, 'www.unitemedical.net'), false);
+});
+
+test('customer database exception selects and verifies the production fingerprint', async () => {
+  const connection = 'postgresql://reader:password@ep-floral-butterfly-ahx81qc7.c-3.us-east-1.aws.neon.tech:5432/unite_production';
+  const currentDatabase = database => async strings => {
+    assert.match(strings.join(' '), /current_database\(\)/);
+    return [{ database_name: database, schema_name: 'public' }];
+  };
+  assert.equal(await approvedCustomerDatabase(currentDatabase('unite_production'), connection, productionEnv), true);
+  assert.equal(await approvedCustomerDatabase(
+    currentDatabase('unite_staging'),
+    connection.replace('/unite_production', '/unite_staging'),
+    productionEnv,
+  ), false);
+});
+
 test('unauthorized roles are still blocked for the exact approved email and user ID', () => {
   for (const role of ['customer', 'distributor', 'finance', 'warehouse_operator', undefined]) {
     assert.equal(view({ ...actor, role }).ok, false);

@@ -52,6 +52,20 @@ test('Catalog only returns approved public products and does not expose private 
  assert.equal('price' in result[0], false); assert.equal('cost' in result[0], false); assert.equal('available' in result[0], false);
  assert.deepEqual(searchFinCatalog([base], '*'), []);
 });
+test('catalog product links use the configured production app origin', () => {
+ const previousOrigin = process.env.PUBLIC_APP_ORIGIN;
+ process.env.PUBLIC_APP_ORIGIN = 'https://unitemedical.net';
+ try {
+  const result = searchFinCatalog([{
+   name: 'Test Widget', sku: 'ABC', category: 'Supplies', published: true,
+   launch_decision: 'Launch', status: 'active', variants: [],
+  }], 'ABC');
+  assert.equal(result[0].url, 'https://unitemedical.net/catalog');
+ } finally {
+  if (previousOrigin === undefined) delete process.env.PUBLIC_APP_ORIGIN;
+  else process.env.PUBLIC_APP_ORIGIN = previousOrigin;
+ }
+});
 test('Current membership, profile status and session revision are rechecked', async () => {
  const profile = { id: 'u1', org_id: 'o1', role: 'customer', email: 'buyer@example.test', status: 'active', session_revision: 3 };
  const organization = { id: 'o1', status: 'active' };

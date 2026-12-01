@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { appOrigin } from './appOrigin.js';
 import { authorizeLiveProfile } from './auth.js';
 import { publicShipmentPlan } from './splitFulfillment.js';
 
@@ -58,7 +59,7 @@ export function searchFinCatalog(products, query) {
   return products.filter(p => p.published === true && p.launch_decision === 'Launch' && p.status === 'active')
     .filter(p => words.every(word => `${p.name} ${p.sku} ${p.category} ${(p.variants || []).map(v => `${v.sku} ${v.title}`).join(' ')}`.toLowerCase().includes(word)))
     .slice(0, 8).map(p => ({ name: p.name, category: p.category, sku: p.sku,
-      url: `https://staging.unitemedical.net/catalog`,
+      url: `${appOrigin()}/catalog`,
       variants: (p.variants || []).slice(0, 60).map(v => pick(v, ['sku', 'title'])),
       pricing: 'Current quote required; catalog snapshot is not current pricing.',
       availability: 'Not verified; request current availability before promising stock or delivery.',

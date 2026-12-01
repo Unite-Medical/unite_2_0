@@ -3,6 +3,7 @@ import {isDamon,isJacobe} from '../_lib/launchPolicy.js';
 import {atomicTransition} from '../_lib/atomicTransition.js';
 import {projectCommercialRecord} from '../../src/lib/commercialPolicy.js';
 import {quoteDeliveryValid} from '../_lib/quoteDelivery.js';
+import {appOrigin} from '../_lib/appOrigin.js';
 import crypto from 'node:crypto';
 import { neon } from '@neondatabase/serverless';
 import { authorizeLiveProfile, sessionFromRequest } from '../_lib/auth.js';
@@ -11,7 +12,6 @@ import { logEvent, readRawBody, sendJson } from '../_lib/http.js';
 import {
   buildQuoteSentEvent,
   findIntercomCustomerProfile,
-  INTERCOM_STAGING_ORIGIN,
   trackIntercomEvent,
 } from '../_lib/intercomEvents.js';
 
@@ -117,7 +117,7 @@ export default async function handler(req, res) {
         quote: plan.quote,
         userId: profile.id,
         email: profile.email,
-        quoteUrl: `${INTERCOM_STAGING_ORIGIN}/account/quotes`,
+        quoteUrl: `${appOrigin()}/account/quotes`,
         createdAt: plan.quote.issued_at,
       });
       if (event) await trackIntercomEvent(event);

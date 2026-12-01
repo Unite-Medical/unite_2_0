@@ -1,4 +1,5 @@
 import { neon } from '@neondatabase/serverless';
+import { appOrigin } from '../_lib/appOrigin.js';
 import { authorizeLiveRequest } from '../_lib/auth.js';
 import { planActivationIssue } from '../_lib/customerActivation.js';
 import { readRawBody, sendJson } from '../_lib/http.js';
@@ -24,7 +25,7 @@ export default async function handler(req, res) {
         ON CONFLICT (tbl,id) DO NOTHING RETURNING id`,
     ]);
     if(!results[0]?.length||!results[1]?.length) return sendJson(res,409,{error:'activation_changed_retry'});
-    const origin=process.env.PUBLIC_SITE_URL || 'https://staging.unitemedical.net';
+    const origin=process.env.PUBLIC_SITE_URL || appOrigin();
     return sendJson(res,201,{ok:true,profile_id:profileId,expires_at:plan.record.expires_at,activation_url:`${origin.replace(/\/$/,'')}/activate?token=${encodeURIComponent(plan.token)}`,delivery:'admin_preview_only'});
   } catch { return sendJson(res,500,{error:'activation_issue_failed'}); }
 }

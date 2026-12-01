@@ -1,7 +1,7 @@
 const PUBLIC_PATH = /^\/(?:$|catalog(?:\/|$)|products?(?:\/|$)|about(?:\/|$)|contact(?:\/|$)|support(?:\/|$)|services(?:\/|$)|segments(?:\/|$)|blog(?:\/|$)|resources(?:\/|$)|regenicool(?:\/|$)|compliance(?:\/|$)|locations(?:\/|$)|careers(?:\/|$)|portfolio(?:\/|$)|procurement(?:\/|$)|government(?:\/|$)|privacy$|terms$|returns$|shipping$|register$|cart$|dashboard$|account\/(?:orders\/[^/]+|invoices|quotes|order|reorder|settings)$|orders\/[^/]+\/track$)/;
 
 export function messengerAllowed(location) {
-  return location.hostname === 'staging.unitemedical.net'
+  return ['staging.unitemedical.net', 'unitemedical.net', 'www.unitemedical.net'].includes(location.hostname)
     && PUBLIC_PATH.test(location.pathname)
     && !location.search && !location.hash;
 }

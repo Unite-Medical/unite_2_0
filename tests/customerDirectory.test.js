@@ -32,7 +32,7 @@ test('anonymous customer public and other staff identities cannot read this dire
 test('wrong staging host project origin or database fails closed',async()=>{
  for(const config of [{database:false},{environment:{...env,VERCEL_PROJECT_ID:'other'}},{environment:{...env,PUBLIC_APP_ORIGIN:'https://unitemedical.net'}}]) {const f=fixture(config);assert.equal((await f.call()).status,403);assert.equal(f.calls.filter(v=>typeof v==='object').length,0);}
  assert.equal((await fixture().call({host:'unitemedical.net'})).status,403);
- assert.equal(await approvedCustomerDatabase(async()=>[{database_name:'other',schema_name:'public'}],env.DATABASE_URL),false);
+ assert.equal(await approvedCustomerDatabase(async()=>[{database_name:'other',schema_name:'public'}],env.DATABASE_URL,env),false);
 });
 test('caller cannot select orders pricing source data arbitrary actions or invalid paging',async()=>{
  for(const query of [{kind:'orders'},{action:'search'},{selected_ids:'x'},{page:'-1'},{page:'NaN'},{page:'1.5'},{q:['bad']},{id:'x'.repeat(201)}]) {const f=fixture();assert.equal((await f.call({query})).status,400);assert.equal(f.calls.filter(v=>typeof v==='object').length,0);}

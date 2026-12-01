@@ -24,7 +24,7 @@ export function createCustomerDirectoryHandler({ sqlFactory = neon, authorize = 
       const live = await authorize(req,sql,{roles:['sales','sales_manager']});
       if (!live.ok) return sendJson(res,live.reason === 'authentication_required' ? 401 : 403,{error:live.reason});
       if (!canReadUniteCustomerBook(live.session,env,req.headers?.host)) return sendJson(res,403,{error:'forbidden'});
-      if (!await verifyDatabase(sql,env.DATABASE_URL)) return sendJson(res,403,{error:'customer_database_scope_mismatch'});
+      if (!await verifyDatabase(sql,env.DATABASE_URL,env)) return sendJson(res,403,{error:'customer_database_scope_mismatch'});
       const query = req.query || {};
       if (Object.keys(query).some(key => !['id','q','page','sort','dir','province'].includes(key)) || Object.values(query).some(value => typeof value !== 'string')) return sendJson(res,400,{error:'invalid_customer_query'});
       const page = query.page == null ? 0 : Number(query.page);

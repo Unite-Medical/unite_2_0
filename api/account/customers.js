@@ -13,7 +13,7 @@ export default async function handler(req, res) {
     const live = await authorizeLiveRequest(req, sql, { roles: CUSTOMER_WORKSPACE_ROLES });
     if (!live.ok) return sendJson(res, live.reason === 'authentication_required' ? 401 : 403, { error: live.reason });
     const readAllCustomers = canReadUniteCustomerBook(live.session, process.env, req.headers?.host)
-      && await approvedCustomerDatabase(sql, process.env.DATABASE_URL);
+      && await approvedCustomerDatabase(sql, process.env.DATABASE_URL, process.env);
     const rows = await sql`SELECT tbl,data FROM um_rows WHERE tbl=ANY(${CUSTOMER_WORKSPACE_TABLES}) AND deleted=false`;
     const tables = Object.fromEntries(CUSTOMER_WORKSPACE_TABLES.map(table => [table, []]));
     for (const row of rows) tables[row.tbl].push(row.data);

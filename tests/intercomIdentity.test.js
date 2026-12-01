@@ -79,7 +79,7 @@ test('Intercom JWT omits empty optional identity fields and requires its raw sec
   assert.throws(() => intercomUserJwt({ session, profile, organization }, { secret: 'too-short' }), { message: 'intercom_not_configured' });
 });
 
-test('messenger-token endpoint hides itself without staging secret and rejects non-POST requests', async () => {
+test('messenger-token endpoint hides itself without a secret or live environment and rejects non-POST requests', async () => {
   configure('staging', null);
   const handler = createMessengerTokenHandler();
   const disabled = await invoke(handler);
@@ -91,6 +91,13 @@ test('messenger-token endpoint hides itself without staging secret and rejects n
   const get = await invoke(handler, { method: 'GET' });
   assert.equal(get.status, 405);
   assert.deepEqual(get.body, { error: 'method_not_allowed' });
+
+  const unsetEnvironment = createMessengerTokenHandler({
+    env: { INTERCOM_MESSENGER_SECRET: secret },
+    getSession: () => session,
+    createSql: () => mockSql(),
+  });
+  assert.equal((await invoke(unsetEnvironment, { origin: 'https://unitemedical.net' })).status, 404);
 });
 
 test('messenger-token endpoint enforces origin and customer sessions', async () => {
@@ -99,6 +106,22 @@ test('messenger-token endpoint enforces origin and customer sessions', async () 
   assert.equal((await invoke(makeHandler(() => session), { origin: 'https://unitemedical.net' })).status, 403);
   assert.equal((await invoke(makeHandler(() => null))).status, 401);
   assert.equal((await invoke(makeHandler(() => ({ ...session, role: 'admin' })))).status, 401);
+});
+
+test('messenger-token endpoint accepts production origins and rejects other origins', async () => {
+  const handler = createMessengerTokenHandler({
+    env: {
+      UNITE_ENVIRONMENT: 'production',
+      PUBLIC_APP_ORIGIN: 'https://unitemedical.net',
+      INTERCOM_MESSENGER_SECRET: secret,
+    },
+    getSession: () => session,
+    createSql: () => mockSql(),
+  });
+  for (const origin of ['https://unitemedical.net', 'https://www.unitemedical.net']) {
+    assert.equal((await invoke(handler, { origin })).status, 200);
+  }
+  assert.equal((await invoke(handler, { origin: 'https://evil.example' })).status, 403);
 });
 
 test('messenger-token endpoint returns a JWT for an authorized customer', async () => {

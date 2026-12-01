@@ -11,19 +11,29 @@ import {
   trackIntercomEvent,
 } from '../api/_lib/intercomEvents.js';
 
-test('Intercom events are disabled outside staging or without an access token', async () => {
+test('Intercom events run in live environments and remain disabled without an access token', async () => {
+  let calls = 0;
   assert.deepEqual(
     await trackIntercomEvent({ userId: 'usr_1', eventName: 'test' }, {
       environment: 'production',
       token: 'token',
+      fetchImpl: async () => { calls += 1; return { ok: true, status: 202 }; },
+    }),
+    { ok: true, status: 202 },
+  );
+  assert.equal(calls, 1);
+  assert.deepEqual(
+    await trackIntercomEvent({ userId: 'usr_1', eventName: 'test' }, {
+      environment: 'staging',
+      token: '',
       fetchImpl: async () => { throw new Error('unexpected fetch'); },
     }),
     { skipped: 'disabled' },
   );
   assert.deepEqual(
     await trackIntercomEvent({ userId: 'usr_1', eventName: 'test' }, {
-      environment: 'staging',
-      token: '',
+      environment: '',
+      token: 'token',
       fetchImpl: async () => { throw new Error('unexpected fetch'); },
     }),
     { skipped: 'disabled' },
@@ -176,6 +186,7 @@ test('order-placed builder uses the placing customer and order metadata', () => 
     userId: 'usr_customer',
     email: 'buyer@example.test',
     itemCount: 3,
+    env: { UNITE_ENVIRONMENT: 'staging' },
   });
   assert.equal(event.userId, 'usr_customer');
   assert.equal(event.email, 'buyer@example.test');
@@ -193,6 +204,7 @@ test('order-shipped builder uses the shipment tracking details and order details
   const event = buildOrderShippedEvent({
     order: { id: 'order/2', placed_by: 'usr_customer' },
     shipment: { carrier: 'fedex', tracking_number: '1Z123' },
+    env: { UNITE_ENVIRONMENT: 'staging' },
   });
   assert.equal(event.userId, 'usr_customer');
   assert.equal(event.eventName, 'order-shipped');
@@ -202,6 +214,15 @@ test('order-shipped builder uses the shipment tracking details and order details
     tracking_number: '1Z123',
     order_url: 'https://staging.unitemedical.net/account/orders/order%2F2',
   });
+});
+
+test('order events link to the production application origin', () => {
+  const event = buildOrderPlacedEvent({
+    order: { id: 'order-1' },
+    userId: 'usr_customer',
+    env: { UNITE_ENVIRONMENT: 'production', PUBLIC_APP_ORIGIN: 'https://unitemedical.net' },
+  });
+  assert.equal(event.metadata.order_url, 'https://unitemedical.net/account/orders/order-1');
 });
 
 test('quote-sent builder includes the quote contact, total, expiration, and link', () => {
