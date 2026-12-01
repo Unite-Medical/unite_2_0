@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 
 const KIND = 'shopify_historical_catchup_v1';
+const RECENT_KIND = 'shopify_recent_catchup_v1';
 const copy = value => structuredClone(value);
 function fail(reason) { throw new Error(reason); }
 
@@ -71,6 +72,37 @@ function sourceIdentity(record) {
 function mapLine(line, products) {
   const id = normalizeShopifyId(line.id, 'LineItem');
   const variant = line.variant_id == null ? null : normalizeShopifyId(line.variant_id, 'ProductVariant');
+  if (variant === null && line.product_id == null) {
+    const original = quantity(line.quantity, 'original_quantity');
+    const current = quantity(line.current_quantity, 'current_quantity');
+    const remaining = quantity(line.fulfillable_quantity, 'remaining_quantity');
+    if (current > original || remaining > current) fail('inconsistent_source_quantity');
+    const gross = money(line.price, 'line_price');
+    const discount = money(line.total_discount, 'line_discount', true);
+    const allocations = Array.isArray(line.discount_allocations) ? line.discount_allocations : [];
+    const allocationTotal = allocations.reduce((sum, allocation) => sum + money(allocation.amount, 'discount_allocation'), 0);
+    if (discount !== null && allocations.length && Math.abs(discount - allocationTotal) > 0.000001) fail('conflicting_line_discount_evidence');
+    const discountTotal = discount ?? (allocations.length ? allocationTotal : null);
+    if (discountTotal !== null && discountTotal > gross * original + 0.000001) fail('discount_exceeds_original_line');
+    const netUnit = discountTotal === null ? null : original ? (gross * original - discountTotal) / original : null;
+    return {
+      id, source_line_id: id, source_variant_id: null, source_product_id: null,
+      product_id: null, variant_id: null, custom: true,
+      sku: line.sku || '', source_sku: line.sku || '', catalog_sku: '',
+      name: line.title || line.name || '', variant: line.variant_title || '', image: '',
+      quantity: current, current_quantity: current, original_quantity: original,
+      unfulfilled_quantity: remaining, fulfillable_quantity: remaining,
+      removed: current === 0, line_fulfillment_status: line.fulfillment_status ?? null,
+      unit_price: netUnit ?? gross, retail: gross, gross_unit_price: gross,
+      original_net_unit_price: netUnit,
+      original_net_line_total: discountTotal === null ? null : gross * original - discountTotal,
+      source_total_discount: discount, discount_allocations_total: allocations.length ? allocationTotal : null,
+      discount_allocations: copy(allocations),
+      pricing_basis: netUnit === null ? 'source_gross_unit_price' : 'source_original_line_discount_per_original_quantity',
+      current_net_line_total: current === original && netUnit !== null ? gross * original - discountTotal : null,
+      mapping_status: 'custom', source: copy(line),
+    };
+  }
   const matches = variant ? products.filter(product => [product.variant_id, product.id].filter(Boolean).some(value => {
     try { return normalizeShopifyId(value, 'ProductVariant') === variant; } catch { return false; }
   })) : [];
@@ -168,7 +200,7 @@ function mapOrder(source, context) {
     fulfillments: fulfillments(source.fulfillments), refunds: copy(source.refunds || []),
     refund_liability: null, events: [], source: copy(source),
     catchup_import: {
-      kind: KIND, schema_version: 1, run_id: context.runId, source_order_id: id,
+      kind: context.kind, schema_version: 1, run_id: context.runId, source_order_id: id,
       source_payload_sha256: shopifyCatchupHash(source), source_updated_at: source.updated_at,
       source_retrieved_at: context.retrievedAt, actor: copy(context.actor),
       baseline_plan_sha256: context.baselinePlanHash, allowed_ids_sha256: context.allowedHash,
@@ -179,13 +211,15 @@ function mapOrder(source, context) {
 }
 
 /** Pure insert-only plan. Production callers must provide all 48 approved stable IDs.
+ * Recent catch-ups accept an explicit scope of 1–250 stable IDs.
  * Tests can explicitly use scope: { kind: 'test', expectedCount: N }.
  * Missing customers are blocked unless their exact order ID is in pendingCustomerOrderIds.
  */
 export function planShopifyCatchup({ allowedIds, sourceOrders, existingOrders = [], customers = [], products = [],
   runId, retrievedAt, actor, baselinePlanHash, pendingCustomerOrderIds = [], scope = { kind: 'production', expectedCount: 48 } }) {
   const allowed = ids(allowedIds).sort();
-  if (!scope || !['production', 'test'].includes(scope.kind) || !Number.isInteger(scope.expectedCount) || scope.expectedCount < 1 || scope.expectedCount > 48 || (scope.kind === 'production' && scope.expectedCount !== 48)) fail('invalid_catchup_scope');
+  const maxScope = scope?.kind === 'recent' ? 250 : 48;
+  if (!scope || !['production', 'test', 'recent'].includes(scope.kind) || !Number.isInteger(scope.expectedCount) || scope.expectedCount < 1 || scope.expectedCount > maxScope || (scope.kind === 'production' && scope.expectedCount !== 48)) fail('invalid_catchup_scope');
   if (allowed.length !== scope.expectedCount) fail('catchup_scope_count_mismatch');
   if (!Array.isArray(sourceOrders)) fail('source_orders_required');
   const sourceIds = ids(sourceOrders.map(order => order.id)).sort();
@@ -199,7 +233,7 @@ export function planShopifyCatchup({ allowedIds, sourceOrders, existingOrders = 
   const customerRows = rows(customers).filter(row => !row.deleted).map(row => row.data);
   const productRows = rows(products).filter(row => !row.deleted).map(row => row.data);
   const existing = rows(existingOrders);
-  const context = { runId, retrievedAt, actor, baselinePlanHash, customers: customerRows, products: productRows, pendingCustomers: new Set(pending), allowedHash: shopifyCatchupHash(allowed) };
+  const context = { runId, retrievedAt, actor, baselinePlanHash, kind: scope.kind === 'recent' ? RECENT_KIND : KIND, customers: customerRows, products: productRows, pendingCustomers: new Set(pending), allowedHash: shopifyCatchupHash(allowed) };
   const inserts = [], skipped = [], conflicts = [];
   for (const source of [...sourceOrders].sort((a, b) => normalizeShopifyId(a.id).localeCompare(normalizeShopifyId(b.id)))) {
     const id = normalizeShopifyId(source.id);
@@ -208,7 +242,7 @@ export function planShopifyCatchup({ allowedIds, sourceOrders, existingOrders = 
     const matches = existing.filter(row => sourceIdentity(row.data).includes(id) || String(row.rowId) === id || (source.name && row.data.number === source.name));
     if (matches.length) {
       const row = matches[0], audit = row.data.catchup_import;
-      if (matches.length === 1 && !row.deleted && row.data.historical === true && audit?.kind === KIND && sourceIdentity(row.data).includes(id)
+      if (matches.length === 1 && !row.deleted && row.data.historical === true && audit?.kind === context.kind && sourceIdentity(row.data).includes(id)
         && audit.source_payload_sha256 === record.catchup_import.source_payload_sha256 && audit.record_sha256 === recordHash(row.data)
         && recordHash({ ...record, catchup_import: { ...record.catchup_import, ...audit, record_sha256: undefined } }) === audit.record_sha256) {
         skipped.push({ id, status: 'skipped', reason: 'unchanged_same_imported_payload', run_id: audit.run_id });
