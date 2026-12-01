@@ -1,4 +1,5 @@
 import {SERVICES} from './services.js';
+import {appOrigin} from './appOrigin.js';
 export const SHOPIFY_MCP_TOOLS=[
  {type:'mcp',server_label:'unite_shopify_policies',transport:{type:'http',server_url:'https://unite-medical.myshopify.com/api/mcp'},allowed_tools:['search_shop_policies_and_faqs'],required:false},
 ];
@@ -18,7 +19,7 @@ export async function readLiveShopify({kind,query='',cursor=''}){
 // Shopify's UCP catalog does not negotiate a generic remote-MCP initialization.
 // Call its documented JSON-RPC tool endpoint through this fixed server-side adapter.
 export async function searchShopifyCatalog({query,cursor=''}){
- const response=await fetch('https://unite-medical.myshopify.com/api/ucp/mcp',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'search_catalog',arguments:{meta:{'ucp-agent':{profile:'https://staging.unitemedical.net/.well-known/unite-agent.json'}},catalog:{query:String(query||'').slice(0,250),pagination:{limit:8,...(cursor?{cursor:String(cursor).slice(0,500)}:{})}}}}}),signal:AbortSignal.timeout(20000)});
+ const response=await fetch('https://unite-medical.myshopify.com/api/ucp/mcp',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'search_catalog',arguments:{meta:{'ucp-agent':{profile:`${appOrigin()}/.well-known/unite-agent.json`}},catalog:{query:String(query||'').slice(0,250),pagination:{limit:8,...(cursor?{cursor:String(cursor).slice(0,500)}:{})}}}}}),signal:AbortSignal.timeout(20000)});
  if(!response.ok)throw new Error('The live Shopify catalog is temporarily unavailable.');
  const result=await response.json();if(result.error||result.result?.isError)throw new Error('Shopify catalog lookup could not complete.');
  const content=result.result?.structuredContent||result.result?.content?.filter(c=>c.type==='text').map(c=>{try{return JSON.parse(c.text);}catch{return c.text;}});
