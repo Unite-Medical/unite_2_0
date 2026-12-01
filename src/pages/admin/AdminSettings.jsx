@@ -12,7 +12,11 @@ const SETTINGS_KEY = 'um.settings.v1';
 function loadSettings() {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    return raw ? JSON.parse(raw) : null;
+    const settings = raw ? JSON.parse(raw) : null;
+    if (settings?.company_name === 'Unite Medical Supply') {
+      settings.company_name = DEFAULTS.company_name;
+    }
+    return settings;
   } catch {
     return null;
   }
@@ -27,7 +31,7 @@ function saveSettings(value) {
 }
 
 const DEFAULTS = {
-  company_name: 'Unite Medical Supply',
+  company_name: 'Unite Medical®',
   company_address: '1487 Trae Lane, Lithia Springs, GA 30122',
   fda_registration: '3015727296',
   bpa: '36C24123A0077',
