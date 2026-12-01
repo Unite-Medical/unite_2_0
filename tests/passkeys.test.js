@@ -11,7 +11,7 @@ async function withMfaKey(callback){
  try{return await callback();}finally{if(previous===undefined)delete process.env.MFA_ENCRYPTION_KEY;else process.env.MFA_ENCRYPTION_KEY=previous;}
 }
 
-function passkeysFixture({method='POST',body={},credentials=[{secret:null,last_counter:-1}],results=[{id:'audit'}],now=Date.now()}={}){
+function passkeysFixture({method='POST',body={},credentials=[{secret:null,last_counter:-1}],results=[{id:'audit'}],passkeys=[],deleteResults=[],now=Date.now()}={}){
  const calls=[];
  const profile={id:'staff-qa',email:'ava@example.test',role:'admin',roles:['admin'],status:'active'};
  const sql=async(strings,...values)=>{
@@ -19,11 +19,14 @@ function passkeysFixture({method='POST',body={},credentials=[{secret:null,last_c
   calls.push({query,values});
   if(query.startsWith('ALTER TABLE'))return [];
   if(query.startsWith('SELECT id,public_key'))return [];
+  if(query.startsWith('DELETE FROM um_passkeys'))return deleteResults;
+  if(query.startsWith('SELECT id FROM um_passkeys'))return passkeys.filter(passkey=>passkey.id===values[0]);
   if(query.startsWith('SELECT secret IS NOT NULL'))return credentials;
   if(query.startsWith('SELECT secret,pending_totp,last_counter'))return credentials;
   if(query.startsWith('SELECT secret FROM um_mfa_credentials'))return credentials;
   if(query.startsWith('UPDATE um_mfa_credentials SET pending_totp'))return [{user_id:profile.id}];
   if(query.startsWith('WITH added AS'))return results;
+  if(query.startsWith('INSERT INTO um_rows(tbl,id,data,deleted,updated_at) VALUES'))return [];
   throw new Error(`Unexpected passkey query: ${query}`);
  };
  const handler=createPasskeysHandler({
@@ -176,3 +179,28 @@ test('TOTP backup verification rejects a wrong code and enrollment refuses an ex
  assert.equal(verifyRefusal.status,409);
  assert.equal(verifyRefusal.body.error,'totp_already_configured');
 }));
+
+test('deleting the only passkey is blocked without an authenticator and distinguishes missing passkeys',async()=>{
+ for(const credentials of [[],[{secret:null}]]){
+  const fixture=passkeysFixture({method:'DELETE',body:{id:'only'},credentials,passkeys:[{id:'only'}]});
+  const result=await fixture.call();
+  assert.equal(result.status,409);
+  assert.equal(result.body.error,'add_authenticator_before_removing_last_passkey');
+  const deletion=fixture.calls.find(call=>call.query.startsWith('DELETE FROM um_passkeys'));
+  assert.match(deletion.query,/EXISTS\(SELECT 1 FROM um_mfa_credentials WHERE user_id=\s+AND secret IS NOT NULL\)/);
+  assert.match(deletion.query,/\(SELECT count\(\*\) FROM um_passkeys WHERE user_id=\s+\)>1/);
+ }
+
+ const missing=passkeysFixture({method:'DELETE',body:{id:'missing'},credentials:[],passkeys:[]});
+ const result=await missing.call();
+ assert.equal(result.status,404);
+ assert.equal(result.body.error,'passkey_not_found');
+});
+
+test('deleting a passkey is allowed with an authenticator or another passkey',async()=>{
+ const authenticator=passkeysFixture({method:'DELETE',body:{id:'only'},credentials:[{secret:'sealed'}],passkeys:[{id:'only'}],deleteResults:[{id:'only'}]});
+ assert.deepEqual(await authenticator.call(),{status:200,body:{ok:true}});
+
+ const secondPasskey=passkeysFixture({method:'DELETE',body:{id:'first'},credentials:[],passkeys:[{id:'first'},{id:'second'}],deleteResults:[{id:'first'}]});
+ assert.deepEqual(await secondPasskey.call(),{status:200,body:{ok:true}});
+});

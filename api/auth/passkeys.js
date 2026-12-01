@@ -50,8 +50,14 @@ export function createPasskeysHandler({
    }
    const body=await readBody(req);
    if(req.method==='DELETE'){
-    const removed=await sql`DELETE FROM um_passkeys WHERE id=${String(body.id||'')} AND user_id=${userId} RETURNING id`;
-    if(!removed.length)return sendJson(res,404,{error:'passkey_not_found'});
+    const removed=await sql`DELETE FROM um_passkeys WHERE id=${String(body.id||'')} AND user_id=${userId}
+     AND (EXISTS(SELECT 1 FROM um_mfa_credentials WHERE user_id=${userId} AND secret IS NOT NULL)
+      OR (SELECT count(*) FROM um_passkeys WHERE user_id=${userId})>1)
+     RETURNING id`;
+    if(!removed.length){
+     const existing=await sql`SELECT id FROM um_passkeys WHERE id=${String(body.id||'')} AND user_id=${userId}`;
+     return sendJson(res,existing.length?409:404,{error:existing.length?'add_authenticator_before_removing_last_passkey':'passkey_not_found'});
+    }
     await audit(sql,'auth.passkey_removed',userId);
     return sendJson(res,200,{ok:true});
    }

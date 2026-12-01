@@ -7,7 +7,7 @@ const MESSAGES={
  InvalidStateError:'This device already has a passkey for your account.',
  SecurityError:'Passkeys only work on the Unite Medical site address.',
 };
-const SERVER_MESSAGES={sign_in_again_to_add_passkey:'For security, sign out and back in, then add your passkey within 15 minutes.',passkey_not_verified:'We couldn’t verify that passkey. Try again or use your authenticator app.',totp_already_configured:'An authenticator app is already set up.',invalid_or_used_code:'Enter a valid six-digit code that you haven’t used before.'};
+const SERVER_MESSAGES={sign_in_again_to_add_passkey:'For security, sign out and back in, then add your passkey within 15 minutes.',passkey_not_verified:'We couldn’t verify that passkey. Try again or use your authenticator app.',totp_already_configured:'An authenticator app is already set up.',invalid_or_used_code:'Enter a valid six-digit code that you haven’t used before.',add_authenticator_before_removing_last_passkey:'Add an authenticator app before removing your only passkey.'};
 async function call(method,body){
  const response=await fetch('/api/auth/passkeys',{method,credentials:'include',headers:{'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
  const data=await response.json().catch(()=>({}));
