@@ -72,6 +72,37 @@ function sourceIdentity(record) {
 function mapLine(line, products) {
   const id = normalizeShopifyId(line.id, 'LineItem');
   const variant = line.variant_id == null ? null : normalizeShopifyId(line.variant_id, 'ProductVariant');
+  if (variant === null && line.product_id == null) {
+    const original = quantity(line.quantity, 'original_quantity');
+    const current = quantity(line.current_quantity, 'current_quantity');
+    const remaining = quantity(line.fulfillable_quantity, 'remaining_quantity');
+    if (current > original || remaining > current) fail('inconsistent_source_quantity');
+    const gross = money(line.price, 'line_price');
+    const discount = money(line.total_discount, 'line_discount', true);
+    const allocations = Array.isArray(line.discount_allocations) ? line.discount_allocations : [];
+    const allocationTotal = allocations.reduce((sum, allocation) => sum + money(allocation.amount, 'discount_allocation'), 0);
+    if (discount !== null && allocations.length && Math.abs(discount - allocationTotal) > 0.000001) fail('conflicting_line_discount_evidence');
+    const discountTotal = discount ?? (allocations.length ? allocationTotal : null);
+    if (discountTotal !== null && discountTotal > gross * original + 0.000001) fail('discount_exceeds_original_line');
+    const netUnit = discountTotal === null ? null : original ? (gross * original - discountTotal) / original : null;
+    return {
+      id, source_line_id: id, source_variant_id: null, source_product_id: null,
+      product_id: null, variant_id: null, custom: true,
+      sku: line.sku || '', source_sku: line.sku || '', catalog_sku: '',
+      name: line.title || line.name || '', variant: line.variant_title || '', image: '',
+      quantity: current, current_quantity: current, original_quantity: original,
+      unfulfilled_quantity: remaining, fulfillable_quantity: remaining,
+      removed: current === 0, line_fulfillment_status: line.fulfillment_status ?? null,
+      unit_price: netUnit ?? gross, retail: gross, gross_unit_price: gross,
+      original_net_unit_price: netUnit,
+      original_net_line_total: discountTotal === null ? null : gross * original - discountTotal,
+      source_total_discount: discount, discount_allocations_total: allocations.length ? allocationTotal : null,
+      discount_allocations: copy(allocations),
+      pricing_basis: netUnit === null ? 'source_gross_unit_price' : 'source_original_line_discount_per_original_quantity',
+      current_net_line_total: current === original && netUnit !== null ? gross * original - discountTotal : null,
+      mapping_status: 'custom', source: copy(line),
+    };
+  }
   const matches = variant ? products.filter(product => [product.variant_id, product.id].filter(Boolean).some(value => {
     try { return normalizeShopifyId(value, 'ProductVariant') === variant; } catch { return false; }
   })) : [];

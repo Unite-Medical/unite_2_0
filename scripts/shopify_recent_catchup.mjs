@@ -4,9 +4,10 @@ import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { neon } from '@neondatabase/serverless';
+import { neon, neonConfig, Pool } from '@neondatabase/serverless';
 import { planQboHistoricalMatches, reconciledQboPayment } from '../api/_lib/qboHistoricalMatch.js';
 import { mapShopifyCustomer } from '../api/_lib/shopifyCustomerCatchup.js';
+import { mapShopifyProduct } from '../api/_lib/shopifyProductCatchup.js';
 import { normalizeShopifyId, planShopifyCatchup, shopifyCatchupHash } from '../api/_lib/shopifyCatchup.js';
 
 const BASE = 'https://staging.unitemedical.net';
@@ -18,19 +19,23 @@ const OUTPUT_DIR = resolve(SCRIPT_DIR, '../migration-data');
 const PLAN_PATH = resolve(OUTPUT_DIR, 'recent-catchup-plan.json');
 const FRESHNESS_PATH = resolve(OUTPUT_DIR, 'product-freshness.json');
 const DRYRUN_PATH = resolve(OUTPUT_DIR, 'recent-catchup-dryrun.txt');
-const TABLES = ['commerce_orders', 'commerce_customers', 'commerce_products', 'profiles'];
+const TABLES = ['commerce_orders', 'commerce_customers', 'commerce_products', 'profiles', 'accounting_settings'];
+const DATABASES = ['unite_staging', 'unite_catchup_scratch'];
+if (typeof globalThis.WebSocket === 'function') neonConfig.webSocketConstructor = globalThis.WebSocket;
 
 function fail(reason) { throw new Error(reason); }
 function parseArgs(args) {
-  let apply = false, planSha;
+  let apply = false, planSha, database = 'unite_staging';
   for (let i = 0; i < args.length; i += 1) {
     if (args[i] === '--apply') apply = true;
     else if (args[i] === '--plan-sha' && args[i + 1]) planSha = args[++i];
+    else if (args[i] === '--database' && args[i + 1]) database = args[++i];
     else if (args[i] !== '--dry-run') fail('invalid_arguments');
   }
   if (apply && !/^[a-f0-9]{64}$/.test(planSha || '')) fail('apply_requires_plan_sha256');
   if (!apply && planSha) fail('plan_sha_requires_apply');
-  return { apply, planSha };
+  if (!DATABASES.includes(database)) fail('database_not_allowed');
+  return { apply, planSha, database };
 }
 
 function cookieHeader(cookieText) {
@@ -217,7 +222,7 @@ function getProductFreshness(shopifyProducts, commerceProducts) {
 }
 
 async function main() {
-  const { apply, planSha } = parseArgs(process.argv.slice(2));
+  const { apply, planSha, database } = parseArgs(process.argv.slice(2));
   const prior = apply ? JSON.parse(await readFile(PLAN_PATH, 'utf8')) : null;
   if (apply && (!prior?.run_id || !prior?.retrieved_at)) fail('reviewed_plan_file_required');
   const runId = prior?.run_id || `recent-${Date.now()}-${randomUUID()}`;
@@ -226,19 +231,15 @@ async function main() {
   const dbUrl = process.env.UNITE_STAGING_DATABASE_URL;
   if (!dbUrl) fail('staging_database_url_required');
   const target = new URL(dbUrl);
-  target.pathname = '/unite_staging';
+  target.pathname = `/${database}`;
   const sql = neon(target.toString());
-  const [identityRows, snapshot, qboMetadataRows] = await sql.transaction(tx => [
+  const [identityRows, snapshot] = await sql.transaction(tx => [
     tx.query('SELECT current_database() AS database_name,current_schema() AS schema_name'),
     tx.query('SELECT tbl,id,data,deleted FROM public.um_rows WHERE tbl=ANY($1::text[]) ORDER BY tbl,id', [TABLES]),
-    tx.query(`SELECT
-      (SELECT data->>'realm_id' FROM public.um_rows WHERE tbl='accounting_settings' AND id='qbo' AND deleted=false LIMIT 1) AS setting_realm_id,
-      (SELECT data->>'realm_id' FROM public.um_rows WHERE tbl='service_credentials' AND id='qbo' AND deleted=false LIMIT 1) AS credential_realm_id,
-      (SELECT data->>'environment' FROM public.um_rows WHERE tbl='service_credentials' AND id='qbo' AND deleted=false LIMIT 1) AS environment`),
   ], { readOnly: true, isolationLevel: 'RepeatableRead' });
-  if (identityRows[0]?.database_name !== 'unite_staging' || identityRows[0]?.schema_name !== 'public') fail('staging_database_target_mismatch');
-  const qboMetadata = qboMetadataRows[0];
-  if (!qboMetadata?.setting_realm_id || qboMetadata.setting_realm_id !== qboMetadata.credential_realm_id || !['production', 'sandbox'].includes(qboMetadata.environment)) fail('qbo_accounting_realm_mismatch');
+  if (identityRows[0]?.database_name !== database || identityRows[0]?.schema_name !== 'public') fail('database_target_mismatch');
+  const qboMetadata = snapshot.find(row => row.tbl === 'accounting_settings' && row.id === 'qbo' && !row.deleted)?.data;
+  if (!qboMetadata?.realm_id) fail('qbo_accounting_realm_missing');
   const customerRows = snapshot.filter(row => row.tbl === 'commerce_customers');
   const existingOrders = snapshot.filter(row => row.tbl === 'commerce_orders');
   const commerceProducts = snapshot.filter(row => row.tbl === 'commerce_products');
@@ -246,7 +247,7 @@ async function main() {
   const paymentReview = customerRows.find(row => typeof row.data?.payment_review === 'string' && row.data.payment_review)?.data.payment_review;
   if (!paymentReview) fail('imported_customer_payment_review_template_missing');
 
-  const company = await proxyJson(`/api/proxy/qbo/companyinfo/${encodeURIComponent(qboMetadata.setting_realm_id)}`);
+  const company = await proxyJson(`/api/proxy/qbo/companyinfo/${encodeURIComponent(qboMetadata.realm_id)}`);
   if (company?.CompanyInfo?.CompanyName !== 'Unite Medical, LLC') fail('qbo_company_scope_mismatch');
 
   const newestExistingShopifyOrder = existingOrders
@@ -256,7 +257,8 @@ async function main() {
   const orderCreatedAtMin = newestExistingShopifyOrder.data.created_at;
   const shopifyOrders = await shopifyCollection('orders.json', { status: 'any', created_at_min: orderCreatedAtMin }, 'orders');
   const shopifyRecentCustomers = await shopifyCollection('customers.json', { created_at_min: CUSTOMER_MIN }, 'customers');
-  const shopifyProducts = await shopifyCollection('products.json', { updated_at_min: PRODUCT_MIN }, 'products');
+  const shopifyProducts = await shopifyCollection('products.json', {}, 'products');
+  const shopifyUpdatedProducts = await shopifyCollection('products.json', { updated_at_min: PRODUCT_MIN }, 'products');
   const existingIds = new Set(existingOrders.flatMap(row => sourceIds(row.data).concat(/^\d+$/.test(row.id) ? [row.id] : [])));
   const existingNames = new Set(existingOrders.map(row => orderName(row.data?.number)).filter(Boolean));
   const newOrders = [], excludedOrders = [];
@@ -268,6 +270,60 @@ async function main() {
     else newOrders.push(order);
   }
   if (!newOrders.length || newOrders.length > LIMIT) fail('recent_order_scope_out_of_bounds');
+
+  const productTemplate = commerceProducts.find(row => row.data && Array.isArray(row.data.inventory))?.data;
+  if (!productTemplate) fail('commerce_product_template_missing');
+  const existingVariantIds = new Set();
+  const existingProductIds = new Set();
+  for (const row of commerceProducts) {
+    for (const value of [row.id, row.data?.variant_id]) {
+      if (!value) continue;
+      try { existingVariantIds.add(normalizeShopifyId(value, 'ProductVariant')); } catch { /* ignore non-Shopify product IDs */ }
+    }
+    if (row.data?.product_id) {
+      try { existingProductIds.add(normalizeShopifyId(row.data.product_id, 'Product')); } catch { /* ignore non-Shopify product IDs */ }
+    }
+  }
+  const referencedVariantIds = new Set();
+  const referencedProductIds = new Set();
+  for (const order of newOrders) {
+    for (const line of order.line_items || []) {
+      if (line.variant_id != null) referencedVariantIds.add(normalizeShopifyId(line.variant_id, 'ProductVariant'));
+      if (line.product_id != null) referencedProductIds.add(normalizeShopifyId(line.product_id, 'Product'));
+    }
+  }
+  const productsById = new Map();
+  const variantsById = new Map();
+  for (const product of shopifyProducts) {
+    if (!Array.isArray(product.variants)) fail('unexpected_shopify_product_variants_shape');
+    const productId = normalizeShopifyId(product.id, 'Product');
+    productsById.set(productId, product);
+    for (const variant of product.variants) {
+      const variantId = normalizeShopifyId(variant.id, 'ProductVariant');
+      if (variantsById.has(variantId)) fail('duplicate_shopify_product_variant');
+      variantsById.set(variantId, productId);
+    }
+  }
+  const productInserts = [], blockedProducts = [];
+  for (const variantId of referencedVariantIds) {
+    if (!existingVariantIds.has(variantId) && !variantsById.has(variantId)) blockedProducts.push({ id: variantId, reason: 'shopify_variant_not_found' });
+  }
+  for (const productId of referencedProductIds) {
+    if (!productsById.has(productId) && !existingProductIds.has(productId)) blockedProducts.push({ id: productId, reason: 'shopify_product_not_found' });
+  }
+  for (const [productId, product] of productsById) {
+    const createdAt = Date.parse(product.created_at || '');
+    const createdSince = Number.isFinite(createdAt) && createdAt >= Date.parse(PRODUCT_MIN);
+    const missingVariants = product.variants.filter(variant => {
+      const id = normalizeShopifyId(variant.id, 'ProductVariant');
+      return !existingVariantIds.has(id) && (referencedVariantIds.has(id) || createdSince);
+    });
+    if (!missingVariants.length) continue;
+    productInserts.push(...mapShopifyProduct(product, {
+      runId, retrievedAt, template: productTemplate,
+      variantIds: missingVariants.map(variant => normalizeShopifyId(variant.id, 'ProductVariant')),
+    }));
+  }
 
   const existingCustomerIds = new Set(customerRows.map(row => row.id));
   const requiredMissingIds = new Set(newOrders.map(order => order.customer?.id).filter(Boolean).map(id => normalizeShopifyId(id)));
@@ -326,14 +382,15 @@ async function main() {
     if (!sourceCustomers.has(id) && !customerInserts.some(row => row.id === id) && !blockedCustomers.some(row => row.id === id)) blockedCustomers.push({ id, reason: 'shopify_customer_not_found' });
   }
 
-  const planBaselineHash = shopifyCatchupHash({ scope: { kind: 'recent', expectedCount: newOrders.length }, orders: shopifyOrders, customers: [...sourceCustomers.values()], snapshot });
+  const planBaselineHash = shopifyCatchupHash({ scope: { kind: 'recent', expectedCount: newOrders.length }, orders: shopifyOrders,
+    products: productInserts, customers: [...sourceCustomers.values()], snapshot });
   const customersForOrders = [...customerRows, ...customerInserts.map(row => ({ id: row.id, data: row.data, deleted: false }))];
   const orderPlan = planShopifyCatchup({
     allowedIds: newOrders.map(order => normalizeShopifyId(order.id)),
     sourceOrders: newOrders,
     existingOrders,
     customers: customersForOrders,
-    products: commerceProducts,
+    products: [...commerceProducts, ...productInserts.map(row => ({ id: row.id, data: row.data, deleted: false }))],
     runId,
     retrievedAt,
     actor: { user_id: 'local-shopify-recent-catchup', role: 'admin' },
@@ -341,7 +398,7 @@ async function main() {
     scope: { kind: 'recent', expectedCount: newOrders.length },
   });
 
-  const productFreshness = getProductFreshness(shopifyProducts, commerceProducts);
+  const productFreshness = getProductFreshness(shopifyUpdatedProducts, commerceProducts);
   const qboInvoices = await fetchInvoices();
   const orderNumberSet = new Set(orderPlan.inserts.map(row => normalizeReference(row.data.number)));
   const poSet = new Set(orderPlan.inserts.flatMap(row => [...purchaseOrderReferences(row.data)]));
@@ -356,17 +413,20 @@ async function main() {
     ? planQboHistoricalMatches({ orders: orderPlan.inserts.map(row => row.data), invoices: candidateInvoices, customers: qboCustomers,
       allowedIds: orderPlan.inserts.map(row => row.id), expectedCount: orderPlan.inserts.length })
     : { counts: { confirmed: 0, ambiguous: 0, unmatched: 0 }, rows: [] };
-  const qboScopeHash = shopifyCatchupHash({ orders: orderPlan.inserts, invoices: candidateInvoices, customers: qboCustomers, realm: qboMetadata.setting_realm_id });
-  const realmFingerprint = shopifyCatchupHash({ realm: qboMetadata.setting_realm_id, environment: qboMetadata.environment });
+  const qboScopeHash = shopifyCatchupHash({ orders: orderPlan.inserts, invoices: candidateInvoices, customers: qboCustomers, realm: qboMetadata.realm_id });
+  const realmFingerprint = shopifyCatchupHash({ realm: qboMetadata.realm_id, company_name: company.CompanyInfo.CompanyName });
   const qboRows = new Map(qboPlan.rows.map(row => [row.order_id, row]));
   const orderInserts = orderPlan.inserts.map(row => {
     const match = qboRows.get(row.id);
     if (match?.status !== 'confirmed') return row;
     return { ...row, data: reconciledQboPayment(row.data, match, { realmFingerprint, retrievedAt, scopeEvidenceHash: qboScopeHash }) };
   });
-  const inserts = [...customerInserts.sort((a, b) => a.id.localeCompare(b.id)), ...orderInserts];
+  const inserts = [...productInserts.sort((a, b) => a.id.localeCompare(b.id)),
+    ...customerInserts.sort((a, b) => a.id.localeCompare(b.id)), ...orderInserts];
   const planSha256 = shopifyCatchupHash(inserts);
   const counts = {
+    product_inserts: productInserts.length,
+    product_blocked: blockedProducts.length,
     customer_inserts: customerInserts.length,
     customer_blocked: blockedCustomers.length,
     order_inserts: orderInserts.length,
@@ -376,11 +436,21 @@ async function main() {
     qbo_ambiguous: qboPlan.counts.ambiguous,
     qbo_unmatched: qboPlan.counts.unmatched,
   };
+  const blockedOrderDetails = orderPlan.conflicts.map(conflict => ({
+    number: newOrders.find(order => normalizeShopifyId(order.id) === conflict.id)?.name || null,
+    id: conflict.id,
+    reason: conflict.reason,
+  }));
+  const qboIssueOrders = qboPlan.rows.filter(row => row.status !== 'confirmed').map(match => {
+    const order = orderInserts.find(row => row.id === match.order_id)?.data;
+    return { status: match.status, number: order?.number || match.order_number, total: order?.total ?? null, created_at: order?.created_at ?? null };
+  });
   const plan = {
     kind: 'shopify_recent_catchup_v1', run_id: runId, retrieved_at: retrievedAt, plan_sha256: planSha256,
     baseline_plan_sha256: planBaselineHash, source_created_at_min: orderCreatedAtMin,
     scope: { kind: 'recent', expected_count: newOrders.length },
-    counts, inserts, blocked_customers: blockedCustomers, blocked_orders: orderPlan.conflicts,
+    product_template_keys: Object.keys(productTemplate).sort(), counts, inserts,
+    blocked_products: blockedProducts, blocked_customers: blockedCustomers, blocked_orders: blockedOrderDetails,
     excluded_orders: { total: excludedOrders.length, reasons: reasonCounts(excludedOrders) },
     order_number_range: newOrders.length
       ? newOrders.map(order => order.name).sort((a, b) => Number(orderName(a)) - Number(orderName(b))).filter(Boolean).filter((_, index, all) => index === 0 || index === all.length - 1)
@@ -389,12 +459,17 @@ async function main() {
   };
   const summary = JSON.stringify({
     mode: apply ? 'apply-plan-verified' : 'dry-run',
+    database,
     run_id: runId,
     source_created_at_min: orderCreatedAtMin,
+    products: { inserts: productInserts.length, blocked: blockedProducts.length,
+      blocked_reasons: reasonCounts(blockedProducts), keys_mirrored: Object.keys(productTemplate).sort() },
     customers: { inserts: customerInserts.length, blocked: blockedCustomers.length, blocked_reasons: reasonCounts(blockedCustomers) },
     orders: { inserts: orderInserts.length, blocked: orderPlan.conflicts.length, blocked_reasons: reasonCounts(orderPlan.conflicts),
-      excluded_existing: excludedOrders.length, excluded_reasons: reasonCounts(excludedOrders), number_range: plan.order_number_range },
+      blocked_orders: blockedOrderDetails, excluded_existing: excludedOrders.length,
+      excluded_reasons: reasonCounts(excludedOrders), number_range: plan.order_number_range },
     qbo_matches: qboPlan.counts,
+    qbo_issue_orders: qboIssueOrders,
     product_freshness: productFreshness,
     plan_sha256: planSha256,
   }, null, 2);
@@ -405,26 +480,36 @@ async function main() {
     if (!inserts.length) fail('apply_plan_has_no_inserts');
     const now = new Date().toISOString();
     const audit = { id: `recent-catchup-${runId}`, kind: 'shopify_recent_catchup_v1', run_id: runId, plan_sha256: planSha256, counts, at: now };
-    await sql.transaction(async tx => {
-      const inserted = await tx.query(`WITH inserted AS (
+    const reconciledCount = orderInserts.filter(row => row.data.accounting_reconciliation?.source === 'quickbooks_online'
+      && row.data.accounting_reconciliation?.status === 'verified').length;
+    if (reconciledCount !== qboPlan.counts.confirmed) fail('qbo_patch_count_mismatch');
+    const pool = new Pool({ connectionString: target.toString() });
+    let client;
+    try {
+      client = await pool.connect();
+      await client.query('BEGIN');
+      const inserted = await client.query(`WITH inserted AS (
         INSERT INTO public.um_rows(tbl,id,data,deleted,updated_at)
         SELECT rows.tbl,rows.id,rows.data,false,now()
         FROM jsonb_to_recordset($1::jsonb) AS rows(tbl text,id text,data jsonb)
         ON CONFLICT (tbl,id) DO NOTHING RETURNING tbl,id
-      ) SELECT 1/CASE WHEN COUNT(*)=$2 THEN 1 ELSE 0 END AS verified FROM inserted`, [JSON.stringify(inserts), inserts.length]);
-      if (!inserted[0]?.verified) fail('insert_count_mismatch');
-      const confirmed = qboPlan.rows.filter(row => row.status === 'confirmed');
-      for (const match of confirmed) {
-        const row = orderInserts.find(item => item.id === match.order_id);
-        const result = await tx.query('UPDATE public.um_rows SET data=$2::jsonb,updated_at=now() WHERE tbl=$3 AND id=$1 AND deleted=false RETURNING id',
-          [row.id, JSON.stringify(row.data), 'commerce_orders']);
-        if (result.length !== 1) fail('qbo_patch_count_mismatch');
-      }
-      const audited = await tx.query(`INSERT INTO public.um_rows(tbl,id,data,deleted,updated_at)
+      ) SELECT 1/CASE WHEN COUNT(*)=$2 THEN 1 ELSE 0 END AS verified FROM inserted`,
+      [JSON.stringify(inserts.map(row => ({ tbl: row.table, id: row.id, data: row.data }))), inserts.length]);
+      if (Number(inserted.rows[0]?.verified) !== 1) fail('insert_count_mismatch');
+      const audited = await client.query(`INSERT INTO public.um_rows(tbl,id,data,deleted,updated_at)
         VALUES ('staging_imports',$1,$2::jsonb,false,now()) ON CONFLICT (tbl,id) DO NOTHING RETURNING id`,
       [audit.id, JSON.stringify(audit)]);
-      if (audited.length !== 1) fail('staging_import_audit_conflict');
-    });
+      if (audited.rows.length !== 1) fail('staging_import_audit_conflict');
+      await client.query('COMMIT');
+    } catch (error) {
+      if (client) {
+        try { await client.query('ROLLBACK'); } catch { /* ignore rollback errors */ }
+      }
+      throw error;
+    } finally {
+      client?.release();
+      await pool.end();
+    }
     console.log(summary);
     return;
   }
