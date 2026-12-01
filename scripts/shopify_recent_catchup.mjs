@@ -5,7 +5,7 @@ import { dirname, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { neon, neonConfig, Pool } from '@neondatabase/serverless';
-import { planQboHistoricalMatches, reconciledQboPayment } from '../api/_lib/qboHistoricalMatch.js';
+import { planQboHistoricalMatches, poReferences, reconciledQboPayment } from '../api/_lib/qboHistoricalMatch.js';
 import { mapShopifyCustomer } from '../api/_lib/shopifyCustomerCatchup.js';
 import { mapShopifyProduct } from '../api/_lib/shopifyProductCatchup.js';
 import { normalizeShopifyId, planShopifyCatchup, shopifyCatchupHash } from '../api/_lib/shopifyCatchup.js';
@@ -116,16 +116,6 @@ function customValues(invoice, label) {
     .filter(field => field?.Name === label && field?.StringValue)
     .map(field => normalizeReference(field.StringValue));
 }
-function purchaseOrderReferences(order) {
-  const result = new Set();
-  for (const value of [order.po_number, order.source?.po_number, ...(order.source?.note_attributes || []).map(item => item?.value)]) {
-    const normalized = normalizeReference(value);
-    if (normalized) result.add(normalized);
-  }
-  for (const match of String(order.notes || order.source?.note || '').matchAll(/\b(?:PO|P\.O\.|Purchase Order)\s*#?\s*([A-Z0-9-]+)/gi)) result.add(normalizeReference(match[1]));
-  return result;
-}
-
 async function fetchQboQuery(query) {
   const payload = await proxyJson(`/api/proxy/qbo/query?q=${encodeURIComponent(query)}`);
   if (!payload?.QueryResponse || !Array.isArray(payload.QueryResponse.Invoice)) fail('unexpected_qbo_invoice_shape');
@@ -397,11 +387,32 @@ async function main() {
     baselinePlanHash: planBaselineHash,
     scope: { kind: 'recent', expectedCount: newOrders.length },
   });
+  const customerIdsWith2026Orders = new Set([
+    ...existingOrders
+      .filter(row => String(row.data?.created_at || '').slice(0, 4) === '2026')
+      .map(row => String(row.data?.customer_id || '')),
+    ...orderPlan.inserts
+      .filter(row => String(row.data?.created_at || '').slice(0, 4) === '2026')
+      .map(row => String(row.data?.customer_id || '')),
+  ].filter(Boolean));
+  const customerInsertsWithCertificateAction = customerInserts.map(row => ({
+    ...row,
+    data: mapShopifyCustomer(sourceCustomers.get(row.id), {
+      runId,
+      retrievedAt,
+      paymentReview,
+      has2026Order: customerIdsWith2026Orders.has(row.id),
+    }),
+  }));
 
   const productFreshness = getProductFreshness(shopifyUpdatedProducts, commerceProducts);
   const qboInvoices = await fetchInvoices();
   const orderNumberSet = new Set(orderPlan.inserts.map(row => normalizeReference(row.data.number)));
-  const poSet = new Set(orderPlan.inserts.flatMap(row => [...purchaseOrderReferences(row.data)]));
+  const poSet = new Set(orderPlan.inserts.flatMap(row => [...poReferences(row.data)]));
+  const claimedInvoiceIds = new Set(existingOrders
+    .map(row => row.data?.accounting_reconciliation?.invoice_id)
+    .filter(value => value != null && String(value).trim())
+    .map(String));
   const invoiceCandidates = qboInvoices.filter(invoice => {
     const orderRefs = customValues(invoice, 'Order Number');
     if (orderRefs.some(value => orderNumberSet.has(value))) return true;
@@ -411,7 +422,7 @@ async function main() {
   const qboCustomers = await fetchCustomers(candidateInvoices.map(invoice => String(invoice.CustomerRef?.value || '')).filter(Boolean));
   const qboPlan = orderPlan.inserts.length
     ? planQboHistoricalMatches({ orders: orderPlan.inserts.map(row => row.data), invoices: candidateInvoices, customers: qboCustomers,
-      allowedIds: orderPlan.inserts.map(row => row.id), expectedCount: orderPlan.inserts.length })
+      allowedIds: orderPlan.inserts.map(row => row.id), expectedCount: orderPlan.inserts.length, claimedInvoiceIds })
     : { counts: { confirmed: 0, ambiguous: 0, unmatched: 0 }, rows: [] };
   const qboScopeHash = shopifyCatchupHash({ orders: orderPlan.inserts, invoices: candidateInvoices, customers: qboCustomers, realm: qboMetadata.realm_id });
   const realmFingerprint = shopifyCatchupHash({ realm: qboMetadata.realm_id, company_name: company.CompanyInfo.CompanyName });
@@ -422,12 +433,12 @@ async function main() {
     return { ...row, data: reconciledQboPayment(row.data, match, { realmFingerprint, retrievedAt, scopeEvidenceHash: qboScopeHash }) };
   });
   const inserts = [...productInserts.sort((a, b) => a.id.localeCompare(b.id)),
-    ...customerInserts.sort((a, b) => a.id.localeCompare(b.id)), ...orderInserts];
+    ...customerInsertsWithCertificateAction.sort((a, b) => a.id.localeCompare(b.id)), ...orderInserts];
   const planSha256 = shopifyCatchupHash(inserts);
   const counts = {
     product_inserts: productInserts.length,
     product_blocked: blockedProducts.length,
-    customer_inserts: customerInserts.length,
+    customer_inserts: customerInsertsWithCertificateAction.length,
     customer_blocked: blockedCustomers.length,
     order_inserts: orderInserts.length,
     order_blocked: orderPlan.conflicts.length,
@@ -464,7 +475,7 @@ async function main() {
     source_created_at_min: orderCreatedAtMin,
     products: { inserts: productInserts.length, blocked: blockedProducts.length,
       blocked_reasons: reasonCounts(blockedProducts), keys_mirrored: Object.keys(productTemplate).sort() },
-    customers: { inserts: customerInserts.length, blocked: blockedCustomers.length, blocked_reasons: reasonCounts(blockedCustomers) },
+    customers: { inserts: customerInsertsWithCertificateAction.length, blocked: blockedCustomers.length, blocked_reasons: reasonCounts(blockedCustomers) },
     orders: { inserts: orderInserts.length, blocked: orderPlan.conflicts.length, blocked_reasons: reasonCounts(orderPlan.conflicts),
       blocked_orders: blockedOrderDetails, excluded_existing: excludedOrders.length,
       excluded_reasons: reasonCounts(excludedOrders), number_range: plan.order_number_range },

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {planQboHistoricalMatches,reconciledQboPayment} from '../api/_lib/qboHistoricalMatch.js';
+import {planQboHistoricalMatches,poReferences,reconciledQboPayment} from '../api/_lib/qboHistoricalMatch.js';
 import {shopifyCatchupHash} from '../api/_lib/shopifyCatchup.js';
 const ids=Array.from({length:48},(_,i)=>String(i+1));
 const orders=()=>ids.map(id=>({id,number:'#'+id,historical:true,total:120,currency:'USD',financial_status:'paid',total_outstanding:0,fulfillment_status:'fulfilled',revision:0,source:{email:'buyer@example.test',note:'PO PO-'+id,billing_address:{company:'Example buyer'}}}));
@@ -17,6 +17,15 @@ test('explicit order reference, customer and total agree; Shopify paid does not 
  const p=plan([invoice()]);assert.deepEqual(p.counts,{confirmed:1,ambiguous:0,unmatched:47});
  const next=reconciledQboPayment(orders()[0],p.rows[0],meta);
  assert.equal(next.financial_status,'unpaid');assert.equal(next.total_outstanding,120);assert.equal(next.source_financial_status,'paid');assert.equal(next.source_total_outstanding,0);assert.equal(next.fulfillment_status,'fulfilled');
+});
+test('existing commerce orders prevent a confirmed invoice from being claimed again',()=>{
+ const p=plan([invoice()],{claimedInvoiceIds:new Set(['1'])});
+ assert.deepEqual(p.counts,{confirmed:0,ambiguous:1,unmatched:47});
+ assert.equal(p.rows[0].status,'ambiguous');
+ assert.deepEqual(p.rows[0].candidates[0].reasons,['invoice_claimed_by_existing_order']);
+});
+test('purchase-order references parse the catch-up note format',()=>{
+ assert.deepEqual([...poReferences({source:{note:'PO: ABC-123'}})],['abc-123']);
 });
 test('zero balance without invoice identity, fuzzy names or matching total is never payment evidence',()=>{
  assert.equal(plan([invoice('99',{Balance:0})]).counts.confirmed,0);

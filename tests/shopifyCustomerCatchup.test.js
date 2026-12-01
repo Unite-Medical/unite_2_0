@@ -46,6 +46,7 @@ test('maps the Shopify customer into a review-held commerce customer row', () =>
   assert.equal(row.overdue_policy, 'hold');
   assert.equal(row.payment_review, options.paymentReview);
   assert.equal(row.certificate_status, 'missing');
+  assert.equal(row.certificate_action_required, false);
   assert.equal(row.credit_limit, null);
   assert.deepEqual(row.price_lists, []);
   assert.equal(row.org_id, 'org_shopify_2001');
@@ -81,6 +82,11 @@ test('maps the Shopify customer into a review-held commerce customer row', () =>
     source_payload_sha256: shopifyCatchupHash(source),
     retrieved_at: options.retrievedAt,
   });
+});
+
+test('requires certificates for tax-exempt customers with a 2026 order', () => {
+  assert.equal(mapShopifyCustomer(source, { ...options, has2026Order: true }).certificate_action_required, true);
+  assert.equal(mapShopifyCustomer({ ...source, tax_exempt: false }, { ...options, has2026Order: true }).certificate_action_required, false);
 });
 
 test('name falls back from company to full name and then email', () => {

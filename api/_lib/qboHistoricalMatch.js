@@ -6,7 +6,7 @@ const intersects = (a,b) => [...a].some(v => b.has(v));
 const addressKey = value => normalized(String(value||'').toLowerCase().replace(/\b(suite|ste)\b/g,'ste').replace(/\b(drive|dr)\b/g,'dr').replace(/\b(highway|hwy)\b/g,'hwy').replace(/\b(road|rd)\b/g,'rd').replace(/\b(street|st)\b/g,'st'));
 const cents = value => Number.isFinite(Number(value)) && value !== null && value !== '' ? Math.round(Number(value)*100) : null;
 function custom(invoice,name){return (invoice.CustomField||[]).filter(f=>f.Name===name&&f.StringValue).map(f=>reference(f.StringValue));}
-function poReferences(order){
+export function poReferences(order){
  const source=order.source||order;
  const refs=[source.po_number];
  for(const line of String(source.note||'').split(/\r?\n/)){
@@ -39,11 +39,13 @@ export function qboCustomerEvidence(order,invoice,customers=[]){
  }
  return result;
 }
-export function planQboHistoricalMatches({orders,invoices,customers=[],allowedIds,expectedCount=48}){
+export function planQboHistoricalMatches({orders,invoices,customers=[],allowedIds,expectedCount=48,claimedInvoiceIds=new Set()}){
  if(!Number.isInteger(expectedCount)||expectedCount<1||expectedCount>250)throw new Error(expectedCount===48?'exact_48_scope_required':'invalid_expected_count');
  if(!Array.isArray(allowedIds)||allowedIds.length!==expectedCount||new Set(allowedIds).size!==expectedCount)throw new Error(expectedCount===48?'exact_48_scope_required':'expected_scope_required');
  if(orders.length!==expectedCount||new Set(orders.map(o=>o.id)).size!==expectedCount||orders.some(o=>!allowedIds.includes(o.id)||o.historical!==true))throw new Error('historical_scope_mismatch');
  if(new Set(invoices.map(i=>String(i.Id))).size!==invoices.length)throw new Error('duplicate_invoice_id');
+ if(!(claimedInvoiceIds instanceof Set))throw new Error('invalid_claimed_invoice_ids');
+ const claimedIds=new Set([...claimedInvoiceIds].map(String));
  const rows=orders.map(order=>{
   const number=reference(order.number),pos=poReferences(order),candidates=[];
   const hasDirect=invoices.some(invoice=>custom(invoice,'Order Number').includes(number));
@@ -61,7 +63,9 @@ export function planQboHistoricalMatches({orders,invoices,customers=[],allowedId
    if(balance===null||balance<0||balance>total)reasons.push('invalid_invoice_balance');
    candidates.push({invoice_id:String(invoice.Id),invoice_number:invoice.DocNumber,customer_id:String(invoice.CustomerRef?.value||''),reference:direct?'order_number':'purchase_order',identity_evidence:evidence,total:invoice.TotalAmt,balance:invoice.Balance,currency,updated_at:invoice.MetaData?.LastUpdatedTime,source_sha256:shopifyCatchupHash(invoice),reasons});
   }
-  return {order_id:order.id,order_number:order.number,status:candidates.length===1&&!candidates[0].reasons.length?'confirmed':candidates.length?'ambiguous':'unmatched',candidates};
+  const status=candidates.length===1&&!candidates[0].reasons.length?'confirmed':candidates.length?'ambiguous':'unmatched';
+  if(status==='confirmed'&&claimedIds.has(candidates[0].invoice_id))candidates[0].reasons.push('invoice_claimed_by_existing_order');
+  return {order_id:order.id,order_number:order.number,status:status==='confirmed'&&claimedIds.has(candidates[0]?.invoice_id)?'ambiguous':status,candidates};
  });
  const claims=new Map();
  for(const row of rows.filter(r=>r.status==='confirmed')){const id=row.candidates[0].invoice_id;claims.set(id,[...(claims.get(id)||[]),row]);}

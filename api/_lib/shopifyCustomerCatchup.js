@@ -8,7 +8,7 @@ function fullName(value) {
   return [value.first_name, value.last_name].filter(Boolean).join(' ').trim();
 }
 
-export function mapShopifyCustomer(source, { runId, retrievedAt, paymentReview } = {}) {
+export function mapShopifyCustomer(source, { runId, retrievedAt, paymentReview, has2026Order = false } = {}) {
   const id = normalizeShopifyId(source?.id, 'Customer');
   if (typeof runId !== 'string' || !runId.trim()) throw new Error('run_id_required');
   if (typeof retrievedAt !== 'string' || !Number.isFinite(Date.parse(retrievedAt))) throw new Error('invalid_retrieved_at');
@@ -51,6 +51,7 @@ export function mapShopifyCustomer(source, { runId, retrievedAt, paymentReview }
     overdue_policy: 'hold',
     payment_review: paymentReview,
     certificate_status: 'missing',
+    certificate_action_required: Boolean(source.tax_exempt && has2026Order),
     credit_limit: null,
     price_lists: [],
     account_rep: '',
