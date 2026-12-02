@@ -43,6 +43,12 @@ OPTIONAL_TOOLS=()
 REPO_CHOICE_NAMES=()
 REPO_ROOT_REUSE=0
 UNITE_NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+if [ "$UNITE_NVM_DIR" != "$HOME/.nvm" ]; then
+  case "$UNITE_NVM_DIR" in
+    /*) ;;
+    *) UNITE_NVM_DIR="$PWD/$UNITE_NVM_DIR" ;;
+  esac
+fi
 SUMMARY_TEXT=
 
 print_help() {
@@ -1220,6 +1226,15 @@ source_nvm() {
   return 1
 }
 
+nvm_dir_rc_fallback() {
+  if [ "$UNITE_NVM_DIR" = "$HOME/.nvm" ]; then
+    printf '%s' '$HOME/.nvm'
+  else
+    printf '%s' "$UNITE_NVM_DIR" |
+      sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\$/\\$/g' -e 's/`/\\`/g'
+  fi
+}
+
 ensure_shell_block() {
   local shell_name
   local shell_rc
@@ -1254,7 +1269,7 @@ ensure_shell_block() {
   {
     printf '\n# >>> unite setup >>>\n'
     printf 'export PATH="$HOME/.unite/bin:$PATH"\n'
-    printf 'export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"\n'
+    printf 'export NVM_DIR="${NVM_DIR:-%s}"\n' "$(nvm_dir_rc_fallback)"
     printf '[ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"\n'
     printf 'if command -v nvm >/dev/null 2>&1; then nvm use --silent default >/dev/null 2>&1; fi\n'
     printf '# <<< unite setup <<<\n'

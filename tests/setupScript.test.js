@@ -112,7 +112,8 @@ test('--yes continues when the global Git identity is unset',()=>{
 
 test('custom NVM_DIR is used for nvm sourcing and shell startup',()=>{
  const home=mkdtempSync(join(tmpdir(),'unite-setup-custom-nvm-'));
- const nvmDir=join(home,'custom-nvm');
+ const defaultHome=mkdtempSync(join(tmpdir(),'unite-setup-default-nvm-'));
+ const nvmDir=join(home,'custom $ nvm`"\\dir');
  mkdirSync(nvmDir);
  writeFileSync(join(nvmDir,'nvm.sh'),"nvm() { printf 'custom nvm\\n'; }\n");
  try {
@@ -122,12 +123,21 @@ test('custom NVM_DIR is used for nvm sourcing and shell startup',()=>{
   );
   assert.equal(result.status,0,result.stderr);
   assert.match(result.stdout,/custom nvm/);
-  assert.match(result.stdout,new RegExp(`nvm_dir=${nvmDir}`));
+  assert.ok(result.stdout.includes(`nvm_dir=${nvmDir}`));
   const shellRc=readFileSync(join(home,'.bashrc'),'utf8');
-  assert.match(shellRc,/export NVM_DIR="\$\{NVM_DIR:-\$HOME\/\.nvm\}"/);
+  const escapedNvmDir=nvmDir.replace(/\\/g,'\\\\').replace(/"/g,'\\"').replace(/\$/g,'\\$').replace(/`/g,'\\`');
+  assert.ok(shellRc.includes(`export NVM_DIR="\${NVM_DIR:-${escapedNvmDir}}"`));
   assert.match(shellRc,/\[ -s "\$NVM_DIR\/nvm\.sh" \] && \. "\$NVM_DIR\/nvm\.sh"/);
+  const defaultResult=runSourcedShell(
+   'LOG_FILE=/dev/null; OS_KIND=linux; SHELL=/bin/bash; ensure_shell_block',
+   {HOME:defaultHome,NVM_DIR:join(defaultHome,'.nvm')}
+  );
+  assert.equal(defaultResult.status,0,defaultResult.stderr);
+  const defaultRc=readFileSync(join(defaultHome,'.bashrc'),'utf8');
+  assert.match(defaultRc,/export NVM_DIR="\$\{NVM_DIR:-\$HOME\/\.nvm\}"/);
  } finally {
   rmSync(home,{recursive:true,force:true});
+  rmSync(defaultHome,{recursive:true,force:true});
  }
 });
 
