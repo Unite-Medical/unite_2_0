@@ -119,6 +119,41 @@ test('custom NVM_DIR is used for nvm sourcing and shell startup',()=>{
  }
 });
 
+test('an already-installed nvm Node version becomes the default',()=>{
+ const home=mkdtempSync(join(tmpdir(),'unite-setup-nvm-default-'));
+ const fakeBin=join(home,'bin');
+ const nvmDir=join(home,'nvm');
+ const nvmLog=join(home,'nvm.log');
+ mkdirSync(fakeBin);
+ mkdirSync(nvmDir);
+ writeFileSync(join(nvmDir,'nvm.sh'),`nvm() {
+  printf 'nvm=%s\\n' "$*" >> "$TEST_NVM_LOG"
+  case "$1" in
+   version) printf 'v24.23.0\\n' ;;
+  esac
+}
+`);
+ writeExecutable(join(fakeBin,'node'),`#!/bin/sh
+case "$1" in
+ -p) printf '24\\n' ;;
+ --version) printf 'v24.23.0\\n' ;;
+esac
+`);
+ try {
+  const result=runSourcedShell(
+   'LOG_FILE=/dev/null; GUI_ENABLED=0; COLOR_ENABLED=0; OS_KIND=linux; SHELL=/bin/bash; node_step; printf "result=%s\\n" "$?"',
+   {HOME:home,NVM_DIR:nvmDir,TEST_NVM_LOG:nvmLog,PATH:`${fakeBin}:${process.env.PATH}`}
+  );
+  assert.equal(result.status,0,result.stderr);
+  assert.match(result.stdout,/result=0/);
+  const nvmLogContents=readFileSync(nvmLog,'utf8');
+  assert.match(nvmLogContents,/nvm=use 24/);
+  assert.match(nvmLogContents,/nvm=alias default 24/);
+ } finally {
+  rmSync(home,{recursive:true,force:true});
+ }
+});
+
 test('run_logged executes the command after its log label',()=>{
  const home=mkdtempSync(join(tmpdir(),'unite-setup-run-logged-'));
  const logPath=join(home,'setup.log');

@@ -1281,6 +1281,9 @@ node_step() {
         if ! run_logged 'Select Node.js version' nvm use "$node_version"; then
           return 1
         fi
+        if ! run_logged 'Set nvm default Node.js version' nvm alias default "$node_version"; then
+          return 1
+        fi
         ;;
     esac
   fi
