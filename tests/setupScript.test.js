@@ -412,7 +412,7 @@ printf 'npm=%s:%s\\n' "$PWD" "$*" >> "$TEST_PATH_LOG"
   );
   assert.equal(result.status,0,result.stderr);
   assert.match(result.stdout,/reuse=1/);
-  assert.ok(result.stdout.includes(`base=${join(home,'workspace')}`));
+  assert.ok(result.stdout.includes(`base=${join(home,'workspace with spaces')}`));
   assert.ok(result.stdout.includes(`path=${repoPath}`));
   assert.ok(result.stdout.includes(`Path: ${repoPath}`));
   assert.ok(result.stdout.includes(`Next: cd ${repoPath.replace(/ /g,'\\ ')} && npm run dev`));
