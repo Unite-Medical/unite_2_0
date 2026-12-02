@@ -931,6 +931,10 @@
     {
       "path": "/api/internal/bi-refresh",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/qbo/receiving-import",
+      "schedule": "*/5 * * * *"
     }
   ],
   "functions": {
@@ -964,6 +968,9 @@
       "maxDuration": 60
     },
     "api/internal/bi-refresh.js": {
+      "maxDuration": 60
+    },
+    "api/qbo/receiving-import.js": {
       "maxDuration": 60
     }
   }

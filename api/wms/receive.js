@@ -1,6 +1,7 @@
 /** Server-authoritative PO receiving. */
 import crypto from 'node:crypto';
 import { handleWmsRoute } from '../_lib/wms.js';
+import { QBO_RECEIVING_SOURCE } from '../_lib/qboReceiving.js';
 import {
   isNotApplicable,
   trackingPolicyForProduct,
@@ -48,6 +49,10 @@ export function planPurchaseOrderReceipt({ po, products = [], body = {}, session
   }
   if (!po) return { ok: false, reason: 'po_not_found' };
   if (po.po_type === 'consignment_settlement' || !['sent', 'partial'].includes(po.status)) return { ok: false, reason: 'po_not_receivable' };
+  if (po.qbo_receiving_hold) return { ok: false, reason: 'qbo_po_on_receiving_hold' };
+  if (po.source === QBO_RECEIVING_SOURCE && body.warehouse_id !== po.warehouse_id) {
+    return { ok: false, reason: 'qbo_po_warehouse_mismatch' };
+  }
   if (po.ap_posting_lock) return { ok: false, reason: 'purchase_order_ap_locked' };
   const ownerType = po.inventory_owner_type || po.owner_type || (po.po_type === 'consignment_inbound' ? 'distributor' : 'unite');
   const ownerOrgId = po.inventory_owner_org_id || po.owner_org_id || null;

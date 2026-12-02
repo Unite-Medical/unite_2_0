@@ -70,20 +70,20 @@ export function AdminPurchaseOrders() {
           label="Purchase orders"
           rows={pos}
           searchPlaceholder="Search PO number, supplier or SKU"
-          searchText={(p) => `${p.id} ${p.vendor_name || ''} ${(p.line_items || []).map((l) => `${l.sku || ''} ${l.name || ''}`).join(' ')}`}
+          searchText={(p) => `${p.id} ${p.doc_number || ''} ${p.vendor_name || ''} ${(p.line_items || []).map((l) => `${l.sku || ''} ${l.name || ''}`).join(' ')}`}
           tabs={[{ id: 'all', label: 'All' }, ...['draft', 'approved', 'sent', 'partial', 'received', 'closed', 'cancelled'].map((st) => ({ id: st, label: st[0].toUpperCase() + st.slice(1), filter: (p) => p.status === st }))]}
           filters={[{ id: 'vendor', label: 'Supplier', value: (p) => p.vendor_name }, { id: 'response', label: 'Supplier reply', value: (p) => p.vendor_response, format: (v) => v.replace(/_/g, ' ') }]}
           defaultSort={{ id: 'created', dir: 'desc' }}
           rowHref={(p) => `/admin/purchase-orders/${p.id}`}
           empty={<EmptyState icon={Truck} title="No purchase orders yet" description="Create one for a supplier, or draft them from replenishment suggestions." action={<ButtonLink variant="primary" to="/admin/purchase-orders/new"><Plus className="h-4 w-4"/>Create purchase order</ButtonLink>}/>}
           columns={[
-            { id: 'po', header: 'PO', accessor: 'id', cell: (p) => <Link className="font-mono font-semibold text-ink hover:text-brand" to={`/admin/purchase-orders/${p.id}`}>{p.id}</Link> },
+            { id: 'po', header: 'PO', accessor: (p) => p.doc_number || p.id, cell: (p) => <Link className="font-mono font-semibold text-ink hover:text-brand" to={`/admin/purchase-orders/${p.id}`}>{p.doc_number || p.id}</Link> },
             { id: 'vendor', header: 'Supplier', accessor: 'vendor_name', cell: (p) => <><div className="font-medium">{p.vendor_name}</div>{p.vendor_response && <div className="text-xs capitalize text-ink-2">{p.vendor_response.replace(/_/g, ' ')}</div>}</> },
             { id: 'created', header: 'Created', accessor: 'created_at', cell: (p) => (p.created_at ? fmt.date(p.created_at) : '—') },
             { id: 'lines', header: 'Lines', align: 'right', sortValue: (p) => p.line_items?.length || 0 },
             { id: 'received', header: 'Received / ordered', align: 'right', sortValue: (p) => { const g = purchaseOrders.progress(p.id); return g?.ordered ? g.received / g.ordered : 0; }, cell: (p) => { const g = purchaseOrders.progress(p.id) || { ordered: 0, received: 0 }; return <span className="font-mono">{g.received}/{g.ordered}</span>; } },
             { id: 'total', header: 'Total', align: 'right', accessor: 'total_cost', cell: (p) => (p.total_cost == null ? <span className="text-warn">Needs costs</span> : <span className="font-mono">{fmt.money(p.total_cost, { cents: false })}</span>) },
-            { id: 'status', header: 'Status', accessor: 'status', cell: (p) => <StatusBadge value={p.status}/> },
+            { id: 'status', header: 'Status', accessor: 'status', cell: (p) => p.qbo_receiving_hold ? <span className="text-warn">QuickBooks PO on hold</span> : <StatusBadge value={p.status}/> },
             { id: 'actions', header: '', sortable: false, cell: (p) => <RowActions p={p} busy={busy} act={act} sendPurchaseOrder={sendPurchaseOrder}/> },
           ]}
         />

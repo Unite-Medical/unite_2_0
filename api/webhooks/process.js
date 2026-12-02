@@ -25,6 +25,7 @@ export default async function handler(req, res) {
       if (!live.ok) return sendJson(res, live.reason === 'authentication_required' ? 401 : 403, { error: live.reason });
     }
     const candidates = await sql`SELECT id,data FROM um_rows WHERE tbl='webhook_events' AND deleted=false
+      AND (data->>'source' IS DISTINCT FROM 'qbo' OR data->>'type' IS DISTINCT FROM 'purchase_order.emailed')
       AND (data->>'status' IN ('pending','retry')
         OR (data->>'status'='in_flight' AND COALESCE((data->>'claimed_at')::timestamptz,to_timestamp(0))<now()-interval '15 minutes'))
       ORDER BY updated_at ASC LIMIT 50`;

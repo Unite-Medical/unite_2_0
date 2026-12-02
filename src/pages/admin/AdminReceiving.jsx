@@ -29,7 +29,7 @@ export function AdminReceiving() {
   const products = db.useTable('products');
   // Subscribe to the ledger so the reconciliation panel re-renders on every receipt.
   const movements = db.useTable('stock_movements');
-  const openPos = useMemo(() => pos.filter((p) => p.status === 'sent' || p.status === 'partial'), [pos]);
+  const openPos = useMemo(() => pos.filter((p) => ['sent','partial'].includes(p.status) && !p.qbo_receiving_hold), [pos]);
 
   const [params] = useSearchParams();
   const [poId, setPoId] = useState(params.get('po') || '');
@@ -47,7 +47,7 @@ export function AdminReceiving() {
   const scanRef = useRef(null);
 
   const po = poId ? db.get('purchase_orders', poId) : null;
-  const receivable=!!po&&['sent','partial'].includes(po.status);
+  const receivable=!!po&&['sent','partial'].includes(po.status)&&!po.qbo_receiving_hold;
 
   // Live reconciliation for the selected PO. Recomputes whenever the ledger
   // (stock_movements) changes — reconcilePO reads the ledger for received truth.
@@ -133,6 +133,7 @@ export function AdminReceiving() {
   async function post() {
     if (queue.length === 0) return;
     if (!poId) { setMsg({ kind: 'err', text: 'A purchase order is required.' }); return; }
+    if (po?.qbo_receiving_hold) { setMsg({ kind: 'err', text: 'This QuickBooks PO needs review before receiving. Contact your manager.' }); return; }
     if (!canReceive) { setMsg({ kind: 'err', text: 'Your role cannot post receipts.' }); return; }
     setBusy(true);
     try {
@@ -167,8 +168,8 @@ export function AdminReceiving() {
               <label style={LABEL}>Open purchase order</label>
               <select aria-label="Open purchase order" disabled={queue.length>0||busy} value={poId} onChange={(e) => { setPoId(e.target.value); setPending(null); setQueue([]); setReceiptKey(newReceiptKey()); }} style={INPUT}>
                 <option value="">Select an open purchase order…</option>
-                {po&&!receivable&&<option value={po.id} disabled>{po.id} · {po.status} · receiving complete</option>}
-                {openPos.map((p) => <option key={p.id} value={p.id}>{p.id} · {p.vendor_name} ({p.status})</option>)}
+                {po&&!receivable&&<option value={po.id} disabled>{po.doc_number||po.id} · {po.qbo_receiving_hold?'QuickBooks PO on hold':`${po.status} · receiving complete`}</option>}
+                {openPos.map((p) => <option key={p.id} value={p.id}>{p.doc_number||p.id} · {p.vendor_name} ({p.status})</option>)}
               </select>
             </div>
             <div>
@@ -266,7 +267,7 @@ export function AdminReceiving() {
         {po && recon && recon.ok && (
           <>
             <div style={{ height: 14 }} />
-            <AdminCard title={`4. Check against ${po.id}`}>
+            <AdminCard title={`4. Check against ${po.doc_number||po.id}`}>
               <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap', marginBottom: 14 }}>
                 <Stat label="ORDERED" value={recon.totals.ordered} />
                 <Stat label="RECEIVED" value={recon.totals.received} />
