@@ -46,6 +46,7 @@ const ERRORS = {
   existing_allocation_needs_reconciliation:'Stock was already reserved for the whole order. Reconcile that reservation before splitting it.',
   shipment_already_released:'This shipment was already released. Refresh to see its current step.',
   allocation_shortfall:'There is not enough available stock for this shipment.',
+  case_stock_reconciliation_required:'The case and pack balances require reconciliation before stock can be released.',
   owner_allocation_shortfall:'There is not enough eligible stock belonging to this inventory owner.',
   lot_allocation_shortfall:'The eligible lot quantities do not cover this shipment. Reconcile stock first.',
   carrier_label_evidence_required:'Enter the carrier, tracking number, and issued label reference after stock is reserved.',

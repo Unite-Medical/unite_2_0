@@ -1,6 +1,7 @@
 /** Product-configured lot, expiration, serial, and UDI capture policy. */
 
 import { db } from './db.js';
+import { casePackForSku } from './wms/stockUnits.js';
 
 const LEVELS = new Set(['not_tracked', 'optional', 'required']);
 const NOT_APPLICABLE = /^(?:n\/?a|not[ _-]?applicable)$/i;
@@ -17,9 +18,10 @@ function normalizeLevel(value, requiredFlag = false, trackedFlag = false) {
 }
 
 export function trackingPolicyForProduct(source = {}) {
+  const lotTrackedPack = Boolean(casePackForSku(source.sku));
   return {
-    lot: normalizeLevel(source.lot_tracking, source.lot_required, source.track_lot),
-    expiration: normalizeLevel(source.expiration_tracking, source.expiration_required, source.track_expiration),
+    lot: normalizeLevel(source.lot_tracking, lotTrackedPack || source.lot_required, source.track_lot),
+    expiration: normalizeLevel(source.expiration_tracking, lotTrackedPack || source.expiration_required, source.track_expiration),
     serial: normalizeLevel(source.serial_tracking, source.serial_required, source.track_serial),
     udi: normalizeLevel(source.udi_tracking, source.udi_required, source.track_udi),
   };
@@ -28,7 +30,7 @@ export function trackingPolicyForProduct(source = {}) {
 export function trackingPolicyForSku(sku) {
   const product = db.list('products', { where: { sku } })[0] || null;
   const variant = db.list('product_variants', { where: { sku } })[0] || null;
-  return trackingPolicyForProduct(variant || product || {});
+  return trackingPolicyForProduct({ ...(variant || product || {}), sku });
 }
 
 export function validateTrackingFields(sku, values = {}) {
