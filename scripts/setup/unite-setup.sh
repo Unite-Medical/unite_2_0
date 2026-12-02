@@ -1311,7 +1311,7 @@ node_step() {
 
 normalize_origin() {
   local remote=$1
-  remote=$(printf '%s' "$remote" | sed -E 's#^https://github.com/##; s#^http://github.com/##; s#^git@github.com:##; s#^ssh://git@github.com/##; s#\.git$##' | tr '[:upper:]' '[:lower:]')
+  remote=$(printf '%s' "$remote" | sed -E 's#^https://github.com/##; s#^git@github.com:##; s#^ssh://git@github.com/##; s#\.git$##' | tr '[:upper:]' '[:lower:]')
   printf '%s\n' "$remote"
 }
 

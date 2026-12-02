@@ -71,6 +71,17 @@ exit 1
  }
 });
 
+test('plain-HTTP GitHub origins do not normalize as trusted repository origins',()=>{
+ const result=runSourcedShell(
+  "printf 'https=%s\\nhttp=%s\\n' " +
+  '"$(normalize_origin "https://github.com/Unite-Medical/unite_2_0.git")" ' +
+  '"$(normalize_origin "http://github.com/Unite-Medical/unite_2_0.git")"'
+ );
+ assert.equal(result.status,0,result.stderr);
+ assert.match(result.stdout,/https=unite-medical\/unite_2_0/);
+ assert.match(result.stdout,/http=http:\/\/github\.com\/unite-medical\/unite_2_0/);
+});
+
 test('--yes continues when the global Git identity is unset',()=>{
  const home=mkdtempSync(join(tmpdir(),'unite-setup-identity-'));
  try {
