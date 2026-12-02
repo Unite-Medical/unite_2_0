@@ -14,6 +14,7 @@ import { db } from '../../lib/db.js';
 import { fmt } from '../../lib/format.js';
 import { useViewport } from '../../lib/viewport.js';
 import { processDue, replayEvent, busStats } from '../../lib/webhookBus.js';
+import { drainWebhookEvents } from '../../lib/webhookBridge.js';
 import { DataTable } from '../../components/ui/data-table.jsx';
 import { Button } from '../../components/ui/button.jsx';
 import { StatusBadge } from '../../components/ui/status-badge.jsx';
@@ -42,11 +43,25 @@ export function AdminWebhooks() {
     setBusy(null);
   }
 
-  async function handleReplay(id) {
-    setBusy(id);
-    await replayEvent(id);
-    setNotice(`Replayed event ${id}.`);
-    setBusy(null);
+  async function handleReplay(event) {
+    setBusy(event.id);
+    try {
+      if (event.source === 'qbo') {
+        const response = await fetch('/api/qbo/receiving-import', { method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event_id: event.id }) });
+        const result = await response.json();
+        if (!response.ok || !result.ok || result.skipped) throw new Error('QuickBooks purchase order import could not be queued.');
+        await drainWebhookEvents();
+        setNotice('QuickBooks purchase order import queued.');
+      } else {
+        await replayEvent(event.id);
+        setNotice(`Replayed event ${event.id}.`);
+      }
+    } catch (error) {
+      setNotice(error.message);
+    } finally {
+      setBusy(null);
+    }
   }
 
   const btn = (primary) => ({
@@ -107,7 +122,7 @@ export function AdminWebhooks() {
               { id: 'attempts', header: 'Attempts', align: 'right', accessor: 'attempts' },
               { id: 'error', header: 'Last error', accessor: 'last_error', className: 'max-w-52 truncate text-warn' },
               { id: 'received', header: 'Received', accessor: 'received_at', cell: (e) => <span className="text-xs text-ink-3">{fmt.ago(e.received_at)}</span> },
-              { id: 'actions', header: '', sortable: false, cell: (e) => (e.status === 'dead' || e.status === 'failed') && <Button size="sm" onClick={() => handleReplay(e.id)} disabled={busy === e.id}>{busy === e.id ? 'Replaying…' : 'Replay'}</Button> },
+              { id: 'actions', header: '', sortable: false, cell: (e) => (e.status === 'dead' || e.status === 'failed') && <Button size="sm" onClick={() => handleReplay(e)} disabled={busy === e.id}>{busy === e.id ? 'Replaying…' : 'Replay'}</Button> },
             ]}
           />
         </div>

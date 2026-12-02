@@ -20,17 +20,19 @@ export default async function handler(req, res) {
     const profile = profileRows[0]?.data;
     const live = authorizeLiveProfile(session, profile, { roles: ['admin', 'warehouse_manager', 'warehouse_operator'] });
     if (!live.ok) return sendJson(res, 403, { error: live.reason });
+    const poOnly = new URL(req.url || '/', 'https://local').searchParams.get('view') === 'purchase_orders';
     const [poRows, productRows, movementRows] = await Promise.all([
-      sql`SELECT data FROM um_rows WHERE tbl='purchase_orders' AND deleted=false`,
-      sql`SELECT data FROM um_rows WHERE tbl='products' AND deleted=false`,
-      sql`SELECT data FROM um_rows WHERE tbl='stock_movements' AND deleted=false AND data->>'reason'='receipt'`,
+      sql`SELECT data FROM um_rows WHERE tbl='purchase_orders' AND deleted=false AND data->>'status' IN ('sent','partial')`,
+      poOnly ? [] : sql`SELECT data FROM um_rows WHERE tbl='products' AND deleted=false`,
+      poOnly ? [] : sql`SELECT data FROM um_rows WHERE tbl='stock_movements' AND deleted=false AND data->>'reason'='receipt'`,
     ]);
     const purchaseOrders = poRows.map((row) => row.data)
       .filter((po) => ['sent', 'partial'].includes(po.status) && po.po_type !== 'consignment_settlement')
       .map((po) => ({
-        ...pick(po, ['id', 'vendor_name', 'status', 'warehouse_id', 'receiving_revision', 'last_receipt_id', 'last_received_at', 'created_at', 'updated_at']),
+        ...pick(po, ['id', 'doc_number', 'vendor_name', 'status', 'warehouse_id', 'qbo_receiving_hold', 'receiving_revision', 'last_receipt_id', 'last_received_at', 'created_at', 'updated_at']),
         line_items: (po.line_items || []).map((line) => pick(line, ['sku', 'name', 'qty', 'received_qty', 'accepted_qty', 'vendor_backorder_qty', 'last_received_at'])),
       }));
+    if (poOnly) return sendJson(res, 200, { purchase_orders: purchaseOrders });
     const poIds = new Set(purchaseOrders.map((po) => po.id));
     const products = productRows.map((row) => pick(row.data, [
       'id', 'sku', 'name', 'upc', 'gtin', 'lot_tracking', 'lot_required', 'expiration_tracking',
