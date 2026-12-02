@@ -1265,8 +1265,6 @@ node_step() {
   node_version=$NODE_MAJOR_DEFAULT
   if [ -n "$REPO_ROOT" ] && [ -f "$REPO_ROOT/.nvmrc" ]; then
     node_version=$(tr -d '[:space:]' < "$REPO_ROOT/.nvmrc")
-  elif [ -f "$PWD/.nvmrc" ]; then
-    node_version=$(tr -d '[:space:]' < "$PWD/.nvmrc")
   fi
   if [ -z "$node_version" ]; then
     node_version=$NODE_MAJOR_DEFAULT

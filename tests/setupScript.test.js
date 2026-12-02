@@ -158,6 +158,43 @@ esac
  }
 });
 
+test('an unrelated working-directory nvmrc does not override the project default',()=>{
+ const home=mkdtempSync(join(tmpdir(),'unite-setup-unrelated-nvmrc-'));
+ const fakeBin=join(home,'bin');
+ const nvmDir=join(home,'nvm');
+ const unrelated=join(home,'unrelated');
+ const nvmLog=join(home,'nvm.log');
+ mkdirSync(fakeBin);
+ mkdirSync(nvmDir);
+ mkdirSync(unrelated);
+ writeFileSync(join(unrelated,'.nvmrc'),'18\n');
+ writeFileSync(join(nvmDir,'nvm.sh'),`nvm() {
+  printf 'nvm=%s\\n' "$*" >> "$TEST_NVM_LOG"
+  case "$1" in
+   version) printf 'v24.23.0\\n' ;;
+  esac
+}
+`);
+ writeExecutable(join(fakeBin,'node'),`#!/bin/sh
+case "$1" in
+ -p) printf '24\\n' ;;
+ --version) printf 'v24.23.0\\n' ;;
+esac
+`);
+ try {
+  const result=runSourcedShell(
+   'REPO_ROOT="$HOME/project"; cd "$HOME/unrelated"; LOG_FILE=/dev/null; GUI_ENABLED=0; COLOR_ENABLED=0; OS_KIND=linux; SHELL=/bin/bash; node_step',
+   {HOME:home,NVM_DIR:nvmDir,TEST_NVM_LOG:nvmLog,PATH:`${fakeBin}:${process.env.PATH}`}
+  );
+  assert.equal(result.status,0,result.stderr);
+  const nvmLogContents=readFileSync(nvmLog,'utf8');
+  assert.match(nvmLogContents,/nvm=version 24/);
+  assert.doesNotMatch(nvmLogContents,/nvm=version 18/);
+ } finally {
+  rmSync(home,{recursive:true,force:true});
+ }
+});
+
 test('run_logged executes the command after its log label',()=>{
  const home=mkdtempSync(join(tmpdir(),'unite-setup-run-logged-'));
  const logPath=join(home,'setup.log');
