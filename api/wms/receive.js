@@ -1,6 +1,7 @@
 /** Server-authoritative PO receiving. */
 import crypto from 'node:crypto';
 import { handleWmsRoute } from '../_lib/wms.js';
+import { casePackForSku, hasVerifiedPackLot, stockUnitForSku } from '../../src/lib/wms/stockUnits.js';
 import { QBO_RECEIVING_SOURCE } from '../_lib/qboReceiving.js';
 import {
   isNotApplicable,
@@ -32,7 +33,7 @@ export function validateReceiveAgainstPurchaseOrder(po, body = {}, product = {},
   if (po.po_type === 'consignment_settlement' || !['sent', 'partial'].includes(po.status)) return { ok: false, reason: 'po_not_receivable' };
   const line = (po.line_items || []).find((candidate) => candidate.sku === body.sku);
   if (!line) return { ok: false, reason: 'sku_not_on_po', sku: body.sku };
-  const policy = trackingPolicyForProduct(product);
+  const policy = trackingPolicyForProduct({ ...product, sku: body.sku });
   const tracking = validateTrackingCapture(body.sku, policy, { ...body, actor_id: actorId });
   if (!tracking.ok) return tracking;
   const accepted = number(line.accepted_qty ?? line.received_qty);
@@ -72,12 +73,19 @@ export function planPurchaseOrderReceipt({ po, products = [], body = {}, session
     const line = { ...raw, sku: String(raw?.sku || '').trim(), qty: Number(raw?.qty) };
     if (!line.sku) return { ok: false, reason: 'missing_sku' };
     if (!Number.isInteger(line.qty) || line.qty <= 0) return { ok: false, reason: 'invalid_qty', sku: line.sku };
-    const product = products.find((candidate) => candidate.sku === line.sku || candidate.id === line.sku);
+    const stockUnit = ownerType === 'unite' ? stockUnitForSku(line.sku) : { sku: line.sku, unitsPerSaleUnit: 1 };
+    const stockQuantity = line.qty * stockUnit.unitsPerSaleUnit;
+    if (!Number.isSafeInteger(stockQuantity)) return { ok: false, reason: 'invalid_qty', sku: line.sku };
+    const product = products.find((candidate) => candidate.sku === line.sku || candidate.id === line.sku)
+      || products.find((candidate) => candidate.sku === stockUnit.sku && candidate.variants?.some(variant => variant.sku === line.sku));
     if (!product) return { ok: false, reason: 'product_not_found', sku: line.sku };
     const result = validateReceiveAgainstPurchaseOrder(po, line, product, actorId);
     if (!result.ok && result.reason !== 'overage_requires_manager') return result;
+    if (casePackForSku(line.sku) && !hasVerifiedPackLot({ ...line, expiration_date: String(line.expiration_date).trim() })) {
+      return { ok: false, reason: 'verified_lot_and_expiration_required', sku: line.sku };
+    }
     totalsBySku.set(line.sku, (totalsBySku.get(line.sku) || 0) + line.qty);
-    validated.push({ input: line, product, po_line: result.line, policy: result.policy });
+    validated.push({ input: line, po_line: result.line, stockUnit, stockQuantity });
   }
 
   for (const [sku, quantity] of totalsBySku) {
@@ -119,7 +127,7 @@ export function planPurchaseOrderReceipt({ po, products = [], body = {}, session
   const lots = [];
   const movements = [];
   const scanEvents = [];
-  validated.forEach(({ input, po_line: poLine }, index) => {
+  validated.forEach(({ input, po_line: poLine, stockUnit, stockQuantity }, index) => {
     const lotNumber = String(input.lot_number).trim();
     const expirationNotApplicable = isNotApplicable(input.expiration_date);
     const normalizedExpiration = expirationNotApplicable ? null : String(input.expiration_date).trim();
@@ -129,9 +137,10 @@ export function planPurchaseOrderReceipt({ po, products = [], body = {}, session
       reason: input.not_applicable_reason,
       attested_at: occurredAt,
     } : null;
-    const lotId = stableId('lot', `${input.sku}:${ownerType}:${ownerOrgId || 'unite'}:${body.warehouse_id}:${lotNumber}:${normalizedExpiration || 'NA'}`);
+    const lotId = stableId('lot', `${stockUnit.sku}:${ownerType}:${ownerOrgId || 'unite'}:${body.warehouse_id}:${lotNumber}:${normalizedExpiration || 'NA'}`);
+    const unitCost = number(poLine.cost) / stockUnit.unitsPerSaleUnit;
     lots.push({
-      id: lotId, product_sku: input.sku, lot_number: lotNumber,
+      id: lotId, product_sku: stockUnit.sku, lot_number: lotNumber,
       expiration_date: normalizedExpiration,
       expiration_not_applicable: expirationNotApplicable,
       traceability_attestation: attestation,
@@ -139,9 +148,9 @@ export function planPurchaseOrderReceipt({ po, products = [], body = {}, session
       owner_type: ownerType,
       owner_org_id: ownerOrgId,
       bin_id: input.bin_id || null,
-      qty_received: input.qty,
-      qty_remaining: input.qty,
-      unit_cost: number(poLine.cost),
+      qty_received: stockQuantity,
+      qty_remaining: stockQuantity,
+      unit_cost: unitCost,
       received_at: occurredAt,
       received_from_shipment: po.id,
       received_by: actorId,
@@ -149,18 +158,19 @@ export function planPurchaseOrderReceipt({ po, products = [], body = {}, session
     movements.push({
       id: `${receiptId}-movement-${index + 1}`,
       occurred_at: occurredAt,
-      product_sku: input.sku,
-      sku: input.sku,
+      product_sku: stockUnit.sku,
+      sku: stockUnit.sku,
+      ...(stockUnit.unitsPerSaleUnit > 1 ? { ordered_sku: input.sku, ordered_qty: input.qty } : {}),
       warehouse_id: body.warehouse_id,
       owner_type: ownerType,
       owner_org_id: ownerOrgId,
       bin_id: input.bin_id || null,
       lot_id: lotId,
-      qty_delta: input.qty,
+      qty_delta: stockQuantity,
       reason: 'receipt',
       ref_type: 'purchase_order',
       ref_id: po.id,
-      unit_cost: number(poLine.cost),
+      unit_cost: unitCost,
       actor_id: actorId,
       idempotency_key: `${body.idempotency_key}:${index + 1}`,
       note: `Receive lot ${lotNumber}`,
@@ -197,9 +207,12 @@ export function planPurchaseOrderReceipt({ po, products = [], body = {}, session
     owner_org_id: ownerOrgId,
     status: 'accepted',
     idempotency_key: body.idempotency_key,
-    lines: movements.map((movement) => ({
-      sku: movement.sku, qty: movement.qty_delta, lot_id: movement.lot_id,
-      unit_cost: movement.unit_cost,
+    lines: validated.map(({ input, po_line: poLine, stockUnit, stockQuantity }, index) => ({
+      sku: input.sku,
+      qty: input.qty,
+      lot_id: movements[index].lot_id,
+      ...(stockUnit.unitsPerSaleUnit > 1 ? { inventory_sku: stockUnit.sku, inventory_qty: stockQuantity } : {}),
+      unit_cost: number(poLine.cost),
     })),
     received_by: actorId,
     received_at: occurredAt,
@@ -213,7 +226,7 @@ export function planPurchaseOrderReceipt({ po, products = [], body = {}, session
     lots,
     movements,
     scan_events: scanEvents,
-    received: movements.reduce((sum, movement) => sum + movement.qty_delta, 0),
+    received: receipt.lines.reduce((sum, line) => sum + line.qty, 0),
   };
 }
 
@@ -267,7 +280,11 @@ export default function handler(req, res) {
       await sql`DELETE FROM um_rows WHERE tbl='receipt_locks' AND id=${plan.receipt.id} AND data->>'nonce'=${nonce}`;
       return { ok: false, reason: 'purchase_order_changed_retry' };
     }
-    const inventoryRows = await sql`SELECT data FROM um_rows WHERE tbl='inventory' AND deleted=false AND data->>'warehouse_id'=${String(body.warehouse_id)}`;
+    const receivedLotIds = [...new Set(plan.lots.map(lot => lot.id))];
+    const [inventoryRows, lotRows] = await Promise.all([
+      sql`SELECT data FROM um_rows WHERE tbl='inventory' AND deleted=false AND data->>'warehouse_id'=${String(body.warehouse_id)}`,
+      sql`SELECT data FROM um_rows WHERE tbl='lots' AND deleted=false AND id=ANY(${receivedLotIds}::text[])`,
+    ]);
     const receivedSkus = new Set(plan.movements.map((movement) => movement.sku));
     return {
       ok: true,
@@ -276,7 +293,7 @@ export default function handler(req, res) {
       po_status: plan.updated_po.status,
       events: plan.scan_events.length,
       updated_po: plan.updated_po,
-      lots: plan.lots,
+      lots: lotRows.map(row => row.data),
       movements: plan.movements,
       scan_events: plan.scan_events,
       inventory: inventoryRows.map((row) => row.data).filter((row) => receivedSkus.has(row.sku)

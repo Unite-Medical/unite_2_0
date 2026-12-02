@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { casePackForSku } from "../../src/lib/wms/stockUnits.js";
 import {
   trackingPolicyForProduct,
   validateTrackingCapture,
@@ -84,25 +85,34 @@ export function parseWarehouseBarcode(raw) {
   };
 }
 export function mobileProduct(p) {
+  const casePack = casePackForSku(p.sku);
+  const configuredCaseSize = casePack && (p.sku === casePack.packSku ? casePack.packsPerCase : 1);
   return {
     id: p.id,
     sku: p.sku,
     name: p.name || p.title || p.sku,
     barcode: p.barcode || p.upc || p.gtin || "",
-    units_per_case:
+    units_per_case: configuredCaseSize || (
       whole(Number(p.units_per_case)) && Number(p.units_per_case) > 0
         ? Number(p.units_per_case)
-        : null,
+        : null),
     pack_verified:
-      p.pack_verified === true || p.pack_conversion_verified === true,
+      Boolean(casePack) || p.pack_verified === true || p.pack_conversion_verified === true,
     policy: trackingPolicyForProduct(p),
   };
 }
+export function catalogCaseVariants(products) {
+  return products.flatMap(product => (product.variants || [])
+    .filter(variant => casePackForSku(variant.sku)?.caseSku === variant.sku
+      && !products.some(row => row.sku === variant.sku))
+    .map(variant => ({ ...product, ...variant, id: variant.id || variant.sku })));
+}
+
 export function resolveMobileBarcode(raw, products = [], variants = []) {
   const parsed = parseWarehouseBarcode(raw);
   if (!parsed.ok) return parsed;
   const code = gtin(parsed.code),
-    rows = [...products, ...variants];
+    rows = [...products, ...variants, ...catalogCaseVariants(products)];
   const matches = rows.filter(
     (p) =>
       text(p.sku) === text(raw) ||
@@ -133,6 +143,8 @@ export function quantityFrom(body, product) {
     return fail("whole_cases_and_eaches_required");
   if (cases > 0 && (!whole(factor) || factor < 1))
     return fail("case_size_required");
+  if (cases > 0 && casePackForSku(product.sku) && factor !== product.units_per_case)
+    return fail("verified_case_size_mismatch");
   if (
     cases > 0 &&
     !(product.pack_verified && factor === product.units_per_case) &&
