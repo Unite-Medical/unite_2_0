@@ -42,10 +42,13 @@ test('setup script passes bash syntax validation',()=>{
 test('GitHub App tokens without user profiles are reported as read-only access',()=>{
  const fakeBin=mkdtempSync(join(tmpdir(),'unite-setup-gh-'));
  const fakeGh=join(fakeBin,'gh');
+ const ghLog=join(fakeBin,'gh-calls.log');
  writeExecutable(fakeGh,`#!/bin/sh
 case "$1:$2" in
  auth:status)
-  [ "$3:$4:$5" = '--active:--hostname:github.com' ] || exit 2
+  printf '%s %s %s\\n' "$3" "$4" "$5" >> "$TEST_GH_LOG"
+  if [ "$3:$4:$5" = '--active:--hostname:github.com' ]; then exit 1; fi
+  [ "$3:$4" = '--hostname:github.com' ] || exit 2
   exit 0
   ;;
  auth:setup-git) exit 0 ;;
@@ -57,13 +60,18 @@ exit 1
  try {
   const result=runSourcedShell(
    'LOG_FILE=/dev/null; GUI_ENABLED=0; COLOR_ENABLED=0; github_sign_in_step; code=$?; printf "result=%s\\nlogin=%s\\naccess=%s\\n" "$code" "$GITHUB_LOGIN" "$GITHUB_ACCESS"',
-   {GH_TOKEN:'test-app-token',PATH:`${fakeBin}:${process.env.PATH}`}
+   {GH_TOKEN:'test-app-token',TEST_GH_LOG:ghLog,PATH:`${fakeBin}:${process.env.PATH}`}
   );
   assert.equal(result.status,0,result.stderr);
   assert.match(result.stdout,/result=0/);
   assert.match(result.stdout,/login=GitHub token \(no user profile\)/);
   assert.match(result.stdout,/access=read-only/);
   assert.doesNotMatch(result.stdout,/test-app-token/);
+  const ghCalls=readFileSync(ghLog,'utf8');
+  assert.match(ghCalls,/--active --hostname github\.com/);
+  assert.match(ghCalls,/--hostname github\.com/);
+  assert.match(script,/if ui_spin 'Check GitHub authentication' gh_authenticated; then/);
+  assert.match(script,/if gh_authenticated; then\s+GITHUB_LOGIN=/);
   const pushResult=runSourcedShell(
    'LOG_FILE=/dev/null; GITHUB_ACCESS=$(github_repository_access); printf "access=%s\\n" "$GITHUB_ACCESS"',
    {TEST_PUSH:'true',PATH:`${fakeBin}:${process.env.PATH}`}

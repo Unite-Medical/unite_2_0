@@ -1097,9 +1097,14 @@ github_repository_access() {
   fi
 }
 
+gh_authenticated() {
+  gh auth status --active --hostname github.com >/dev/null 2>&1 ||
+    gh auth status --hostname github.com >/dev/null 2>&1
+}
+
 github_sign_in_step() {
   local access
-  if ui_spin 'Check GitHub authentication' bash -c 'gh auth status --active --hostname github.com'; then
+  if ui_spin 'Check GitHub authentication' gh_authenticated; then
     :
   elif [ -n "${GH_TOKEN-}" ]; then
     access=$(github_repository_access)
@@ -1880,7 +1885,7 @@ doctor_mode() {
       ui_warn "GitHub CLI is missing or older than 2.40 ($gh_version)."
       doctor_warnings=1
     fi
-    if gh auth status --active --hostname github.com >/dev/null 2>&1; then
+    if gh_authenticated; then
       GITHUB_LOGIN=$(gh_api_quiet user -q .login || true)
       if [ -z "$GITHUB_LOGIN" ] && [ -n "${GH_TOKEN-}" ]; then
         GITHUB_LOGIN='GitHub token (no user profile)'
