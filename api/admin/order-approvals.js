@@ -2,27 +2,34 @@ import crypto from 'node:crypto';
 import { neon } from '@neondatabase/serverless';
 import { authorizeLiveRequest } from '../_lib/auth.js';
 import { readRawBody,sendJson } from '../_lib/http.js';
-import { isOrderApprover,planOrderApproval } from '../_lib/orderApproval.js';
+import { isDamonApprovedJacobeNet30,isOrderApprover,planOrderApproval } from '../_lib/orderApproval.js';
 import { syncOrderAccounting } from '../_lib/orderAccounting.js';
+import { releasePaidOrder } from '../_lib/orderLifecycle.js';
 const STAFF=['admin','sales','sales_manager','customer_service','warehouse_operator','warehouse_manager','finance','sourcing','sourcing_manager'];
 export function summarizeApprovalOrder(o,items=[]){
  return {id:o.id,number:o.source_order_number||o.id,customer_name:o.customer_name||'',total:Number(o.total)||0,status:o.status,po_number:o.po_number||'',approval:o.approval||null,created_at:o.created_at,
   lines:items.filter(i=>i.order_id===o.id).map(i=>({sku:i.sku||i.inventory_sku||'',name:i.name||i.title||i.sku||'',quantity:Number(i.qty??i.quantity)||0}))};
 }
-export default async function handler(req,res){
+export function createOrderApprovalHandler({
+ getSql=()=>process.env.DATABASE_URL ? neon(process.env.DATABASE_URL) : null,
+ authorize=authorizeLiveRequest,
+ syncAccounting=syncOrderAccounting,
+ releaseOrder=releasePaidOrder,
+}={}){
+ return async function handler(req,res){
  res.setHeader('Cache-Control','no-store, private');
  if(!['GET','POST'].includes(req.method))return sendJson(res,405,{error:'method_not_allowed'});
- if(!process.env.DATABASE_URL)return sendJson(res,503,{error:'not_configured'});
- const sql=neon(process.env.DATABASE_URL);
+ const sql=getSql();
+ if(!sql)return sendJson(res,503,{error:'not_configured'});
  try{
   if(req.method==='GET'){
-   const live=await authorizeLiveRequest(req,sql,{roles:STAFF});if(!live.ok)return sendJson(res,403,{error:live.reason});
+   const live=await authorize(req,sql,{roles:STAFF});if(!live.ok)return sendJson(res,403,{error:live.reason});
    const rows=await sql`SELECT data FROM um_rows WHERE tbl='orders' AND deleted=false AND data->'approval'->>'requested_at' IS NOT NULL AND (data->'approval'->>'status'='pending' OR updated_at>now()-interval '14 days') ORDER BY data->'approval'->>'requested_at' DESC LIMIT 200`;
    const orders=rows.map(r=>r.data),ids=orders.map(o=>o.id);
    const items=ids.length?(await sql`SELECT data FROM um_rows WHERE tbl='order_items' AND deleted=false AND data->>'order_id'=ANY(${ids})`).map(r=>r.data):[];
    return sendJson(res,200,{ok:true,can_approve:isOrderApprover(live.session),orders:orders.map(o=>summarizeApprovalOrder(o,items))});
   }
-  const live=await authorizeLiveRequest(req,sql,{roles:['admin','finance']});if(!live.ok)return sendJson(res,403,{error:live.reason});
+  const live=await authorize(req,sql,{roles:['admin','finance']});if(!live.ok)return sendJson(res,403,{error:live.reason});
   const body=JSON.parse((await readRawBody(req)).toString('utf8'));
   const rows=await sql`SELECT data FROM um_rows WHERE tbl='orders' AND id=${String(body.order_id||'')} AND deleted=false`;
   const before=rows[0]?.data;const plan=planOrderApproval({order:before,actor:live.session,action:body.action,reason:body.reason});
@@ -41,8 +48,21 @@ export default async function handler(req,res){
    ]:[]),
   ]);
   if(!result[0]?.length)return sendJson(res,409,{error:'order_changed_review_again'});
+  let warehouseRelease=null;
   let accounting=null;
-  if(plan.wasPending&&approved){try{accounting=await syncOrderAccounting(sql,before.id);}catch{accounting={status:'retry_required'};}}
-  return sendJson(res,200,{ok:true,approval:plan.approval,accounting});
+  if(plan.wasPending&&approved){
+   if(isDamonApprovedJacobeNet30(plan.order)){
+    try{
+     const options={actorId:live.session.user_id,approvedStaffNet30:true};
+     let release=await releaseOrder(sql,before.id,options);
+     if(release.reason==='inventory_changed_retry')release=await releaseOrder(sql,before.id,options);
+     warehouseRelease=release.ok?{status:'released'}:{status:'needs_review',reason:release.reason};
+    }catch{warehouseRelease={status:'needs_review',reason:'warehouse_release_unavailable'};}
+   }
+   try{accounting=await syncAccounting(sql,before.id);}catch{accounting={status:'retry_required'};}
+  }
+  return sendJson(res,200,{ok:true,approval:plan.approval,accounting,warehouse_release:warehouseRelease});
  }catch{return sendJson(res,500,{error:'approval_failed'});}
+ };
 }
+export default createOrderApprovalHandler();
