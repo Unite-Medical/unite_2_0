@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {normalizeAdminDraft,draftSubmissionIssues,planAdminOrderSubmission} from '../api/_lib/adminOrderDraft.js';
 import {buildOrderInvoice,postOrderInvoice} from '../api/_lib/orderAccounting.js';
@@ -16,8 +17,101 @@ test('submission carries matching totals, address and stable IDs to operations, 
 const plan=()=>planAdminOrderSubmission(draft(),customer,actor);
 const mapping={customer_id:'42',items:{SKU1:'9'},shipping_item_id:'10'};
 test('QuickBooks invoice matches total and fails closed on absent customer or item mapping',()=>{const {order,items}=plan();const invoice=buildOrderInvoice(order,items,mapping);assert.equal(invoice.Line.reduce((s,l)=>s+l.Amount,0),170);assert.equal(invoice.CustomerRef.value,'42');assert.equal(invoice.EmailStatus,'NotSet');assert.throws(()=>buildOrderInvoice(order,items,{...mapping,items:{}}),/Match every product/);assert.throws(()=>buildOrderInvoice({...order,total:171},items,mapping),/total/);});
-test('QuickBooks retry reuses existing invoice, never posts a duplicate',async()=>{const {order,items}=plan(),payload=buildOrderInvoice(order,items,mapping),calls=[];const result=await postOrderInvoice({order,items,mapping,context:{realmId:'1',environment:'sandbox',accessToken:'fake'},fetchImpl:async(url,options)=>{calls.push(options.method);return {ok:true,json:async()=>({QueryResponse:{Invoice:[{Id:'12',PrivateNote:payload.PrivateNote,CustomerRef:payload.CustomerRef,TotalAmt:170,Balance:170}]}})};}});assert.equal(result.id,'12');assert.deepEqual(calls,['GET']);});
-test('QuickBooks creation is idempotent and tax mismatch cannot be reported as synced',async()=>{const {order,items}=plan(),calls=[];await assert.rejects(()=>postOrderInvoice({order,items,mapping,context:{realmId:'1',environment:'sandbox',accessToken:'fake'},fetchImpl:async(url,options)=>{calls.push({url,options});return {ok:true,json:async()=>options.method==='GET'?{QueryResponse:{}}:{Invoice:{Id:'12',TotalAmt:171}}};}}),/different total/);assert.equal(calls.length,2);assert.match(calls[1].url,/requestid=[a-f0-9]{40}/);assert.equal(JSON.parse(calls[1].options.body).EmailStatus,'NotSet');});
+const context = {realmId: '1', environment: 'sandbox', accessToken: 'fake'};
+const qboResponse = data => ({ok: true, json: async () => data});
+
+test('QuickBooks retry reuses a legacy invoice without creating or renumbering it', async () => {
+ const {order, items} = plan();
+ const payload = buildOrderInvoice(order, items, mapping);
+ const number = 'UM-' + createHash('sha256').update(order.id).digest('hex').slice(0, 16).toUpperCase();
+ const calls = [];
+ const result = await postOrderInvoice({
+  order, items, mapping, context, legacyOutcomeUnknown: true,
+  fetchImpl: async (url, options) => {
+   calls.push(options.method);
+   assert.match(new URL(url).searchParams.get('query'), new RegExp(number));
+   return qboResponse({QueryResponse: {Invoice: [{
+    Id: '12', DocNumber: number, PrivateNote: payload.PrivateNote,
+    CustomerRef: payload.CustomerRef, TotalAmt: 170, Balance: 170,
+   }]}});
+  },
+ });
+ assert.equal(result.id, '12');
+ assert.equal(result.doc_number, number);
+ assert.deepEqual(calls, ['GET']);
+});
+
+test('QuickBooks assigns the invoice number and retries send the same request', async () => {
+ const {order, items} = plan();
+ const attempts = [];
+ const posts = [];
+ const options = {
+  order, items, mapping, context, prepareCreate: async attempt => attempts.push(attempt),
+  fetchImpl: async (url, request) => {
+   if (url.includes('/query?')) return qboResponse({QueryResponse: {}});
+   if (url.includes('/preferences?')) {
+    return qboResponse({Preferences: {SalesFormsPrefs: {CustomTxnNumbers: false}}});
+   }
+   assert.equal(request.method, 'POST');
+   assert.equal(attempts.length, posts.length + 1);
+   posts.push({url, body: request.body});
+   if (posts.length === 1) throw new Error('Lost response after create');
+   return qboResponse({Invoice: {Id: '12', DocNumber: '40459', TotalAmt: 170, Balance: 170}});
+  },
+ };
+ await assert.rejects(() => postOrderInvoice(options), /Lost response/);
+ const result = await postOrderInvoice(options);
+ assert.equal(result.doc_number, '40459');
+ assert.equal(result.id, '12');
+ assert.deepEqual(posts[0], posts[1]);
+ assert.deepEqual(attempts[0], attempts[1]);
+ assert.equal(new URL(posts[0].url).searchParams.get('requestid'), attempts[0].request_id);
+ assert.match(attempts[0].request_id, /^[a-f0-9]{40}$/);
+ const body = JSON.parse(posts[0].body);
+ assert.equal(Object.hasOwn(body, 'DocNumber'), false);
+ assert.equal(body.EmailStatus, 'NotSet');
+});
+
+test('QuickBooks skips creation when automatic numbering is unconfirmed or an old attempt is unresolved', async () => {
+ const {order, items} = plan();
+ for (const [legacyOutcomeUnknown, preference, expectedStatus] of [
+  [false, true, 'numbering_setup_required'],
+  [false, undefined, 'numbering_setup_required'],
+  [true, false, 'invoice_review_required'],
+ ]) {
+  const calls = [];
+  await assert.rejects(() => postOrderInvoice({
+   order, items, mapping, context, legacyOutcomeUnknown,
+   fetchImpl: async (url, request) => {
+    assert.equal(request.method, 'GET');
+    calls.push(url);
+    if (url.includes('/query?')) return qboResponse({QueryResponse: {}});
+    return qboResponse({Preferences: {SalesFormsPrefs: {CustomTxnNumbers: preference}}});
+   },
+  }), {status: expectedStatus});
+  assert.equal(calls.length, legacyOutcomeUnknown ? 1 : 2);
+ }
+});
+
+test('QuickBooks preserves a provider invoice reference for an amount or numbering problem', async () => {
+ const {order, items} = plan();
+ for (const [number, total, expectedStatus] of [
+  ['40459', 171, 'invoice_review_required'],
+  ['UM-OTHER', 170, 'numbering_review'],
+  ['40458', 170, 'numbering_review'],
+  ['100000', 170, 'numbering_review'],
+  [undefined, 170, 'numbering_review'],
+ ]) {
+  await assert.rejects(() => postOrderInvoice({
+   order, items, mapping, context,
+   fetchImpl: async (url, options) => {
+    if (options.method === 'POST') return qboResponse({Invoice: {Id: '12', DocNumber: number, TotalAmt: total}});
+    if (url.includes('/query?')) return qboResponse({QueryResponse: {}});
+    return qboResponse({Preferences: {SalesFormsPrefs: {CustomTxnNumbers: false}}});
+   },
+  }), error => error.status === expectedStatus && error.invoice.id === '12' && error.invoice.doc_number === number);
+ }
+});
 
 test('missing cost permits creation at the entered selling price without cost mutation',()=>{
  const patch={lines:[{...input.lines[0],manual_price:true,unit_price:43.89,quantity:400}]};
