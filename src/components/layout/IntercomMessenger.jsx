@@ -182,7 +182,7 @@ export function IntercomMessenger() {
         <section className="um-chat-nudge" role="dialog" aria-labelledby="um-chat-nudge-title" aria-describedby="um-chat-nudge-body">
           <header className="um-chat-nudge-head">
             <span className="um-chat-avatar" aria-hidden="true"><img src="/brand/unite-intercom-launcher.png" width="22" height="22" alt="" /></span>
-            <span className="um-chat-nudge-from"><strong>Unite assistant</strong><span><i aria-hidden="true" /> Online now</span></span>
+            <span className="um-chat-nudge-from"><strong>Beckett</strong><span><i aria-hidden="true" /> Online now</span></span>
             <button type="button" className="um-chat-nudge-close" onClick={dismissNudge} aria-label="Dismiss message">
               <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
             </button>
@@ -198,12 +198,12 @@ export function IntercomMessenger() {
           </div>
         </section>
       )}
-      <button type="button" className="um-chat-launcher" onClick={() => openChat()} aria-label="Chat with Unite">
+      <button type="button" className="um-chat-launcher" onClick={() => openChat()} aria-label="Ask Beckett">
         <span className="um-chat-launcher-mark" aria-hidden="true">
           <img src="/brand/unite-intercom-launcher.png" width="28" height="28" alt="" />
           <i />
         </span>
-        <span className="um-chat-label"><strong>Chat with Unite</strong><span>Replies in seconds</span></span>
+        <span className="um-chat-label"><strong>Ask Beckett</strong><span>Replies in seconds</span></span>
       </button>
     </div>
   );

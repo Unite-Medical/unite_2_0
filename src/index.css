@@ -587,4 +587,4 @@ button {
 .um-chat-nudge-chips button:hover{background:#1d5c4d;border-color:#1d5c4d;color:#fcfbf6}
 @keyframes um-nudge-in{from{opacity:0;transform:translateY(10px) scale(.97)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.um-chat-nudge{animation:none}.um-chat-launcher{transition:none}}
-@media(max-width:600px){.um-chat-dock{right:16px;bottom:16px}.um-chat-dock.is-home{bottom:86px}.um-chat-launcher{padding:8px}.um-chat-label{display:none}.um-chat-nudge{width:calc(100vw - 32px)}}
+@media(max-width:600px){.um-chat-dock{right:16px;bottom:16px}.um-chat-dock.is-home{bottom:86px}.um-chat-launcher{padding:6px 12px 6px 6px;gap:8px}.um-chat-label>span{display:none}.um-chat-nudge{width:calc(100vw - 32px)}}
