@@ -32,6 +32,7 @@ GITHUB_ACCESS=unknown
 REPO_BASE_DIR=${UNITE_SETUP_DIR:-"$HOME/Unite"}
 UI_SELECTION=
 STEP_WARNING=0
+FAILED_STEP_INDEX=
 STEP_STATUS=()
 REPO_NAMES=()
 REPO_PATHS=()
@@ -167,6 +168,10 @@ COLOR_ENABLED=0
 if [ -t 1 ] && [ "${NO_COLOR+x}" != x ]; then
   COLOR_ENABLED=1
 fi
+NO_COLOR_ENABLED=0
+if [ "${NO_COLOR+x}" = x ]; then
+  NO_COLOR_ENABLED=1
+fi
 TRUECOLOR_ENABLED=0
 case "${COLORTERM-}" in
   truecolor|24bit)
@@ -179,21 +184,78 @@ case "${COLORFGBG-}" in
     DARK_TERMINAL=0
     ;;
 esac
-if [ "${NO_COLOR+x}" = x ]; then
+if [ "$NO_COLOR_ENABLED" -eq 1 ]; then
   COLOR_ENABLED=0
   TRUECOLOR_ENABLED=0
+fi
+if [ "$DARK_TERMINAL" -eq 1 ]; then
+  UI_ACCENT_HEX='#3FA68A'
+  UI_WORDMARK_HEX='#9AA0B4'
+  ansi_green_code=78
+  ansi_slate_code=248
+else
+  UI_ACCENT_HEX='#1D5C4D'
+  UI_WORDMARK_HEX='#4B4F5E'
+  ansi_green_code=23
+  ansi_slate_code=239
 fi
 
 ansi_reset=
 ansi_green=
 ansi_yellow=
 ansi_red=
+ansi_dim=
+ansi_slate=
+ansi_muted=
+ansi_bold=
 if [ "$COLOR_ENABLED" -eq 1 ]; then
   ansi_reset=$(printf '\033[0m')
-  ansi_green=$(printf '\033[38;5;29m')
+  if [ "$TRUECOLOR_ENABLED" -eq 1 ]; then
+    if [ "$DARK_TERMINAL" -eq 1 ]; then
+      ansi_green=$(printf '\033[38;2;63;166;138m')
+      ansi_slate=$(printf '\033[38;2;154;160;180m')
+      ansi_muted=$(printf '\033[38;2;127;134;146m')
+    else
+      ansi_green=$(printf '\033[38;2;29;92;77m')
+      ansi_slate=$(printf '\033[38;2;75;79;94m')
+      ansi_muted=$(printf '\033[38;2;102;107;119m')
+    fi
+  else
+    ansi_green=$(printf '\033[38;5;%sm' "$ansi_green_code")
+    ansi_slate=$(printf '\033[38;5;%sm' "$ansi_slate_code")
+    if [ "$DARK_TERMINAL" -eq 1 ]; then
+      ansi_muted=$(printf '\033[38;5;244m')
+    else
+      ansi_muted=$(printf '\033[38;5;240m')
+    fi
+  fi
   ansi_yellow=$(printf '\033[38;5;214m')
   ansi_red=$(printf '\033[38;5;196m')
+  ansi_dim=$(printf '\033[2m')
+  ansi_bold=$(printf '\033[1m')
 fi
+
+configure_unicode_locale() {
+  local current_locale
+  local available_locale
+  current_locale=${LC_ALL:-${LC_CTYPE:-${LANG:-}}}
+  case "$current_locale" in
+    *[Uu][Tt][Ff]*8*)
+      return 0
+      ;;
+  esac
+  if [ -n "${LC_ALL-}" ] || ! command -v locale >/dev/null 2>&1; then
+    return 1
+  fi
+  available_locale=$(locale -a 2>/dev/null | awk 'tolower($0) ~ /utf-?8/ {print; exit}')
+  if [ -n "$available_locale" ]; then
+    LC_CTYPE=$available_locale
+    export LC_CTYPE
+    return 0
+  fi
+  return 1
+}
+configure_unicode_locale || true
 
 log_message() {
   [ -n "$LOG_FILE" ] || return 0
@@ -239,145 +301,152 @@ ui_step() {
   local number=$1
   local title=$2
   if [ "$GUI_ENABLED" -eq 1 ]; then
-    gum style --bold --foreground '#1D5C4D' "[$number/8] $title"
+    gum style --bold --foreground "$UI_ACCENT_HEX" "[$number/8] $title"
   else
     printf '\n[%s/8] %s\n' "$number" "$title"
+  fi
+}
+
+ui_dim() {
+  if [ "$COLOR_ENABLED" -eq 1 ]; then
+    printf '%s%s%s' "$ansi_dim" "$1" "$ansi_reset"
+  else
+    printf '%s' "$1"
   fi
 }
 
 ui_box() {
   local content=$1
   local line
-  local border_color='#1D5C4D'
+  local box_line
+  local visible_length
+  local padding
   if [ "$GUI_ENABLED" -eq 1 ]; then
-    gum style --border rounded --border-foreground "$border_color" --padding '1 2' --width 72 "$content"
+    gum style --border rounded --border-foreground "$UI_ACCENT_HEX" --padding '1 2' --width 76 "$content"
     return
   fi
 
+  box_line=$(printf '%74s' '' | sed 's/ /─/g')
   if [ "$COLOR_ENABLED" -eq 1 ]; then
-    printf '%s  +--------------------------------------------------------------------+%s\n' "$ansi_green" "$ansi_reset"
+    printf '%s╭%s╮%s\n' "$ansi_green" "$box_line" "$ansi_reset"
   else
-    printf '  +--------------------------------------------------------------------+\n'
+    printf '╭%s╮\n' "$box_line"
+  fi
+  if [ "$COLOR_ENABLED" -eq 1 ]; then
+    printf '%s│%s\n' "$ansi_green" "$ansi_reset"
+  else
+    printf '│\n'
   fi
   while IFS= read -r line; do
+    visible_length=$(printf '%s' "$line" | awk '{gsub(/\033\[[0-9;]*m/, ""); printf "%s", $0}' | wc -m | tr -d '[:space:]')
+    padding=$((70 - visible_length))
+    if [ "$padding" -lt 0 ]; then padding=0; fi
     if [ "$COLOR_ENABLED" -eq 1 ]; then
-      printf '%s  | %-68s |%s\n' "$ansi_green" "$line" "$ansi_reset"
+      printf '%s│%s  %s%*s%s  │%s\n' "$ansi_green" "$ansi_reset" "$line" "$padding" '' "$ansi_green" "$ansi_reset"
     else
-      printf '  | %-68s |\n' "$line"
+      printf '│  %s%*s  │\n' "$line" "$padding" ''
     fi
   done <<EOF
 $content
 EOF
   if [ "$COLOR_ENABLED" -eq 1 ]; then
-    printf '%s  +--------------------------------------------------------------------+%s\n' "$ansi_green" "$ansi_reset"
+    printf '%s│%s\n' "$ansi_green" "$ansi_reset"
   else
-    printf '  +--------------------------------------------------------------------+\n'
+    printf '│\n'
+  fi
+  if [ "$COLOR_ENABLED" -eq 1 ]; then
+    printf '%s╰%s╯%s\n' "$ansi_green" "$box_line" "$ansi_reset"
+  else
+    printf '╰%s╯\n' "$box_line"
   fi
 }
 
 gradient_color() {
   local column=$1
+  local offset
+  local length
   local red
   local green
   local blue
   if [ "$TRUECOLOR_ENABLED" -eq 1 ]; then
-    if [ "$column" -le 4 ]; then
-      red=$((232 - (44 * column / 4)))
-      green=$((69 - (49 * column / 4)))
-      blue=$((44 + (63 * column / 4)))
+    if [ "$column" -le 14 ]; then
+      offset=$column
+      length=14
+      red=$((232 - (44 * offset / length)))
+      green=$((69 - (49 * offset / length)))
+      blue=$((44 + (63 * offset / length)))
     else
-      red=$((188 - (46 * (column - 4) / 4)))
-      green=$((20 + (6 * (column - 4) / 4)))
-      blue=$((107 + (49 * (column - 4) / 4)))
+      offset=$((column - 14))
+      length=13
+      red=$((188 - (46 * offset / length)))
+      green=$((20 + (6 * offset / length)))
+      blue=$((107 + (49 * offset / length)))
     fi
     printf '\033[38;2;%s;%s;%sm' "$red" "$green" "$blue"
     return
   fi
 
-  case "$column" in
-    0|1) printf '\033[38;5;202m' ;;
-    2|3) printf '\033[38;5;161m' ;;
-    4|5) printf '\033[38;5;163m' ;;
-    6|7) printf '\033[38;5;128m' ;;
+  case "$((column * 5 / 28))" in
+    0) printf '\033[38;5;202m' ;;
+    1) printf '\033[38;5;196m' ;;
+    2) printf '\033[38;5;161m' ;;
+    3) printf '\033[38;5;163m' ;;
     *) printf '\033[38;5;127m' ;;
   esac
 }
 
 ui_header() {
-  local rows
   local row
   local column
   local pixel
   local line_number
-  local wordmark_color
   local use_color=0
-  rows=(
-    '101010001'
-    '101011011'
-    '101010101'
-    '101010001'
-    '111010001'
+  local unicode_cells=1
+  local welcome_content
+  local -a logo_rows
+  logo_rows=(
+    '           ▄███▄▄  ▄█████▄  '
+    '         ▄███▀▀██████▀▀▀███ '
+    '        ▄██▀    ▀███     ███'
+    '        ███      ███     ███'
+    '██▄     ███      ███     ███'
+    '███     ███                 '
+    '███     ███                 '
+    ' ███▄▄▄███▀                 '
+    '  ▀▀████▀                   '
   )
   if [ "$COLOR_ENABLED" -eq 1 ]; then
     use_color=1
   fi
+  pixel=${logo_rows[0]:11:1}
+  if [ "$pixel" != '▄' ]; then
+    unicode_cells=0
+  fi
 
   printf '\n'
   line_number=0
-  for row in "${rows[@]}"; do
-    column=0
-    while [ "$column" -lt 9 ]; do
-      pixel=$(printf '%s' "$row" | cut -c "$((column + 1))")
-      if [ "$pixel" = 1 ] && [ "$use_color" -eq 1 ]; then
-        printf '%s██' "$(gradient_color "$column")"
-      elif [ "$pixel" = 1 ]; then
-        printf '██'
-      else
-        printf '  '
-      fi
-      column=$((column + 1))
-    done
+  for row in "${logo_rows[@]}"; do
+    if [ "$unicode_cells" -eq 1 ]; then
+      column=0
+      while [ "$column" -lt 28 ]; do
+        pixel=${row:$column:1}
+        if [ "$pixel" != ' ' ] && [ "$use_color" -eq 1 ]; then
+          printf '%s%s%s' "$(gradient_color "$column")" "$pixel" "$ansi_reset"
+        else
+          printf '%s' "$pixel"
+        fi
+        column=$((column + 1))
+      done
+    else
+      printf '%s' "$row"
+    fi
 
     case "$line_number" in
-      0)
-        if [ "$use_color" -eq 1 ]; then
-          if [ "$TRUECOLOR_ENABLED" -eq 1 ]; then
-            if [ "$DARK_TERMINAL" -eq 1 ]; then
-              wordmark_color=$(printf '\033[38;2;154;160;180m')
-            else
-              wordmark_color=$(printf '\033[38;2;75;79;94m')
-            fi
-          else
-            if [ "$DARK_TERMINAL" -eq 1 ]; then
-              wordmark_color=$(printf '\033[38;5;250m')
-            else
-              wordmark_color=$(printf '\033[38;5;239m')
-            fi
-          fi
-          printf '%s  Unite Medical®%s\n' "$wordmark_color" "$ansi_reset"
-        else
-          printf '  Unite Medical®\n'
-        fi
+      4)
+        printf '   %s%sUnite%s%s Medical®%s\n' "$ansi_slate" "$ansi_bold" "$ansi_reset" "$ansi_slate" "$ansi_reset"
         ;;
-      1)
-        if [ "$use_color" -eq 1 ]; then
-          if [ "$TRUECOLOR_ENABLED" -eq 1 ]; then
-            if [ "$DARK_TERMINAL" -eq 1 ]; then
-              wordmark_color=$(printf '\033[38;2;154;160;180m')
-            else
-              wordmark_color=$(printf '\033[38;2;75;79;94m')
-            fi
-          else
-            if [ "$DARK_TERMINAL" -eq 1 ]; then
-              wordmark_color=$(printf '\033[38;5;250m')
-            else
-              wordmark_color=$(printf '\033[38;5;239m')
-            fi
-          fi
-          printf '%s  Developer setup%s\n' "$wordmark_color" "$ansi_reset"
-        else
-          printf '  Developer setup\n'
-        fi
+      5)
+        printf '   %s%sDeveloper setup%s\n' "$ansi_dim" "$ansi_slate" "$ansi_reset"
         ;;
       *)
         printf '\n'
@@ -386,15 +455,16 @@ ui_header() {
     line_number=$((line_number + 1))
   done
 
-  printf '\n'
-  ui_box '1. System tools
-2. GitHub CLI
-3. GitHub sign-in
-4. Git identity
-5. Node.js 24
-6. Choose and clone repositories
-7. Install dependencies and local stubs
-8. Optional tools'
+  welcome_content="This sets up your machine for Unite:
+$(ui_dim 'System tools — git, curl, Xcode tools')
+$(ui_dim 'GitHub CLI — gh, checksum-verified')
+$(ui_dim 'GitHub sign-in — browser login, git credentials')
+$(ui_dim 'Git identity — name and email for commits')
+$(ui_dim 'Node.js 24 — via nvm')
+$(ui_dim 'Repositories — clone or update under ~/Unite')
+$(ui_dim 'Dependencies — npm packages and local stubs')
+$(ui_dim 'Optional tools — Vercel (staging), Codex')"
+  ui_box "$welcome_content"
 }
 
 ui_confirm() {
@@ -407,9 +477,15 @@ ui_confirm() {
   fi
   if [ "$GUI_ENABLED" -eq 1 ]; then
     if [ "$default" = yes ]; then
-      gum confirm --default "$prompt"
+      gum confirm --default \
+        --selected.background '#BC146B' --selected.foreground '#FFFFFF' \
+        --unselected.background '#2A2D36' --unselected.foreground '#C9CDD6' \
+        --prompt.foreground "$UI_WORDMARK_HEX" "$prompt"
     else
-      gum confirm "$prompt"
+      gum confirm \
+        --selected.background '#BC146B' --selected.foreground '#FFFFFF' \
+        --unselected.background '#2A2D36' --unselected.foreground '#C9CDD6' \
+        --prompt.foreground "$UI_WORDMARK_HEX" "$prompt"
     fi
     return $?
   fi
@@ -447,7 +523,8 @@ ui_input() {
     return 0
   fi
   if [ "$GUI_ENABLED" -eq 1 ]; then
-    UI_SELECTION=$(gum input --prompt "$prompt " --value "$default" --width 68 2>>"${LOG_FILE:-/dev/null}")
+    UI_SELECTION=$(gum input --prompt "$prompt " --prompt.foreground '#BC146B' \
+      --cursor.foreground '#BC146B' --value "$default" --width 68)
     return $?
   fi
   if [ -n "$default" ]; then
@@ -489,14 +566,15 @@ ui_choose_multi() {
     return 0
   fi
   if [ "$GUI_ENABLED" -eq 1 ]; then
-    gum_args=(choose --no-limit --header "$prompt")
+    gum_args=(choose --no-limit --header "$prompt" --cursor.foreground '#BC146B'
+      --selected.foreground "$UI_ACCENT_HEX")
     if [ -n "$selected_default" ]; then
       gum_args+=(--selected "$selected_default")
     fi
     for item in "${items[@]}"; do
       gum_args+=("$item")
     done
-    UI_SELECTION=$(gum "${gum_args[@]}" 2>>"${LOG_FILE:-/dev/null}")
+    UI_SELECTION=$(gum "${gum_args[@]}")
     return $?
   fi
 
@@ -562,7 +640,7 @@ ui_spin() {
 
 ui_summary() {
   if [ "$GUI_ENABLED" -eq 1 ]; then
-    gum style --border rounded --border-foreground '#1D5C4D' --padding '1 2' --width 76 "$1"
+    gum style --border rounded --border-foreground "$UI_ACCENT_HEX" --padding '1 2' --width 76 "$1"
   else
     ui_box "$1"
   fi
@@ -575,6 +653,13 @@ ui_status_mark() {
         printf '%s✓%s' "$ansi_green" "$ansi_reset"
       else
         printf '✓'
+      fi
+      ;;
+    '–')
+      if [ "$COLOR_ENABLED" -eq 1 ]; then
+        printf '%s–%s' "$ansi_muted" "$ansi_reset"
+      else
+        printf '–'
       fi
       ;;
     '!')
@@ -596,7 +681,14 @@ ui_status_mark() {
 
 show_log_tail() {
   if [ -n "$LOG_FILE" ] && [ -f "$LOG_FILE" ]; then
-    printf '\nLast 15 lines of %s:\n' "$LOG_FILE" >&2
+    printf '\n' >&2
+    if [ "$GUI_ENABLED" -eq 1 ]; then
+      gum style --bold --foreground "$UI_WORDMARK_HEX" 'Last lines of the log:' >&2
+    elif [ "$COLOR_ENABLED" -eq 1 ]; then
+      printf '%sLast lines of the log:%s\n' "$ansi_bold" "$ansi_reset" >&2
+    else
+      printf '%s\n' 'Last lines of the log:' >&2
+    fi
     tail -n 15 "$LOG_FILE" >&2
   fi
 }
@@ -964,14 +1056,41 @@ github_cli_step() {
   log_message "GitHub CLI $installed_version is ready."
 }
 
+gh_api_quiet() {
+  if [ -n "$LOG_FILE" ]; then
+    gh api "$@" 2>> "$LOG_FILE"
+  else
+    gh api "$@" 2>/dev/null
+  fi
+}
+
+github_repository_access() {
+  local push_permission
+  if push_permission=$(gh_api_quiet "repos/$UNITE_REPOSITORY" -q '.permissions.push // false'); then
+    if [ "$push_permission" = true ]; then
+      printf 'push'
+    else
+      printf 'read-only'
+    fi
+  else
+    printf 'none'
+  fi
+}
+
 github_sign_in_step() {
-  local permissions=
+  local access
   if ui_spin 'Check GitHub authentication' bash -c 'gh auth status'; then
     :
   elif [ -n "${GH_TOKEN-}" ]; then
-    log_message 'gh auth status failed while GH_TOKEN is set.'
-    ui_warn 'GH_TOKEN is set, but GitHub CLI could not use it.'
-    return 1
+    access=$(github_repository_access)
+    if [ "$access" = none ]; then
+      log_message 'gh auth status failed and the token could not read Unite-Medical/unite_2_0.'
+      ui_warn 'GitHub repository access is not available; continuing so other setup can finish.'
+    else
+      log_message 'GitHub CLI status was unavailable, but the repository token is usable.'
+      ui_warn 'GitHub CLI status is unavailable; repository access was verified.'
+    fi
+    STEP_WARNING=1
   elif [ "$YES" -eq 1 ] || [ ! -t 0 ]; then
     log_message 'GitHub authentication is required in noninteractive mode.'
     ui_fail 'Sign in with gh auth login, or set GH_TOKEN, then rerun with --yes.'
@@ -990,23 +1109,27 @@ github_sign_in_step() {
   if ! ui_spin 'Configure GitHub CLI for Git' gh auth setup-git; then
     return 1
   fi
-  if ! GITHUB_LOGIN=$(gh api user -q .login 2>> "$LOG_FILE"); then
+  if GITHUB_LOGIN=$(gh_api_quiet user -q .login); then
+    GITHUB_NAME=$(gh_api_quiet user -q '.name // empty' || true)
+    GITHUB_EMAIL=$(gh_api_quiet user -q '.email // empty' || true)
+  elif [ -n "${GH_TOKEN-}" ]; then
+    GITHUB_LOGIN='GitHub token (no user profile)'
+    GITHUB_NAME=
+    GITHUB_EMAIL=
+    log_message 'GitHub token is valid for repository access but has no user profile.'
+  else
     log_message 'Could not read the GitHub account login.'
     return 1
   fi
-  GITHUB_NAME=$(gh api user -q '.name // empty' 2>> "$LOG_FILE" || true)
-  GITHUB_EMAIL=$(gh api user -q '.email // empty' 2>> "$LOG_FILE" || true)
-  permissions=$(gh api "repos/$UNITE_REPOSITORY" -q 'if .permissions.push then "push" elif .permissions.pull then "read-only" else "none" end' 2>> "$LOG_FILE" || true)
-  case "$permissions" in
-    push|read-only)
-      GITHUB_ACCESS=$permissions
-      ;;
-    *)
-      GITHUB_ACCESS=none
+  GITHUB_ACCESS=$(github_repository_access)
+  if [ "$GITHUB_ACCESS" = none ]; then
+    if [ "$GITHUB_LOGIN" != 'GitHub token (no user profile)' ]; then
       ui_warn "Ask Damon (GitHub: damon-alt) or Alex to invite $GITHUB_LOGIN to the Unite-Medical organization"
-      STEP_WARNING=1
-      ;;
-  esac
+    else
+      ui_warn 'The GitHub token could not read the Unite-Medical repository.'
+    fi
+    STEP_WARNING=1
+  fi
   ui_ok "GitHub: $GITHUB_LOGIN ($GITHUB_ACCESS access)"
   return 0
 }
@@ -1025,38 +1148,43 @@ git_identity_step() {
     log_message 'Global Git name and email are already set; leaving them unchanged.'
     return 0
   fi
+  if [ "$YES" -eq 1 ]; then
+    ui_warn 'Git identity is unset; set later with git config --global user.name/user.email.'
+    STEP_WARNING=1
+    return 0
+  fi
   if [ -z "$current_name" ]; then
-    chosen_name=${GITHUB_NAME:-$GITHUB_LOGIN}
-    if [ "$YES" -eq 0 ]; then
-      ui_input 'Git name' "$chosen_name"
-      chosen_name=$UI_SELECTION
+    chosen_name=${GITHUB_NAME-}
+    if [ -z "$chosen_name" ] && [ "$GITHUB_LOGIN" != 'GitHub token (no user profile)' ]; then
+      chosen_name=$GITHUB_LOGIN
     fi
+    ui_input 'Git name' "$chosen_name"
+    chosen_name=$UI_SELECTION
     if [ -z "$chosen_name" ]; then
-      log_message 'Git user.name is required but was not provided.'
-      return 1
-    fi
-    if ! run_logged git config --global user.name "$chosen_name"; then
+      log_message 'Git user.name was not provided; continuing without changing it.'
+      ui_warn 'Set later with git config --global user.name.'
+      STEP_WARNING=1
+    elif ! run_logged 'Set global Git user.name' git config --global user.name "$chosen_name"; then
       return 1
     fi
   fi
   if [ -z "$current_email" ]; then
     chosen_email=${GITHUB_EMAIL:-}
-    if [ -z "$chosen_email" ] && [ -n "$GITHUB_LOGIN" ]; then
+    if [ -z "$chosen_email" ] && [ -n "$GITHUB_LOGIN" ] &&
+       [ "$GITHUB_LOGIN" != 'GitHub token (no user profile)' ]; then
       chosen_email="$GITHUB_LOGIN@users.noreply.github.com"
     fi
-    if [ "$YES" -eq 0 ]; then
-      ui_input 'Git email' "$chosen_email"
-      chosen_email=$UI_SELECTION
-    fi
+    ui_input 'Git email' "$chosen_email"
+    chosen_email=$UI_SELECTION
     if [ -z "$chosen_email" ]; then
-      log_message 'Git user.email is required but was not provided.'
-      return 1
-    fi
-    if ! run_logged git config --global user.email "$chosen_email"; then
+      log_message 'Git user.email was not provided; continuing without changing it.'
+      ui_warn 'Set later with git config --global user.email.'
+      STEP_WARNING=1
+    elif ! run_logged 'Set global Git user.email' git config --global user.email "$chosen_email"; then
       return 1
     fi
   fi
-  log_message 'Set only the missing global Git identity field(s).'
+  log_message 'Set only the missing global Git identity field(s) that were provided.'
 }
 
 source_nvm() {
@@ -1111,6 +1239,7 @@ ensure_shell_block() {
 node_step() {
   local node_version
   local node_major
+  local installed_node_version
   local rc_result
   node_version=$NODE_MAJOR_DEFAULT
   if [ -n "$REPO_ROOT" ] && [ -f "$REPO_ROOT/.nvmrc" ]; then
@@ -1120,6 +1249,19 @@ node_step() {
   fi
   if [ -z "$node_version" ]; then
     node_version=$NODE_MAJOR_DEFAULT
+  fi
+  if [ -s "$HOME/.nvm/nvm.sh" ]; then
+    if ! source_nvm; then
+      return 1
+    fi
+    installed_node_version=$(nvm version "$node_version" 2>/dev/null || true)
+    case "$installed_node_version" in
+      v*)
+        if ! run_logged 'Select Node.js version' nvm use "$node_version"; then
+          return 1
+        fi
+        ;;
+    esac
   fi
   if ! ui_spin 'Check current Node.js version' true; then
     return 1
@@ -1147,7 +1289,7 @@ node_step() {
       log_message 'nvm was installed but its shell file is unavailable.'
       return 1
     fi
-    if ! run_logged nvm use "$node_version"; then
+    if ! run_logged 'Select Node.js version' nvm use "$node_version"; then
       return 1
     fi
   fi
@@ -1212,6 +1354,7 @@ repo_step() {
   local branch
   local default_branch
   local tree_status
+  local ahead_count
   local state
   local selected_names
   local setup_allowed
@@ -1348,11 +1491,19 @@ EOF
             default_branch=$(gh api "repos/Unite-Medical/$repo_name" -q .default_branch 2>> "$LOG_FILE" || true)
           fi
           if [ -z "$tree_status" ] && [ -n "$default_branch" ] && [ "$branch" = "$default_branch" ]; then
-            if ! ui_spin "Fast-forward $repo_name" git -C "$repo_path" pull --ff-only origin "$default_branch"; then
-              return 1
+            if ui_spin "Fast-forward $repo_name" git -C "$repo_path" pull --ff-only origin "$default_branch"; then
+              state="on $branch; ff-only pull complete"
+              setup_allowed=1
+            else
+              ahead_count=$(git -C "$repo_path" rev-list --count "origin/$default_branch..HEAD" 2>> "$LOG_FILE" || printf '0')
+              if [ "${ahead_count:-0}" -gt 0 ] 2>/dev/null; then
+                state="can't fast-forward (local commits); left untouched"
+              else
+                state="can't fast-forward; left untouched"
+              fi
+              STEP_WARNING=1
+              ui_warn "$repo_name: $state"
             fi
-            state="on $branch; ff-only pull complete"
-            setup_allowed=1
           else
             if [ -n "$tree_status" ]; then
               state="local changes / on branch ${branch:-detached}: left untouched"
@@ -1545,6 +1696,7 @@ run_step() {
     fi
     return 0
   fi
+  FAILED_STEP_INDEX=$index
   STEP_STATUS[$index]='✗'
   ui_fail "$title failed."
   show_log_tail
@@ -1572,7 +1724,7 @@ doctor_mode() {
   local -a required
   PATH="$BIN_DIR:$PATH"
   export PATH
-  if [ "$NO_GUI" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
+  if [ "$NO_GUI" -eq 0 ] && [ "$NO_COLOR_ENABLED" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
     if [ -x "$BIN_DIR/gum" ]; then
       GUI_ENABLED=1
       PATH="$BIN_DIR:$PATH"
@@ -1621,9 +1773,13 @@ doctor_mode() {
       doctor_warnings=1
     fi
     if gh auth status >/dev/null 2>&1; then
-      ui_ok 'GitHub CLI is authenticated.'
-      access=$(gh api "repos/$UNITE_REPOSITORY" -q 'if .permissions.push then "push" elif .permissions.pull then "read-only" else "none" end' 2>/dev/null || true)
-      ui_ok "GitHub access: ${access:-unknown}."
+      GITHUB_LOGIN=$(gh_api_quiet user -q .login || true)
+      if [ -z "$GITHUB_LOGIN" ] && [ -n "${GH_TOKEN-}" ]; then
+        GITHUB_LOGIN='GitHub token (no user profile)'
+      fi
+      ui_ok "GitHub: ${GITHUB_LOGIN:-authenticated}."
+      access=$(github_repository_access)
+      ui_ok "GitHub access: $access."
     else
       ui_warn 'GitHub CLI is not authenticated.'
       doctor_warnings=1
@@ -1680,33 +1836,38 @@ doctor_mode() {
 build_summary() {
   local i
   local mark
+  local status
+  local step_title
   local git_version
   local gh_version
   local node_version
   local npm_version
   local python_version
+  local next_step
+  local guide_path
   SUMMARY_TEXT='Setup summary'
   i=0
   while [ "$i" -lt 8 ]; do
-    mark=$(ui_status_mark "${STEP_STATUS[$i]-!}")
+    status=${STEP_STATUS[$i]-}
     case "$i" in
-      0) SUMMARY_TEXT="$SUMMARY_TEXT
-$mark System tools" ;;
-      1) SUMMARY_TEXT="$SUMMARY_TEXT
-$mark GitHub CLI" ;;
-      2) SUMMARY_TEXT="$SUMMARY_TEXT
-$mark GitHub sign-in" ;;
-      3) SUMMARY_TEXT="$SUMMARY_TEXT
-$mark Git identity" ;;
-      4) SUMMARY_TEXT="$SUMMARY_TEXT
-$mark Node.js 24" ;;
-      5) SUMMARY_TEXT="$SUMMARY_TEXT
-$mark Repositories" ;;
-      6) SUMMARY_TEXT="$SUMMARY_TEXT
-$mark Dependencies and local stubs" ;;
-      7) SUMMARY_TEXT="$SUMMARY_TEXT
-$mark Optional tools" ;;
+      0) step_title='System tools' ;;
+      1) step_title='GitHub CLI' ;;
+      2) step_title='GitHub sign-in' ;;
+      3) step_title='Git identity' ;;
+      4) step_title='Node.js 24' ;;
+      5) step_title='Repositories' ;;
+      6) step_title='Dependencies and local stubs' ;;
+      7) step_title='Optional tools' ;;
     esac
+    if [ -n "$status" ]; then
+      mark=$(ui_status_mark "$status")
+      SUMMARY_TEXT="$SUMMARY_TEXT
+$mark $step_title"
+    else
+      mark=$(ui_status_mark '–')
+      SUMMARY_TEXT="$SUMMARY_TEXT
+$mark $step_title — skipped"
+    fi
     i=$((i + 1))
   done
   git_version=$(git --version 2>/dev/null | sed 's/^git version //')
@@ -1728,13 +1889,35 @@ State: ${REPO_STATES[$i]-not processed}
 Path: ${REPO_PATHS[$i]-unknown}"
     i=$((i + 1))
   done
+  if [ -n "$FAILED_STEP_INDEX" ]; then
+    case "$FAILED_STEP_INDEX" in
+      0) next_step='Install the missing system tools, then rerun this script.' ;;
+      1) next_step='Check the network and GitHub CLI install log, then rerun this script.' ;;
+      2) next_step='Run gh auth login (or set GH_TOKEN), then rerun this script.' ;;
+      3) next_step='Set Git identity, then rerun this script.' ;;
+      4) next_step='Install Node.js 24, then rerun this script.' ;;
+      5) next_step='Resolve the repository access or checkout issue, then rerun this script.' ;;
+      6) next_step='Review the dependency error in the setup log, then rerun this script.' ;;
+      *) next_step='Review the optional-tool error in the setup log, then rerun this script.' ;;
+    esac
+  elif [ -d "$REPO_BASE_DIR/unite_2_0" ]; then
+    next_step="cd $REPO_BASE_DIR/unite_2_0 && npm run dev"
+  else
+    next_step='Select or clone unite_2_0 before starting the dev server.'
+  fi
+  if [ -d "$REPO_BASE_DIR/unite_2_0" ]; then
+    guide_path="$REPO_BASE_DIR/unite_2_0/docs/DEVELOPER-SETUP.md"
+  else
+    guide_path='https://github.com/Unite-Medical/unite_2_0/blob/main/docs/DEVELOPER-SETUP.md'
+  fi
   SUMMARY_TEXT="$SUMMARY_TEXT
 Log: $LOG_FILE
-Next: cd $REPO_BASE_DIR/unite_2_0 && npm run dev
-Guide: https://github.com/Unite-Medical/unite_2_0/blob/main/docs/DEVELOPER-SETUP.md
+Next: $next_step
+Guide:
+$guide_path
 
-Fresh local data is empty stubs; no real inventory or orders are included.
-For private runtime data, see docs/PRIVATE_RUNTIME_CONFIGURATION.md."
+Fresh local data is empty stubs; no real inventory or orders.
+See docs/PRIVATE_RUNTIME_CONFIGURATION.md for private data."
 }
 
 finish_setup() {
@@ -1780,6 +1963,10 @@ finish_setup() {
   fi
 }
 
+if [ -n "${BASH_SOURCE[0]-}" ] && [ "${BASH_SOURCE[0]}" != "$0" ]; then
+  return 0
+fi
+
 if [ "$DOCTOR" -eq 1 ]; then
   trap 'on_stop' INT TERM
   doctor_mode
@@ -1803,10 +1990,11 @@ make_temp_dir || {
   exit 1
 }
 
-if [ "$NO_GUI" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
+if [ "$NO_GUI" -eq 0 ] && [ "$NO_COLOR_ENABLED" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
   bootstrap_gum || true
 fi
-if [ "$GUI_ENABLED" -eq 0 ] && [ "$NO_GUI" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
+if [ "$GUI_ENABLED" -eq 0 ] && [ "$NO_GUI" -eq 0 ] &&
+   [ "$NO_COLOR_ENABLED" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
   ui_warn 'Gum is not available yet; using plain prompts until dependencies are ready.'
 fi
 
@@ -1822,7 +2010,8 @@ if ! run_step 0 'System tools' system_tools_step; then
   cleanup_temp_dir
   exit 1
 fi
-if [ "$GUI_ENABLED" -eq 0 ] && [ "$NO_GUI" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
+if [ "$GUI_ENABLED" -eq 0 ] && [ "$NO_GUI" -eq 0 ] &&
+   [ "$NO_COLOR_ENABLED" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
   if bootstrap_gum; then
     ui_ok 'Unite terminal menus are ready.'
   fi
