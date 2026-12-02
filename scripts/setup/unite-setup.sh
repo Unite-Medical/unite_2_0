@@ -767,6 +767,7 @@ install_gum() {
   local actual
   local candidate
   local archive_name
+  local install_tmp
   if [ -x "$BIN_DIR/gum" ]; then
     if gum_version_matches "$BIN_DIR/gum"; then
       GUI_ENABLED=1
@@ -818,7 +819,15 @@ install_gum() {
   if ! chmod 755 "$candidate" >> "$LOG_FILE" 2>&1; then
     return 1
   fi
-  if ! ln "$candidate" "$BIN_DIR/gum" 2>> "$LOG_FILE"; then
+  if [ -e "$BIN_DIR/gum" ] || [ -L "$BIN_DIR/gum" ]; then
+    log_message "Could not install gum without replacing an existing $BIN_DIR/gum."
+    return 1
+  fi
+  install_tmp="$BIN_DIR/.gum.tmp.$$"
+  if ! cp "$candidate" "$install_tmp" >> "$LOG_FILE" 2>&1 ||
+     ! chmod 755 "$install_tmp" >> "$LOG_FILE" 2>&1 ||
+     ! mv "$install_tmp" "$BIN_DIR/gum" >> "$LOG_FILE" 2>&1; then
+    rm -f "$install_tmp" >> "$LOG_FILE" 2>&1
     log_message "Could not install gum without replacing an existing $BIN_DIR/gum."
     return 1
   fi
@@ -878,13 +887,14 @@ install_gh_cli() {
   local actual
   local candidate
   local extract_dir
+  local install_tmp
   if [ -n "$(command -v gh 2>/dev/null)" ]; then
     local current_version
     current_version=$(get_gh_version)
     if version_at_least_gh_240 "$current_version"; then
       return 0
     fi
-    if [ -e "$BIN_DIR/gh" ]; then
+    if [ -e "$BIN_DIR/gh" ] || [ -L "$BIN_DIR/gh" ]; then
       log_message "Existing $BIN_DIR/gh is below version 2.40; leaving it untouched."
       return 1
     fi
@@ -939,7 +949,15 @@ install_gh_cli() {
   if ! chmod 755 "$candidate" >> "$LOG_FILE" 2>&1; then
     return 1
   fi
-  if ! ln "$candidate" "$BIN_DIR/gh" 2>> "$LOG_FILE"; then
+  if [ -e "$BIN_DIR/gh" ] || [ -L "$BIN_DIR/gh" ]; then
+    log_message "Could not install gh without replacing an existing $BIN_DIR/gh."
+    return 1
+  fi
+  install_tmp="$BIN_DIR/.gh.tmp.$$"
+  if ! cp "$candidate" "$install_tmp" >> "$LOG_FILE" 2>&1 ||
+     ! chmod 755 "$install_tmp" >> "$LOG_FILE" 2>&1 ||
+     ! mv "$install_tmp" "$BIN_DIR/gh" >> "$LOG_FILE" 2>&1; then
+    rm -f "$install_tmp" >> "$LOG_FILE" 2>&1
     log_message "Could not install gh without replacing an existing $BIN_DIR/gh."
     return 1
   fi
