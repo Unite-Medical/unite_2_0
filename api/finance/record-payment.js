@@ -6,6 +6,8 @@ import { authorizeLiveProfile, sessionFromRequest } from '../_lib/auth.js';
 import { readRawBody, sendJson } from '../_lib/http.js';
 import { financeWorkspace } from '../_lib/financeWorkspace.js';
 import { planInvoicePayment } from '../_lib/arPayment.js';
+import { usesQboInvoicePaymentSync } from '../_lib/qboInvoicePayments.js';
+import { QBO_PAYMENT_SYNC_TABLE } from '../_lib/qboPaymentSync.js';
 
 async function row(sql, table, id) {
   const rows = await sql`SELECT data FROM um_rows WHERE tbl=${table} AND id=${String(id)} AND deleted=false LIMIT 1`;
@@ -29,10 +31,12 @@ export default async function handler(req, res) {
       return sendJson(res, 403, { error: live.reason });
     }
     if(req.method==='GET'){
-      const [invoices,organizations]=await Promise.all([
+      const [invoices,organizations,syncRows]=await Promise.all([
         sql`SELECT data FROM um_rows WHERE tbl='invoices' AND deleted=false ORDER BY data->>'due_date'`,
         sql`SELECT data->>'id' id,data->>'name' name,data->>'billing_email' billing_email FROM um_rows WHERE tbl='organizations' AND deleted=false`,
+        process.env.QBO_PAYMENT_SYNC_ENABLED==='true' ? sql`SELECT data FROM um_rows WHERE tbl=${QBO_PAYMENT_SYNC_TABLE} AND deleted=false` : [],
       ]);
+      const syncStates=new Map(syncRows.map(({data})=>[data.id,data]));
       const invoiceId=req.query?.invoice||new URL(req.url,'http://localhost').searchParams.get('invoice');
       if(invoiceId){
         const raw=invoices.find(r=>r.data.id===invoiceId)?.data;
@@ -40,13 +44,14 @@ export default async function handler(req, res) {
         const order=raw.order_id?await row(sql,'orders',raw.order_id):null;
         const lines=raw.order_id?await sql`SELECT data FROM um_rows WHERE tbl='order_items' AND deleted=false AND data->>'order_id'=${raw.order_id}`:[];
         const pick=(r,keys)=>Object.fromEntries(keys.filter(k=>Object.hasOwn(r||{},k)).map(k=>[k,r[k]]));
-        return sendJson(res,200,{ok:true,invoice:financeWorkspace([raw],organizations)[0],organization:organizations.find(o=>o.id===raw.customer_id)||null,order:raw.kind==='shipment_freight'?{id:raw.order_id,freight:raw.freight,tax:raw.tax}:pick(order,['id','po_number','freight','tax']),items:raw.kind==='shipment_freight'?[]:lines.map(r=>pick(r.data,['id','sku','name','qty','unit_price','ext_price']))});
+        return sendJson(res,200,{ok:true,invoice:financeWorkspace([raw],organizations,syncStates)[0],organization:organizations.find(o=>o.id===raw.customer_id)||null,order:raw.kind==='shipment_freight'?{id:raw.order_id,freight:raw.freight,tax:raw.tax}:pick(order,['id','po_number','freight','tax']),items:raw.kind==='shipment_freight'?[]:lines.map(r=>pick(r.data,['id','sku','name','qty','unit_price','ext_price']))});
       }
-      return sendJson(res,200,{ok:true,invoices:financeWorkspace(invoices.map(r=>r.data),organizations),generated_at:new Date().toISOString()});
+      return sendJson(res,200,{ok:true,invoices:financeWorkspace(invoices.map(r=>r.data),organizations,syncStates),generated_at:new Date().toISOString()});
     }
     const body = JSON.parse((await readRawBody(req)).toString('utf8') || '{}');
     const invoice = await row(sql, 'invoices', body.invoice_id);
     if (!invoice) return sendJson(res, 404, { error: 'invoice_not_found' });
+    if (usesQboInvoicePaymentSync(invoice)) return sendJson(res, 409, { error: 'record_payment_in_quickbooks' });
     if(invoice.kind==='shipment_freight'&&!isAshley(session))return sendJson(res,403,{error:'ashley_review_required'});
     const order = invoice.order_id ? await row(sql, 'orders', invoice.order_id) : null;
     const plan = planInvoicePayment({
