@@ -1974,6 +1974,7 @@ build_summary() {
   local next_step
   local guide_path
   local main_repo
+  local quoted_main_repo
   SUMMARY_TEXT='Setup summary'
   i=0
   while [ "$i" -lt 8 ]; do
@@ -2031,7 +2032,8 @@ Path: ${REPO_PATHS[$i]-unknown}"
       *) next_step='Review the optional-tool error in the setup log, then rerun this script.' ;;
     esac
   elif [ -d "$main_repo" ]; then
-    next_step="cd $main_repo && npm run dev"
+    quoted_main_repo=$(printf '%q' "$main_repo")
+    next_step="cd $quoted_main_repo && npm run dev"
   else
     next_step='Select or clone unite_2_0 before starting the dev server.'
   fi
