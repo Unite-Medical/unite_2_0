@@ -164,7 +164,7 @@ export function HomepageFooter() {
         </div>
         <div className="um-art-bottom">
           <p className="um-art-copyright">
-            © {new Date().getFullYear()} Unite Medical Supply
+            © {new Date().getFullYear()} Unite Medical®
             <span>1487 Trae Lane · Lithia Springs, GA 30122</span>
           </p>
           <nav className="um-art-legal" aria-label="Footer legal">

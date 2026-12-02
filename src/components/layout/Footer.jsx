@@ -182,7 +182,7 @@ export function Footer() {
             alignItems: isMobile ? 'flex-start' : 'center',
           }}
         >
-          <div>© 2026 Unite Medical Supply · 1487 Trae Lane · Lithia Springs, GA 30122</div>
+          <div>© 2026 Unite Medical® · 1487 Trae Lane · Lithia Springs, GA 30122</div>
           <div style={{ display: 'flex', gap: isMobile ? 14 : 22, flexWrap: 'wrap', alignItems: 'center' }}>
             <Link to="/compliance" style={{ color: 'inherit' }}>Compliance</Link>
             <Link to="/compliance#docs" style={{ color: 'inherit' }}>Documents</Link>
