@@ -44,7 +44,11 @@ test('GitHub App tokens without user profiles are reported as read-only access',
  const fakeGh=join(fakeBin,'gh');
  writeExecutable(fakeGh,`#!/bin/sh
 case "$1:$2" in
- auth:status|auth:setup-git) exit 0 ;;
+ auth:status)
+  [ "$3:$4:$5" = '--active:--hostname:github.com' ] || exit 2
+  exit 0
+  ;;
+ auth:setup-git) exit 0 ;;
  api:user) printf '%s\\n' '403 Resource not accessible by integration' >&2; exit 1 ;;
  api:repos/Unite-Medical/unite_2_0) printf '%s\\n' "\${TEST_PUSH:-false}"; exit 0 ;;
 esac
