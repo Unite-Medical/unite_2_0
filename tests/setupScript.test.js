@@ -127,6 +127,28 @@ test('Gum input and selection output remain visible while capturing answers',()=
  assert.match(result.stderr,/menu visible/);
 });
 
+test('repository picker labels omit empty descriptions, truncate to 50 characters, and parse names',()=>{
+ const result=runSourcedShell(
+  "empty=$(repo_choice_label 'unite_2_0' '' public); " +
+  "long=$(repo_choice_label 'tjs-project-2' 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' private); " +
+  "printf 'empty=%s\\nlong=%s\\nempty-name=%s\\nlong-name=%s\\nunknown-name=%s\\n' " +
+  '"$empty" "$long" "$(repo_name_from_label "$empty")" "$(repo_name_from_label "$long")" ' +
+  '"$(repo_name_from_label "fallback-repo (unknown)")"'
+ );
+ assert.equal(result.status,0,result.stderr);
+ assert.match(result.stdout,/empty=unite_2_0 \(public\)/);
+ assert.match(result.stdout,/long=tjs-project-2 — a{49}… \(private\)/);
+ assert.match(result.stdout,/empty-name=unite_2_0/);
+ assert.match(result.stdout,/long-name=tjs-project-2/);
+ assert.match(result.stdout,/unknown-name=fallback-repo/);
+});
+
+test('repository picker instructions and confirm fallback match Gum 0.17',()=>{
+ assert.match(script,/ui_choose_multi 'Choose repositories \(x to toggle, Enter to confirm\)'/);
+ const fallbackStyles=script.match(/--unselected\.background '237' --unselected\.foreground '252'/g)||[];
+ assert.equal(fallbackStyles.length,2);
+});
+
 test('failed setup summaries show skipped steps and a step-specific next action',()=>{
  const home=mkdtempSync(join(tmpdir(),'unite-setup-summary-'));
  try {

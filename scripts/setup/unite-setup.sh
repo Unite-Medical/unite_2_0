@@ -479,12 +479,12 @@ ui_confirm() {
     if [ "$default" = yes ]; then
       gum confirm --default \
         --selected.background '#BC146B' --selected.foreground '#FFFFFF' \
-        --unselected.background '#2A2D36' --unselected.foreground '#C9CDD6' \
+        --unselected.background '237' --unselected.foreground '252' \
         --prompt.foreground "$UI_WORDMARK_HEX" "$prompt"
     else
       gum confirm \
         --selected.background '#BC146B' --selected.foreground '#FFFFFF' \
-        --unselected.background '#2A2D36' --unselected.foreground '#C9CDD6' \
+        --unselected.background '237' --unselected.foreground '252' \
         --prompt.foreground "$UI_WORDMARK_HEX" "$prompt"
     fi
     return $?
@@ -1344,6 +1344,42 @@ EOF
   done
 }
 
+repo_choice_label() {
+  local repo_name=$1
+  local description=$2
+  local visibility=$3
+  local description_length
+  if [ -n "$description" ]; then
+    description_length=$(printf '%s' "$description" | wc -m | tr -d '[:space:]')
+    if [ "$description_length" -gt 50 ]; then
+      description=$(printf '%s' "$description" | cut -c 1-49)
+      description="${description}…"
+    fi
+    printf '%s — %s (%s)' "$repo_name" "$description" "$visibility"
+  else
+    printf '%s (%s)' "$repo_name" "$visibility"
+  fi
+}
+
+repo_name_from_label() {
+  local label=$1
+  case "$label" in
+    *' — '*)
+      label=${label%% — *}
+      ;;
+    *' (public)')
+      label=${label% (public)}
+      ;;
+    *' (private)')
+      label=${label% (private)}
+      ;;
+    *' (unknown)')
+      label=${label% (unknown)}
+      ;;
+  esac
+  printf '%s\n' "$label"
+}
+
 repo_step() {
   local repo_list_file
   local repo_name
@@ -1403,21 +1439,23 @@ repo_step() {
       return 1
     fi
     repo_list_file="$TEMP_DIR/repositories.txt"
-    if ! ui_spin 'List Unite-Medical repositories' bash -c 'gh repo list Unite-Medical --json name,description,isPrivate --limit 100 --jq "$2" > "$1"' unite-setup "$repo_list_file" '.[] | [.name, (.description // "No description"), (if .isPrivate then "private" else "public" end)] | @tsv'; then
+    if ! ui_spin 'List Unite-Medical repositories' bash -c 'gh repo list Unite-Medical --json name,description,isPrivate --limit 100 --jq "$2" > "$1"' unite-setup "$repo_list_file" '.[] | [.name, (if (.description // "") == "" then "__UNITE_SETUP_EMPTY_DESCRIPTION__" else .description end), (if .isPrivate then "private" else "public" end)] | @tsv'; then
       return 1
     fi
     choices=()
     REPO_CHOICE_NAMES=()
     while IFS="$(printf '\t')" read -r repo_name description visibility; do
       if [ -n "$repo_name" ]; then
-        description=$(printf '%s' "$description" | cut -c 1-40)
-        choices+=("$repo_name — $description [$visibility]")
+        if [ "$description" = '__UNITE_SETUP_EMPTY_DESCRIPTION__' ]; then
+          description=
+        fi
+        choices+=("$(repo_choice_label "$repo_name" "$description" "$visibility")")
         REPO_CHOICE_NAMES+=("$repo_name")
       fi
     done < "$repo_list_file"
     if [ "${#choices[@]}" -eq 0 ]; then
       log_message 'No organization repositories were returned; defaulting to unite_2_0.'
-      choices=('unite_2_0 — No description [unknown]')
+      choices=('unite_2_0 (unknown)')
       REPO_CHOICE_NAMES=(unite_2_0)
       STEP_WARNING=1
     fi
@@ -1433,7 +1471,7 @@ repo_step() {
         fi
         choice_index=$((choice_index + 1))
       done
-      if ! ui_choose_multi 'Choose repositories (Tab to select)' "$selected_default" "${choices[@]}"; then
+      if ! ui_choose_multi 'Choose repositories (x to toggle, Enter to confirm)' "$selected_default" "${choices[@]}"; then
         log_message 'Repository selection was cancelled.'
         return 1
       fi
@@ -1441,7 +1479,7 @@ repo_step() {
       REPO_NAMES=()
       while IFS= read -r repo_name; do
         if [ -n "$repo_name" ]; then
-          REPO_NAMES+=("${repo_name%% — *}")
+          REPO_NAMES+=("$(repo_name_from_label "$repo_name")")
         fi
       done <<EOF
 $selected_names
