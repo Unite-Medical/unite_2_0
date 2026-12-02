@@ -41,6 +41,7 @@ REPO_STATES=()
 REPO_READY=()
 OPTIONAL_TOOLS=()
 REPO_CHOICE_NAMES=()
+REPO_ROOT_REUSE=0
 SUMMARY_TEXT=
 
 print_help() {
@@ -1315,6 +1316,44 @@ normalize_origin() {
   printf '%s\n' "$remote"
 }
 
+repo_root_matches_unite() {
+  local remote
+  if [ -z "$REPO_ROOT" ] || { [ ! -d "$REPO_ROOT/.git" ] && [ ! -f "$REPO_ROOT/.git" ]; }; then
+    return 1
+  fi
+  remote=$(git -C "$REPO_ROOT" remote get-url origin 2>/dev/null || true)
+  [ "$(normalize_origin "$remote")" = 'unite-medical/unite_2_0' ]
+}
+
+repo_checkout_path() {
+  local repo_name=$1
+  if [ "$REPO_ROOT_REUSE" -eq 1 ] && [ "$repo_name" = unite_2_0 ]; then
+    printf '%s\n' "$REPO_ROOT"
+  else
+    printf '%s\n' "$REPO_BASE_DIR/$repo_name"
+  fi
+}
+
+main_repo_path() {
+  local index=0
+  while [ "$index" -lt "${#REPO_NAMES[@]}" ]; do
+    if [ "${REPO_NAMES[$index]}" = unite_2_0 ]; then
+      if [ -n "${REPO_PATHS[$index]-}" ]; then
+        printf '%s\n' "${REPO_PATHS[$index]}"
+      else
+        repo_checkout_path unite_2_0
+      fi
+      return 0
+    fi
+    index=$((index + 1))
+  done
+  if [ "$REPO_ROOT_REUSE" -eq 1 ]; then
+    printf '%s\n' "$REPO_ROOT"
+  else
+    printf '%s\n' "$REPO_BASE_DIR/unite_2_0"
+  fi
+}
+
 valid_repo_name() {
   case "$1" in
     ''|.|..|*[!A-Za-z0-9._-]*)
@@ -1398,16 +1437,26 @@ repo_step() {
   local visibility
   local selected_default
   local choice_index
+  local repo_root_default_base
   local -a choices
+  REPO_ROOT_REUSE=0
   if [ -n "$DIR_OVERRIDE" ]; then
     REPO_BASE_DIR=$DIR_OVERRIDE
   elif [ -n "${UNITE_SETUP_DIR-}" ]; then
     REPO_BASE_DIR=$UNITE_SETUP_DIR
   else
     REPO_BASE_DIR="$HOME/Unite"
+    if repo_root_matches_unite; then
+      REPO_BASE_DIR=$(dirname "$REPO_ROOT")
+      REPO_ROOT_REUSE=1
+    fi
     if [ "$YES" -eq 0 ]; then
+      repo_root_default_base=$REPO_BASE_DIR
       ui_input 'Where should repositories go?' "$REPO_BASE_DIR"
       REPO_BASE_DIR=$UI_SELECTION
+      if [ "$REPO_BASE_DIR" != "$repo_root_default_base" ]; then
+        REPO_ROOT_REUSE=0
+      fi
     fi
   fi
   case "$REPO_BASE_DIR" in
@@ -1501,7 +1550,7 @@ EOF
       log_message "Invalid repository name supplied: $repo_name"
       return 1
     fi
-    repo_path="$REPO_BASE_DIR/$repo_name"
+    repo_path=$(repo_checkout_path "$repo_name")
     REPO_PATHS+=("$repo_path")
     setup_allowed=0
     state=
@@ -1883,6 +1932,7 @@ build_summary() {
   local python_version
   local next_step
   local guide_path
+  local main_repo
   SUMMARY_TEXT='Setup summary'
   i=0
   while [ "$i" -lt 8 ]; do
@@ -1927,6 +1977,7 @@ State: ${REPO_STATES[$i]-not processed}
 Path: ${REPO_PATHS[$i]-unknown}"
     i=$((i + 1))
   done
+  main_repo=$(main_repo_path)
   if [ -n "$FAILED_STEP_INDEX" ]; then
     case "$FAILED_STEP_INDEX" in
       0) next_step='Install the missing system tools, then rerun this script.' ;;
@@ -1938,13 +1989,13 @@ Path: ${REPO_PATHS[$i]-unknown}"
       6) next_step='Review the dependency error in the setup log, then rerun this script.' ;;
       *) next_step='Review the optional-tool error in the setup log, then rerun this script.' ;;
     esac
-  elif [ -d "$REPO_BASE_DIR/unite_2_0" ]; then
-    next_step="cd $REPO_BASE_DIR/unite_2_0 && npm run dev"
+  elif [ -d "$main_repo" ]; then
+    next_step="cd $main_repo && npm run dev"
   else
     next_step='Select or clone unite_2_0 before starting the dev server.'
   fi
-  if [ -d "$REPO_BASE_DIR/unite_2_0" ]; then
-    guide_path="$REPO_BASE_DIR/unite_2_0/docs/DEVELOPER-SETUP.md"
+  if [ -d "$main_repo" ]; then
+    guide_path="$main_repo/docs/DEVELOPER-SETUP.md"
   else
     guide_path='https://github.com/Unite-Medical/unite_2_0/blob/main/docs/DEVELOPER-SETUP.md'
   fi
@@ -1967,7 +2018,7 @@ finish_setup() {
   fi
   if ui_confirm 'Run the test suite now? (~1 min)' no; then
     local main_repo
-    main_repo="$REPO_BASE_DIR/unite_2_0"
+    main_repo=$(main_repo_path)
     if [ -d "$main_repo" ]; then
       if ui_spin 'Run npm test' bash -c 'cd "$1" && npm test' unite-setup "$main_repo"; then
         ui_ok 'Test suite passed.'
@@ -1982,7 +2033,7 @@ finish_setup() {
   if ui_confirm 'Start the dev server now?' no; then
     local main_repo
     local server_pid_file
-    main_repo="$REPO_BASE_DIR/unite_2_0"
+    main_repo=$(main_repo_path)
     if [ ! -d "$main_repo" ]; then
       ui_warn 'unite_2_0 was not selected; no dev server was started.'
       return 0

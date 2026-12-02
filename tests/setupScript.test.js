@@ -263,6 +263,54 @@ esac
  }
 });
 
+test('npm setup reuses the matching Unite checkout path for repo work and summary',()=>{
+ const home=mkdtempSync(join(tmpdir(),'unite-setup-reuse-'));
+ const fakeBin=join(home,'bin');
+ const repoPath=join(home,'workspace','unite-2-0');
+ const pathLog=join(home,'paths.log');
+ mkdirSync(join(repoPath,'.git'),{recursive:true});
+ mkdirSync(join(repoPath,'node_modules'),{recursive:true});
+ mkdirSync(fakeBin);
+ writeFileSync(join(repoPath,'package-lock.json'),'{}\n');
+ writeExecutable(join(fakeBin,'git'),`#!/bin/sh
+if [ "$1" = "--version" ]; then printf 'git version 2.43.0\\n'; exit 0; fi
+if [ "$1" = "-C" ]; then repo_path=$2; shift 2; else repo_path=$PWD; fi
+case "$1:$2:$3:$4" in
+ remote:get-url:origin:) printf '%s\\n' 'https://github.com/Unite-Medical/unite_2_0.git' ;;
+ fetch:origin::) printf 'fetch=%s\\n' "$repo_path" >> "$TEST_PATH_LOG" ;;
+ branch:--show-current::) printf 'main\\n' ;;
+ status:--porcelain::) exit 0 ;;
+ symbolic-ref:--quiet:--short:refs/remotes/origin/HEAD) printf 'origin/main\\n' ;;
+ pull:--ff-only:origin:main) printf 'pull=%s\\n' "$repo_path" >> "$TEST_PATH_LOG" ;;
+ *) printf 'unexpected fake git call\\n' >&2; exit 99 ;;
+esac
+`);
+ writeExecutable(join(fakeBin,'npm'),`#!/bin/sh
+printf 'npm=%s:%s\\n' "$PWD" "$*" >> "$TEST_PATH_LOG"
+`);
+ try {
+  const result=runSourcedShell(
+   'REPO_ROOT="$HOME/workspace/unite-2-0"; YES=1; REPOS_OVERRIDE=unite_2_0; LOG_FILE=/dev/null; GUI_ENABLED=0; COLOR_ENABLED=0; ' +
+   'repo_step; dependencies_step; build_summary; ' +
+   'printf "base=%s\\npath=%s\\nreuse=%s\\n%s\\n" "$REPO_BASE_DIR" "${REPO_PATHS[0]}" "$REPO_ROOT_REUSE" "$SUMMARY_TEXT"',
+   {HOME:home,TEST_PATH_LOG:pathLog,PATH:`${fakeBin}:${process.env.PATH}`}
+  );
+  assert.equal(result.status,0,result.stderr);
+  assert.match(result.stdout,/reuse=1/);
+  assert.ok(result.stdout.includes(`base=${join(home,'workspace')}`));
+  assert.ok(result.stdout.includes(`path=${repoPath}`));
+  assert.ok(result.stdout.includes(`Path: ${repoPath}`));
+  assert.ok(result.stdout.includes(`Next: cd ${repoPath} && npm run dev`));
+  assert.ok(result.stdout.includes(`Guide:\n${repoPath}/docs/DEVELOPER-SETUP.md`));
+  const pathLogContents=readFileSync(pathLog,'utf8');
+  assert.match(pathLogContents,new RegExp(`fetch=${repoPath}`));
+  assert.match(pathLogContents,new RegExp(`pull=${repoPath}`));
+  assert.match(pathLogContents,new RegExp(`npm=${repoPath}:install --no-audit --no-fund`));
+ } finally {
+  rmSync(home,{recursive:true,force:true});
+ }
+});
+
 test('the banner embeds nine rows of 28 half-block cells',()=>{
  const rows=[...script.matchAll(/^ {4}'([ ▀▄█]+)'$/gm)].map((match)=>match[1]);
  assert.equal(rows.length,9);
