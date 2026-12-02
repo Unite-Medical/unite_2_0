@@ -117,7 +117,7 @@ test('custom NVM_DIR is used for nvm sourcing and shell startup',()=>{
   assert.match(result.stdout,new RegExp(`nvm_dir=${nvmDir}`));
   const shellRc=readFileSync(join(home,'.bashrc'),'utf8');
   assert.match(shellRc,/export NVM_DIR="\$\{NVM_DIR:-\$HOME\/\.nvm\}"/);
-  assert.match(shellRc,/source "\$NVM_DIR\/nvm\.sh"/);
+  assert.match(shellRc,/\[ -s "\$NVM_DIR\/nvm\.sh" \] && \. "\$NVM_DIR\/nvm\.sh"/);
  } finally {
   rmSync(home,{recursive:true,force:true});
  }
