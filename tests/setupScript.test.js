@@ -98,6 +98,27 @@ test('--yes continues when the global Git identity is unset',()=>{
  }
 });
 
+test('custom NVM_DIR is used for nvm sourcing and shell startup',()=>{
+ const home=mkdtempSync(join(tmpdir(),'unite-setup-custom-nvm-'));
+ const nvmDir=join(home,'custom-nvm');
+ mkdirSync(nvmDir);
+ writeFileSync(join(nvmDir,'nvm.sh'),"nvm() { printf 'custom nvm\\n'; }\n");
+ try {
+  const result=runSourcedShell(
+   'LOG_FILE=/dev/null; OS_KIND=linux; SHELL=/bin/bash; source_nvm; nvm; ensure_shell_block; printf "nvm_dir=%s\\n" "$UNITE_NVM_DIR"',
+   {HOME:home,NVM_DIR:nvmDir}
+  );
+  assert.equal(result.status,0,result.stderr);
+  assert.match(result.stdout,/custom nvm/);
+  assert.match(result.stdout,new RegExp(`nvm_dir=${nvmDir}`));
+  const shellRc=readFileSync(join(home,'.bashrc'),'utf8');
+  assert.match(shellRc,/export NVM_DIR="\$\{NVM_DIR:-\$HOME\/\.nvm\}"/);
+  assert.match(shellRc,/source "\$NVM_DIR\/nvm\.sh"/);
+ } finally {
+  rmSync(home,{recursive:true,force:true});
+ }
+});
+
 test('run_logged executes the command after its log label',()=>{
  const home=mkdtempSync(join(tmpdir(),'unite-setup-run-logged-'));
  const logPath=join(home,'setup.log');

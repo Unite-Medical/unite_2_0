@@ -42,6 +42,7 @@ REPO_READY=()
 OPTIONAL_TOOLS=()
 REPO_CHOICE_NAMES=()
 REPO_ROOT_REUSE=0
+UNITE_NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
 SUMMARY_TEXT=
 
 print_help() {
@@ -1207,8 +1208,8 @@ git_identity_step() {
 }
 
 source_nvm() {
-  if [ -s "$HOME/.nvm/nvm.sh" ]; then
-    . "$HOME/.nvm/nvm.sh"
+  if [ -s "$UNITE_NVM_DIR/nvm.sh" ]; then
+    . "$UNITE_NVM_DIR/nvm.sh"
     return 0
   fi
   return 1
@@ -1248,7 +1249,8 @@ ensure_shell_block() {
   {
     printf '\n# >>> unite setup >>>\n'
     printf 'export PATH="$HOME/.unite/bin:$PATH"\n'
-    printf '[ -s "$HOME/.nvm/nvm.sh" ] && . "$HOME/.nvm/nvm.sh"\n'
+    printf 'export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"\n'
+    printf '[ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"\n'
     printf 'if command -v nvm >/dev/null 2>&1; then nvm use --silent default >/dev/null 2>&1; fi\n'
     printf '# <<< unite setup <<<\n'
   } >> "$shell_rc" 2>> "$LOG_FILE" || return 1
@@ -1269,7 +1271,7 @@ node_step() {
   if [ -z "$node_version" ]; then
     node_version=$NODE_MAJOR_DEFAULT
   fi
-  if [ -s "$HOME/.nvm/nvm.sh" ]; then
+  if [ -s "$UNITE_NVM_DIR/nvm.sh" ]; then
     if ! source_nvm; then
       return 1
     fi
@@ -1293,15 +1295,15 @@ node_step() {
     if ! make_temp_dir; then
       return 1
     fi
-    if [ ! -s "$HOME/.nvm/nvm.sh" ]; then
+    if [ ! -s "$UNITE_NVM_DIR/nvm.sh" ]; then
       if ! ui_spin "Download nvm v$NVM_VERSION" curl -fsSL "https://raw.githubusercontent.com/nvm-sh/nvm/v$NVM_VERSION/install.sh" -o "$TEMP_DIR/nvm-install.sh"; then
         return 1
       fi
-      if ! ui_spin "Install nvm v$NVM_VERSION" env PROFILE=/dev/null bash "$TEMP_DIR/nvm-install.sh"; then
+      if ! ui_spin "Install nvm v$NVM_VERSION" env NVM_DIR="$UNITE_NVM_DIR" PROFILE=/dev/null bash "$TEMP_DIR/nvm-install.sh"; then
         return 1
       fi
     fi
-    if ! ui_spin "Install Node.js $node_version" bash -c '. "$HOME/.nvm/nvm.sh" && nvm install "$1" && nvm alias default "$1"' unite-setup "$node_version"; then
+    if ! ui_spin "Install Node.js $node_version" env NVM_DIR="$UNITE_NVM_DIR" bash -c '. "$NVM_DIR/nvm.sh" && nvm install "$1" && nvm alias default "$1"' unite-setup "$node_version"; then
       return 1
     fi
     if ! source_nvm; then
