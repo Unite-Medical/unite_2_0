@@ -1,4 +1,4 @@
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { D } from '../tokens.js';
 import { Nav } from '../components/layout/Nav.jsx';
 import { Footer } from '../components/layout/Footer.jsx';
@@ -6,6 +6,7 @@ import { Icon } from '../components/shared/Icon.jsx';
 import { Grad } from '../components/shared/Grad.jsx';
 import { db } from '../lib/db.js';
 import { fmt } from '../lib/format.js';
+import { orderConfirmation } from '../lib/orderConfirmation.js';
 import { useViewport } from '../lib/viewport.js';
 import { useSEO } from '../lib/seo.js';
 
@@ -16,11 +17,11 @@ export function OrderSuccess() {
   const { id } = useParams();
   const { isMobile } = useViewport();
   const padX = isMobile ? 20 : 40;
-  useSEO({ title: 'Order confirmed', noindex: true });
+  useSEO({ title: 'Order received', noindex: true });
   const order = db.useRow('orders', id);
   const items = db.useTable('order_items', { where: { order_id: id } });
-  const ship = db.useTable('shipments', { where: { order_id: id } })[0];
-  const invoice = db.useTable('invoices', { where: { order_id: id } })[0];
+  const shipments = db.useTable('shipments', { where: { order_id: id } });
+  const invoices = db.useTable('invoices', { where: { order_id: id } });
   const address = order ? db.get('addresses', order.ship_to_address_id) : null;
   const org = order ? db.get('organizations', order.customer_id) : null;
   const placedBy = order ? db.get('profiles', order.placed_by) : null;
@@ -39,6 +40,9 @@ export function OrderSuccess() {
     );
   }
 
+  const { message, paymentUrl, invoiceId, tracking } = orderConfirmation(order, invoices, shipments);
+  const paymentTerms = order.payment_terms || order.payment_method;
+
   return (
     <div style={{ background: D.paper, fontFamily: D.sans, color: D.ink, minHeight: '100vh' }}>
       <Nav />
@@ -50,13 +54,19 @@ export function OrderSuccess() {
           <div>
             <div style={{ fontFamily: D.mono, fontSize: 11, letterSpacing: 1.4, color: D.plum }}>ORDER #{order.id}</div>
             <h1 style={{ fontFamily: D.display, fontSize: 'clamp(34px, 6.5vw, 68px)', fontWeight: 400, letterSpacing: 'clamp(-0.7px, -0.16vw, -1.5px)', lineHeight: 1.05, margin: '10px 0 0' }}>
-              Order confirmed, <Grad>{(placedBy?.name || 'friend').split(' ')[0]}</Grad>.
+              Order received{placedBy?.name && <>, <Grad>{placedBy.name.split(' ')[0]}</Grad></>}.
             </h1>
           </div>
         </div>
         <p style={{ fontSize: 17, color: D.ink2, marginTop: 22, maxWidth: 720, lineHeight: 1.55 }}>
-          We&apos;ve picked at the {db.get('warehouses', order.ship_from_warehouse)?.name || 'Atlanta DC'} and our WMS has issued tracking. our billing system invoice {invoice?.id} is in the customer&apos;s queue.
+          {message}
         </p>
+        {(paymentUrl || invoiceId) && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, fontSize: 14 }}>
+            {paymentUrl && <a href={paymentUrl} style={{ color: D.plum, fontWeight: 600 }}>Pay for this order</a>}
+            {invoiceId && <Link to={`/invoices/${encodeURIComponent(invoiceId)}/print`} style={{ color: D.plum, fontWeight: 600 }}>Invoice #{invoiceId}</Link>}
+          </div>
+        )}
 
         <div style={{ marginTop: isMobile ? 28 : 40, display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1.3fr 1fr', gap: isMobile ? 18 : 24 }}>
           <div style={{ background: D.card, borderRadius: 16, border: `1px solid ${D.line}`, padding: isMobile ? 22 : 32 }}>
@@ -79,19 +89,21 @@ export function OrderSuccess() {
                 <span>Freight</span><span>{order.freight === 0 ? 'Free' : fmt.money(order.freight)}</span>
               </div>
               <div style={{ marginTop: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div style={{ fontFamily: D.display, fontSize: 22, letterSpacing: -0.3 }}>Total · {(order.payment_terms || 'net30').toUpperCase()}</div>
+                <div style={{ fontFamily: D.display, fontSize: 22, letterSpacing: -0.3 }}>Total{paymentTerms ? ` · ${paymentTerms.toUpperCase()}` : ''}</div>
                 <div style={{ fontFamily: D.display, fontSize: 44, color: D.plum, letterSpacing: -0.9 }}>{fmt.money(order.total)}</div>
               </div>
             </div>
           </div>
 
-          <div style={{ display: 'grid', gap: 14 }}>
-            <div style={{ padding: 24, background: D.plum, color: D.paper, borderRadius: 16 }}>
-              <div style={{ fontFamily: D.mono, fontSize: 10, letterSpacing: 1, color: D.plumSoft }}>ESTIMATED DELIVERY</div>
-              <div style={{ fontFamily: D.display, fontSize: 36, letterSpacing: -0.9, marginTop: 8, lineHeight: 1 }}>{fmt.date(ship?.eta || order.eta, { year: false })}</div>
-              <div style={{ fontSize: 13, color: D.plumSoft, marginTop: 8 }}>{ship?.carrier?.replace('_', ' ').toUpperCase()} · {ship?.tracking_number}</div>
-              <button onClick={() => navigate(`/orders/${order.id}/track`)} style={{ marginTop: 18, width: '100%', background: D.paper, color: D.plum, border: 'none', padding: 12, borderRadius: 4, fontSize: 14, fontWeight: 600, cursor: 'pointer' }}>Track order</button>
-            </div>
+          <div style={{ display: 'grid', gap: 14, alignContent: 'start' }}>
+            {tracking && (
+              <div style={{ padding: 24, background: D.plum, color: D.paper, borderRadius: 16 }}>
+                <div style={{ fontFamily: D.mono, fontSize: 10, letterSpacing: 1, color: D.plumSoft }}>{tracking.eta ? 'ESTIMATED DELIVERY' : 'TRACKING'}</div>
+                {tracking.eta && <div style={{ fontFamily: D.display, fontSize: 36, letterSpacing: -0.9, marginTop: 8, lineHeight: 1 }}>{fmt.date(tracking.eta, { year: false })}</div>}
+                <div style={{ fontSize: 13, color: D.plumSoft, marginTop: 8 }}>{tracking.carrier ? `${tracking.carrier.replace('_', ' ').toUpperCase()} · ` : ''}{tracking.number}</div>
+                <button type="button" onClick={() => navigate(`/orders/${encodeURIComponent(order.id)}/track`)} style={{ marginTop: 18, width: '100%', background: D.paper, color: D.plum, border: 'none', padding: 12, borderRadius: 4, fontSize: 14, fontWeight: 600, cursor: 'pointer' }}>Track order</button>
+              </div>
+            )}
 
             {address && (
               <div style={{ padding: 24, background: D.card, borderRadius: 16, border: `1px solid ${D.line}` }}>

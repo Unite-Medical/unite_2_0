@@ -19,6 +19,10 @@ export function orderApprovalGate(order) {
   return {ok:true};
 }
 
+export function publicOrderApproval(order) {
+  return { approval_required: !orderApprovalGate(order).ok, approval_status: order.approval?.status || null };
+}
+
 export function isDamonApprovedJacobeNet30(order) {
   return order?.order_source === 'admin'
     && order.payment_method === 'net30'
