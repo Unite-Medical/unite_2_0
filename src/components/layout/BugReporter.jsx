@@ -239,6 +239,16 @@ export function BugReporter() {
   const showWidget = isStaff && isStaffRoute;
   const speechSupported = typeof window !== 'undefined' && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
 
+  const stopVoice = () => {
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // Ignore stop errors.
+    }
+    recognitionRef.current = null;
+    setListening(false);
+  };
+
   useEffect(() => installAutoBugCapture(), []);
 
   useEffect(() => {
@@ -266,16 +276,6 @@ export function BugReporter() {
     }
     lastSessionKeyRef.current = sessionKey;
   }, [sessionKey]);
-
-  const stopVoice = () => {
-    try {
-      recognitionRef.current?.stop();
-    } catch {
-      // Ignore stop errors.
-    }
-    recognitionRef.current = null;
-    setListening(false);
-  };
 
   const resetForm = () => {
     stopVoice();
