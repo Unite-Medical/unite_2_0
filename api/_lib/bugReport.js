@@ -79,7 +79,7 @@ export function sanitizeBreadcrumbs(list) {
   return list.slice(-15).map((entry) => ({
     at: scrubText(entry?.at, 40),
     type: scrubText(entry?.type, 24) || 'action',
-    label: scrubText(entry?.label, 120),
+    label: scrubText(entry?.label, 120).replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[redacted-email]'),
     path: entry?.path ? scrubPath(entry.path) : undefined,
   })).filter((entry) => entry.label);
 }

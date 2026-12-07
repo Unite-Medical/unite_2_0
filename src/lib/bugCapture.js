@@ -23,6 +23,7 @@ function scrubLogText(input, maxLen = 300) {
   return String(input || '')
     .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[redacted]')
     .replace(/([?&](?:token|key|secret|password|auth|code|session|jwt|email)=)[^&#\s]+/gi, '$1[redacted]')
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[redacted-email]')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, maxLen);
