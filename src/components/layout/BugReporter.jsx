@@ -241,6 +241,8 @@ export function BugReporter() {
   const recordTimerRef = useRef(null);
   const voiceUrlRef = useRef('');
   const discardVoiceOnStopRef = useRef(false);
+  const voiceRequestIdRef = useRef(0);
+  const isOpenRef = useRef(false);
   const canvasRef = useRef(null);
   const drawingRef = useRef(false);
   const screenshotRouteRef = useRef('');
@@ -269,6 +271,7 @@ export function BugReporter() {
   };
 
   const stopVoice = ({ discard = true } = {}) => {
+    voiceRequestIdRef.current += 1;
     if (recordTimerRef.current) {
       clearInterval(recordTimerRef.current);
       recordTimerRef.current = null;
@@ -294,7 +297,12 @@ export function BugReporter() {
     setRecordingSec(0);
   };
 
+  useEffect(() => {
+    isOpenRef.current = open;
+  }, [open]);
+
   useEffect(() => () => {
+    isOpenRef.current = false;
     stopVoice({ discard: true });
     if (voiceUrlRef.current) {
       try {
@@ -635,8 +643,18 @@ export function BugReporter() {
     }
     setError('');
     setVoiceNotice('');
+    const requestId = voiceRequestIdRef.current + 1;
+    voiceRequestIdRef.current = requestId;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (voiceRequestIdRef.current !== requestId || !isOpenRef.current) {
+        try {
+          stream.getTracks().forEach((t) => t.stop());
+        } catch {
+          // Ignore track stop errors.
+        }
+        return;
+      }
       const preferredMime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg']
         .find((m) => typeof window.MediaRecorder.isTypeSupported === 'function' && window.MediaRecorder.isTypeSupported(m));
       const recorder = preferredMime
