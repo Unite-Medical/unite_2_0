@@ -503,7 +503,7 @@ export function BugReporter() {
     event.stopPropagation();
     const start = pickerStartRef.current;
     pickerStartRef.current = null;
-    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) {
+    if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) {
       return;
     }
     const el = resolveElementUnderPoint(event.clientX, event.clientY);
