@@ -235,6 +235,7 @@ export function BugReporter() {
   const noteRef = useRef(null);
   const fileInputRef = useRef(null);
   const shieldRef = useRef(null);
+  const pickerStartRef = useRef(null);
   const mediaRecorderRef = useRef(null);
   const mediaStreamRef = useRef(null);
   const audioChunksRef = useRef([]);
@@ -491,9 +492,20 @@ export function BugReporter() {
     });
   };
 
-  const handlePickerDown = async (event) => {
+  const handlePickerDown = (event) => {
     event.preventDefault();
     event.stopPropagation();
+    pickerStartRef.current = { x: event.clientX, y: event.clientY };
+  };
+
+  const handlePickerUp = async (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const start = pickerStartRef.current;
+    pickerStartRef.current = null;
+    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) {
+      return;
+    }
     const el = resolveElementUnderPoint(event.clientX, event.clientY);
     setPickingElement(false);
     setHoverRect(null);
@@ -894,6 +906,11 @@ export function BugReporter() {
             className="um-bug-picker-shield"
             onPointerMove={handlePickerMove}
             onPointerDown={handlePickerDown}
+            onPointerUp={handlePickerUp}
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+            }}
           />
           <div className="um-bug-picker-bar" role="status">
             <Crosshair size={14} aria-hidden="true" />
