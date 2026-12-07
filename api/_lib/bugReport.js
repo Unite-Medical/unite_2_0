@@ -142,7 +142,13 @@ export async function createLinearBugIssue(record, { env = process.env, fetchImp
 
   const prefix = record.kind === 'auto' ? `[Auto][${record.severity}]` : `[${record.severity}]`;
   const title = record.title.startsWith('[') ? record.title : `${prefix} ${record.title}`;
-  const labelIds = String(env.LINEAR_BUG_LABEL_IDS || '')
+  const labelIds = [
+    ...String(env.LINEAR_BUG_LABEL_IDS || '').split(','),
+    record.kind === 'auto' ? env.LINEAR_AUTO_LABEL_ID : env.LINEAR_STAFF_LABEL_ID,
+  ]
+    .map((s) => String(s || '').trim())
+    .filter((v, i, arr) => Boolean(v) && arr.indexOf(v) === i);
+  const subscriberIds = String(env.LINEAR_ALERT_SUBSCRIBER_IDS || '')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
@@ -161,6 +167,7 @@ export async function createLinearBugIssue(record, { env = process.env, fetchImp
     description: formatBugMarkdown(record),
     priority: LINEAR_PRIORITY[record.severity] || 3,
     ...(labelIds.length ? { labelIds } : {}),
+    ...(subscriberIds.length ? { subscriberIds } : {}),
   };
 
   try {
@@ -271,4 +278,111 @@ export async function triggerDevinBugWebhook(record, { linear = null, intercom =
   } catch (err) {
     return { ok: false, reason: err?.message || 'devin_webhook_network_error' };
   }
+}
+
+export async function sendBugAlertToIntercom({ subject, message, recipients, env = process.env, fetchImpl = fetch } = {}) {
+  const token = env.INTERCOM_ACCESS_TOKEN;
+  if (!token) return { ok: false, skipped: true, reason: 'intercom_not_configured' };
+
+  const emails = (Array.isArray(recipients)
+    ? recipients
+    : String(recipients || env.BUG_ALERT_RECIPIENTS || '').split(','))
+    .map((s) => String(s || '').trim().toLowerCase())
+    .filter((v, i, arr) => Boolean(v) && v.includes('@') && arr.indexOf(v) === i);
+
+  if (!emails.length) return { ok: false, skipped: true, reason: 'no_alert_recipients' };
+
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+    'Intercom-Version': '2.11',
+  };
+
+  const results = [];
+  for (const email of emails) {
+    try {
+      const searchRes = await fetchImpl('https://api.intercom.io/contacts/search', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ query: { field: 'email', operator: '=', value: email } }),
+      });
+      const searchJson = await searchRes.json().catch(() => ({}));
+      let contactId = searchJson?.data?.[0]?.id;
+      if (!contactId) {
+        const createRes = await fetchImpl('https://api.intercom.io/contacts', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ role: 'user', email, name: email.split('@')[0] }),
+        });
+        const createJson = await createRes.json().catch(() => ({}));
+        contactId = createJson?.id;
+      }
+      if (!contactId) {
+        results.push({ email, ok: false, reason: 'contact_unavailable' });
+        continue;
+      }
+      const convRes = await fetchImpl('https://api.intercom.io/conversations', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          from: { type: 'user', id: contactId },
+          body: `${scrubText(subject, 180)}\n\n${scrubText(message, 4000)}`,
+        }),
+      });
+      const convJson = await convRes.json().catch(() => ({}));
+      results.push({ email, ok: convRes.ok, conversation_id: convJson?.conversation_id || convJson?.id || null });
+    } catch (err) {
+      results.push({ email, ok: false, reason: err?.message || 'network_error' });
+    }
+  }
+  return { ok: results.some((r) => r.ok), results };
+}
+
+export function withErrorCapture(handler, { route = '/api/unknown', createSql = null, env = process.env, fetchImpl = fetch } = {}) {
+  return async function wrappedHandler(req, res) {
+    try {
+      return await handler(req, res);
+    } catch (err) {
+      const message = scrubText(err?.message || 'Unhandled server error', 400);
+      const stack = scrubText(err?.stack || '', 4000);
+      const record = buildBugRecord(
+        {
+          kind: 'auto',
+          severity: 'P1',
+          title: `[Server] ${req?.method || 'REQ'} ${route}: ${message.slice(0, 100)}`,
+          error_message: message,
+          stack,
+          route,
+        },
+        { email: 'server@unitemedical.net', name: 'Server Runtime', role: 'system' },
+        { environment: env.UNITE_ENVIRONMENT || env.VERCEL_ENV || 'staging' },
+      );
+      try {
+        const linear = await createLinearBugIssue(record, { env, fetchImpl });
+        const intercom = await logBugToIntercom(record, { linearUrl: linear.ok ? linear.url : null, env, fetchImpl });
+        const devin = await triggerDevinBugWebhook(record, { linear, intercom, env, fetchImpl });
+        const sql = typeof createSql === 'function' ? createSql() : null;
+        if (sql) {
+          const stored = {
+            ...record,
+            hit_count: 1,
+            last_seen_at: record.created_at,
+            linear_issue_id: linear.ok ? linear.id : null,
+            linear_issue_identifier: linear.ok ? linear.identifier : null,
+            linear_issue_url: linear.ok ? linear.url : null,
+            intercom_conversation_id: intercom.ok ? intercom.conversation_id : null,
+            devin_triggered: Boolean(devin.ok),
+          };
+          await sql`
+            INSERT INTO um_rows(tbl, id, data)
+            VALUES('bug_reports', ${stored.id}, ${JSON.stringify(stored)}::jsonb)
+          `;
+        }
+      } catch {
+        // Never mask the original handler failure if reporting fails.
+      }
+      throw err;
+    }
+  };
 }

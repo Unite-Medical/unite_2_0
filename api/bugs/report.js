@@ -7,12 +7,16 @@ import {
   buildBugRecord,
   createLinearBugIssue,
   logBugToIntercom,
+  sendBugAlertToIntercom,
   triggerDevinBugWebhook,
 } from '../_lib/bugReport.js';
 
 const DEDUP_WINDOW_MS = 6 * 60 * 60 * 1000;
 const AUTO_RATE_WINDOW_MS = 60 * 60 * 1000;
 const AUTO_RATE_MAX = 5;
+const SPIKE_WINDOW_MS = 15 * 60 * 1000;
+const SPIKE_THRESHOLD = 3;
+const SPIKE_COOLDOWN_MS = 30 * 60 * 1000;
 
 function buildResponseBody({ isStaff, deduplicated, id, fingerprint, stored }) {
   const base = { ok: true, deduplicated, id, fingerprint };
@@ -36,6 +40,7 @@ export function createBugReportHandler({
   autoRateLimitMax = AUTO_RATE_MAX,
 } = {}) {
   const autoBuckets = new Map();
+  let lastSpikeAlertMs = 0;
 
   return async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store, private');
@@ -97,12 +102,26 @@ export function createBugReportHandler({
         `;
         if (existing?.length) {
           const prev = existing[0].data;
+          const updated = {
+            ...prev,
+            hit_count: Number(prev.hit_count || 1) + 1,
+            last_seen_at: current.toISOString(),
+          };
+          try {
+            await sql`
+              UPDATE um_rows
+              SET data = ${JSON.stringify(updated)}::jsonb, updated_at = NOW()
+              WHERE tbl = 'bug_reports' AND id = ${prev.id}
+            `;
+          } catch {
+            // Non-blocking hit counter update.
+          }
           return sendJson(res, 200, buildResponseBody({
             isStaff,
             deduplicated: true,
             id: prev.id,
             fingerprint: record.fingerprint,
-            stored: prev,
+            stored: updated,
           }));
         }
       } catch {
@@ -149,6 +168,8 @@ export function createBugReportHandler({
 
     const stored = {
       ...record,
+      hit_count: 1,
+      last_seen_at: record.created_at,
       linear_issue_id: linear.ok ? linear.id : null,
       linear_issue_identifier: linear.ok ? linear.identifier : null,
       linear_issue_url: linear.ok ? linear.url : null,
@@ -171,6 +192,39 @@ export function createBugReportHandler({
 
     if (!persisted && !linear.ok && !intercom.ok && !devin.ok) {
       return sendJson(res, 503, { error: 'bug_reporting_unavailable' });
+    }
+
+    const nowMs = current.getTime();
+    let shouldAlert = stored.severity === 'P0';
+    let spikeCount = 0;
+    if (!shouldAlert && sql && nowMs - lastSpikeAlertMs >= SPIKE_COOLDOWN_MS) {
+      try {
+        const spikeCutoff = new Date(nowMs - SPIKE_WINDOW_MS).toISOString();
+        const rows = await sql`
+          SELECT COUNT(*)::int AS cnt FROM um_rows
+          WHERE tbl = 'bug_reports'
+            AND deleted = false
+            AND COALESCE(data->>'last_seen_at', data->>'created_at') >= ${spikeCutoff}
+        `;
+        spikeCount = Number(rows?.[0]?.cnt || 0);
+        if (spikeCount >= SPIKE_THRESHOLD) shouldAlert = true;
+      } catch {
+        // Non-blocking spike check.
+      }
+    }
+
+    if (shouldAlert && env.BUG_ALERT_RECIPIENTS) {
+      lastSpikeAlertMs = nowMs;
+      const subject = stored.severity === 'P0'
+        ? `[P0 Alert] ${stored.title}`
+        : `[Error Spike] ${spikeCount} errors in 15m on ${stored.environment}`;
+      const message = [
+        `Latest issue: ${stored.title}`,
+        `Severity: ${stored.severity} · Route: ${stored.route}`,
+        stored.linear_issue_url ? `Linear: ${stored.linear_issue_url}` : null,
+        `Monitor: https://staging.unitemedical.net/admin/errors`,
+      ].filter(Boolean).join('\n');
+      sendBugAlertToIntercom({ subject, message, env, fetchImpl }).catch(() => {});
     }
 
     return sendJson(res, 200, buildResponseBody({

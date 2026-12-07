@@ -7,8 +7,11 @@ import {
   normalizeSeverity,
   scrubPath,
   scrubText,
+  sendBugAlertToIntercom,
+  withErrorCapture,
 } from '../api/_lib/bugReport.js';
 import { createBugReportHandler } from '../api/bugs/report.js';
+import { createBugListHandler } from '../api/bugs/list.js';
 import {
   getRecentClientErrors,
   installAutoBugCapture,
@@ -236,4 +239,94 @@ test('client bugCapture records errors, deduplicates auto-reports, and intercept
   assert.equal(posted.length, 1);
   assert.match(posted[0].title, /API 502 on \/api\/finance\/invoices/);
   cleanup();
+});
+
+test('GET/PATCH /api/bugs/list returns spike summary and notifies on resolve', async () => {
+  const now = new Date('2026-12-07T04:00:00Z');
+  const rows = [
+    {
+      id: 'bug-1',
+      updated_at: '2026-12-07T03:55:00Z',
+      data: {
+        id: 'bug-1',
+        kind: 'auto',
+        severity: 'P1',
+        status: 'open',
+        hit_count: 3,
+        route: '/admin/orders',
+        title: 'API 500 on /api/orders',
+        created_at: '2026-12-07T03:50:00Z',
+        last_seen_at: '2026-12-07T03:55:00Z',
+      },
+    },
+  ];
+  const alerted = [];
+  const fakeSql = async (strings) => {
+    const q = strings.join(' ');
+    if (q.includes('UPDATE um_rows')) return [];
+    return rows;
+  };
+  const fetchImpl = async (url, init) => {
+    if (url.includes('contacts/search')) return { ok: true, json: async () => ({ data: [{ id: 'c-1' }] }) };
+    if (url.includes('intercom.io/conversations')) {
+      alerted.push(JSON.parse(init.body));
+      return { ok: true, json: async () => ({ conversation_id: 'ic-alert-1' }) };
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+
+  const handler = createBugListHandler({
+    createSql: () => fakeSql,
+    authorize: async () => ({ ok: true, session: { email: 'alex@unitemedical.net', role: 'admin' } }),
+    env: {
+      INTERCOM_ACCESS_TOKEN: 'ic_test',
+      BUG_ALERT_RECIPIENTS: 'alex@unitemedical.net,damon@unitemedical.net',
+    },
+    fetchImpl,
+    now: () => now,
+  });
+
+  const getRes = mockRes();
+  await handler(mockReq({ method: 'GET' }), getRes);
+  assert.equal(getRes.statusCode, 200);
+  const getData = JSON.parse(getRes.body);
+  assert.equal(getData.summary.is_spiking, true);
+  assert.equal(getData.summary.last_15m, 3);
+  assert.equal(getData.summary.top_routes[0].route, '/admin/orders');
+
+  const patchRes = mockRes();
+  await handler(mockReq({ method: 'PATCH', body: { id: 'bug-1', status: 'resolved' } }), patchRes);
+  assert.equal(patchRes.statusCode, 200);
+  assert.equal(JSON.parse(patchRes.body).item.status, 'resolved');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(alerted.length, 2);
+});
+
+test('withErrorCapture and sendBugAlertToIntercom capture unhandled server throws', async () => {
+  const calls = [];
+  const fetchImpl = async (url) => {
+    calls.push(url);
+    if (url.includes('contacts/search')) return { ok: true, json: async () => ({ data: [{ id: 'c-1' }] }) };
+    return { ok: true, json: async () => ({ conversation_id: 'ic-1', ok: true }) };
+  };
+  const wrapped = withErrorCapture(
+    async () => { throw new Error('Neon connection lost'); },
+    {
+      route: '/api/orders/sync',
+      env: { DEVIN_BUG_WEBHOOK_URL: 'https://api.devin.ai/webhooks/test' },
+      fetchImpl,
+    },
+  );
+  await assert.rejects(() => wrapped({ method: 'POST' }, mockRes()), /Neon connection lost/);
+  assert.equal(calls.some((u) => u.includes('webhooks/test')), true);
+
+  const alertRes = await sendBugAlertToIntercom({
+    subject: '[Error Spike] Test',
+    message: '3 errors in 15m',
+    recipients: ['alex@unitemedical.net', 'damon@unitemedical.net'],
+    env: { INTERCOM_ACCESS_TOKEN: 'ic_test' },
+    fetchImpl,
+  });
+  assert.equal(alertRes.ok, true);
+  assert.equal(alertRes.results.length, 2);
 });

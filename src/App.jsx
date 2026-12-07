@@ -32,6 +32,7 @@ import { Bootstrap } from './components/layout/Bootstrap.jsx';
 import { RequireAdmin } from './components/layout/RequireAdmin.jsx';
 import { RequireSession } from './components/layout/RequireSession.jsx';
 const AdminTesting = lazy(() => import('./pages/admin/AdminTesting.jsx').then(m=>({default:m.AdminTesting})));
+const AdminErrors = lazy(() => import('./pages/admin/AdminErrors.jsx').then(m=>({default:m.AdminErrors})));
 
 const Homepage = lazy(() => import('./pages/Homepage.jsx').then((m) => ({ default: m.Homepage })));
 const Catalog = lazy(() => import('./pages/Catalog.jsx').then((m) => ({ default: m.Catalog })));
@@ -268,6 +269,7 @@ export default function App() {
           <Route path="/admin/desk" element={<RequireAdmin><AdminDesk /></RequireAdmin>} />
           <Route path="/admin/launch" element={<RequireAdmin><AdminLaunch /></RequireAdmin>} />
           <Route path="/admin/testing" element={<RequireAdmin><AdminTesting /></RequireAdmin>} />
+          <Route path="/admin/errors" element={<RequireAdmin><AdminErrors /></RequireAdmin>} />
           <Route path="/login" element={<SessionStartup><Login /></SessionStartup>} />
           <Route path="/register" element={<SessionStartup><Register /></SessionStartup>} />
 
