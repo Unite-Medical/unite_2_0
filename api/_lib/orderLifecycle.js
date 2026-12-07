@@ -401,8 +401,9 @@ export async function releasePaidOrder(sql, orderId, { actorId = 'payment_webhoo
     }
   }
   if (dropShip) {
-    if (releaseOrder === order) return { ok: true, vendor_drop_ship: true, order };
-    const saved = await sql`UPDATE um_rows SET data=${JSON.stringify(releaseOrder)}::jsonb,updated_at=now() WHERE tbl='orders' AND id=${order.id} AND deleted=false AND data=${JSON.stringify(order)}::jsonb RETURNING id`;
+    if (releaseOrder === order) return order.payment_status === 'terms_approved' ? { ok: true, vendor_drop_ship: true, order } : { ok: false, reason: 'review_approved_net30_order' };
+    const saved = await sql`UPDATE um_rows SET data=${JSON.stringify(releaseOrder)}::jsonb,updated_at=now() WHERE tbl='orders' AND id=${order.id} AND deleted=false AND data=${JSON.stringify(order)}::jsonb
+      AND EXISTS (SELECT 1 FROM um_rows customer WHERE customer.tbl='commerce_customers' AND customer.id=${order.commerce_customer_id || ''} AND customer.deleted=false AND customer.data=${JSON.stringify(creditCustomer ?? null)}::jsonb FOR SHARE) RETURNING id`;
     return saved.length ? { ok: true, vendor_drop_ship: true, order: releaseOrder } : { ok: false, reason: 'inventory_changed_retry' };
   }
   const plan = planPaidOrderRelease({ order: releaseOrder, items, inventory, lots, ownerLots, reservations, now });
