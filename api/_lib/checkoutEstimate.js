@@ -8,7 +8,7 @@ export function checkoutEstimateResponse(estimate,lines,now=new Date()){
  return {
   id:estimate.id,expires_at:estimate.expires_at,server_now:now.toISOString(),
   lines:lines.map(({sku,name,qty,unit_price,ext_price})=>({sku,name,qty,unit_price,ext_price})),
-  options:estimate.options.map(({id,label,service,freight,tax,card_surcharge,total})=>({id,label,service,freight,tax,card_surcharge:card_surcharge||0,total})),
+  options:estimate.options.map(({id,label,carrier,service,freight,tax,card_surcharge,total})=>({id,label,carrier,service,freight,tax,card_surcharge:card_surcharge||0,total})),
  };
 }
 export function validateEstimate(estimate,draft,optionId,now=Date.now()){

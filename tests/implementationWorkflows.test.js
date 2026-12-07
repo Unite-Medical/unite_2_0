@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {shippingPackage,estimateBinding,validateEstimate,calculateEstimate,checkoutEstimateResponse} from '../api/_lib/checkoutEstimate.js';
-import {reviewDeadline,reviewedPricesChanged,reviewTimeRemaining} from '../src/lib/checkoutReview.js';
+import {refreshedShippingOption,reviewDeadline,reviewedPricesChanged,reviewTimeRemaining} from '../src/lib/checkoutReview.js';
 import {buildOperationsDesk} from '../api/_lib/operationsDesk.js';
 import {deletionAllowed} from '../api/_lib/retention.js';
 import {planOrganizationMerge,duplicateOrganizations} from '../api/_lib/organizationMerge.js';
@@ -21,14 +21,25 @@ test('checkout uses an approved packed carton and invalidates changed estimate i
 });
 test('checkout review exposes authoritative line prices without pricing internals',()=>{
  const lines=[{...draft.lines[0],name:'Sample item',list_price:55,pricing_basis:'contract'}];
- const estimate={id:'estimate',binding:'internal',expires_at:'2099-01-01',options:[{id:'opt',freight:12,tax:6,total:118,carrier_cost:8}]};
+ const estimate={id:'estimate',binding:'internal',expires_at:'2099-01-01',options:[{id:'opt',carrier:'ups',freight:12,tax:6,total:118,carrier_cost:8}]};
  const response=checkoutEstimateResponse(estimate,lines);
  assert.deepEqual(response.lines,[{sku:'p',name:'Sample item',qty:2,unit_price:50,ext_price:100}]);
  assert.equal(response.options[0].total,118);
+ assert.equal(response.options[0].carrier,'ups');
  assert.equal('carrier_cost' in response.options[0],false);
  assert.equal('binding' in response,false);
  assert.equal(reviewedPricesChanged(response.lines,[{sku:'p',qty:2,unit_price:40}]),true);
  assert.equal(reviewedPricesChanged(response.lines,[{sku:'p',qty:2,unit_price:'50.00'}]),false);
+});
+test('checkout refresh preserves a selected carrier service across regenerated IDs',()=>{
+ const ground={id:'new-ground',carrier:'ups',service:'ground'};
+ const express={id:'new-express',carrier:'ups',service:'express'};
+ const otherCarrier={id:'other-express',carrier:'fedex',service:'express'};
+ const previous={...express,id:'old-express'};
+ assert.deepEqual(refreshedShippingOption([ground,otherCarrier,express],previous),{option:express,changed:false});
+ assert.deepEqual(refreshedShippingOption([ground,express],express),{option:express,changed:false});
+ assert.deepEqual(refreshedShippingOption([ground,otherCarrier],previous),{option:ground,changed:true});
+ assert.deepEqual(refreshedShippingOption([ground],undefined),{option:ground,changed:false});
 });
 test('checkout expiry uses the remaining server TTL rather than the client clock',t=>{
  const serverNow=new Date('2026-10-15T09:58:00.000Z');
