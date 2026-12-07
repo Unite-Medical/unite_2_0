@@ -585,6 +585,51 @@ test('planAttioSync resets former company rollups when its last order is reassig
   assert.equal(newUpdate.patch.lifetime_spend, 750);
 });
 
+test('planAttioSync matches organization-linked admin orders via commerce_customer_id', () => {
+  const plan = planAttioSync({
+    customers: [{ id: 'shop-cust-9', organization_id: 'org-9', company: 'Clinic D', email: 'buyer@gmail.com' }],
+    orders: [{
+      id: 'draft-9',
+      operational_order_id: 'UM-draft-9',
+      customer_id: 'shop-cust-9',
+      draft: false,
+      created_at: '2026-11-25T00:00:00Z',
+      total: 600,
+      lines: [],
+    }],
+    portalOrders: [{
+      id: 'UM-draft-9',
+      commerce_order_id: 'draft-9',
+      source_order_number: 'UM-DRAFT-9',
+      customer_id: 'org-9',
+      commerce_customer_id: 'shop-cust-9',
+      contact_email: 'buyer@gmail.com',
+      order_source: 'admin',
+      created_at: '2026-11-25T00:00:00Z',
+      total: 600,
+    }],
+    attioState: {
+      companies: [{
+        record_id: 'comp-9',
+        name: 'Clinic D Legacy',
+        domains: [],
+        unite_customer_ids: ['shop-cust-9'],
+        order_count: 1,
+        lifetime_spend: 200,
+        order_ids: [],
+      }],
+      people: [],
+      orders: [],
+      products: [],
+    },
+    now: new Date('2026-12-06T00:00:00Z'),
+  });
+
+  assert.equal(plan.counts.companies_to_create, 0);
+  assert.equal(plan.counts.orders_to_create, 1);
+  assert.equal(plan.orders_to_create[0].values.company.target_record_id, 'comp-9');
+});
+
 test('attio-sync cron handler enforces method, staging guard, auth, and config', async () => {
   const origEnv = { ...process.env };
   try {

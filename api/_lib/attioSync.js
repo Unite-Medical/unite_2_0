@@ -326,7 +326,8 @@ function normalizeUniteOrder(raw, orderItemsByOrderId, customersById, orgsById, 
   if (!placedAt) return null;
 
   const customerId = cleanText(raw.customer_id || raw.source_customer_id || '', 120);
-  const customer = customersById.get(customerId) || orgsById.get(customerId) || null;
+  const commerceCustomerId = cleanText(raw.commerce_customer_id || '', 120);
+  const customer = customersById.get(commerceCustomerId) || customersById.get(customerId) || orgsById.get(customerId) || null;
   const profile = (raw.placed_by || raw.user_id) ? profilesById.get(String(raw.placed_by || raw.user_id)) : null;
   const isOrgScoped = Boolean(orgsById.has(customerId) || raw.order_source === 'portal');
 
@@ -361,6 +362,7 @@ function normalizeUniteOrder(raw, orderItemsByOrderId, customersById, orgsById, 
     line_summary: formatLineSummary(activeLines),
     skus,
     customer_id: customerId,
+    commerce_customer_id: commerceCustomerId,
     is_org_scoped: isOrgScoped,
     buyer_email: buyerEmail,
     buyer_name: cleanText(
@@ -544,7 +546,8 @@ export function planAttioSync({
   const formerCompanyIds = new Set();
 
   function resolveCompany(order) {
-    let matched = order.customer_id ? companyByCustomerId.get(order.customer_id) : null;
+    let matched = (order.customer_id ? companyByCustomerId.get(order.customer_id) : null)
+      || (order.commerce_customer_id ? companyByCustomerId.get(order.commerce_customer_id) : null);
     if (matched && companyAliases[matched.record_id]) {
       matched = companyById.get(companyAliases[matched.record_id]) || matched;
     }
@@ -610,9 +613,10 @@ export function planAttioSync({
       const list = ordersByCompanyRef.get(company.ref) || [];
       list.push(order);
       ordersByCompanyRef.set(company.ref, list);
-      if (order.customer_id) {
+      if (order.customer_id || order.commerce_customer_id) {
         const ids = customerIdsByCompanyRef.get(company.ref) || new Set();
-        ids.add(order.customer_id);
+        if (order.customer_id) ids.add(order.customer_id);
+        if (order.commerce_customer_id) ids.add(order.commerce_customer_id);
         customerIdsByCompanyRef.set(company.ref, ids);
       }
     }
