@@ -196,6 +196,48 @@
   background: #fef3f2;
 }
 
+.um-bug-mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--uw-subtle, #f6f7f8);
+  border: 1px solid var(--uw-border, #e4e5e8);
+}
+
+.um-bug-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--uw-muted, #5f6368);
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.um-bug-mode-btn.active {
+  background: var(--uw-surface, #fff);
+  color: var(--uw-ink, #202124);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.um-bug-item-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.um-bug-pill.feature {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
 .um-bug-shot {
   display: grid;
   gap: 6px;

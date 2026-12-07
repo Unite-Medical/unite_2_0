@@ -479,3 +479,21 @@ test('POST /api/intercom/webhook gates out customers and dispatches staff + bug-
   assert.equal(tagRes.statusCode, 200);
   assert.equal(JSON.parse(tagRes.body).devin_triggered, true);
 });
+
+test('buildBugRecord and formatBugMarkdown support staff feature requests', () => {
+  const record = buildBugRecord(
+    {
+      kind: 'manual',
+      category: 'feature',
+      severity: 'P2',
+      title: 'Add CSV export button on Orders',
+      description: 'Allow staff to download filtered orders as CSV.',
+      route: '/admin/orders',
+    },
+    { email: 'damon@unitemedical.net', name: 'Damon', role: 'admin' },
+  );
+  assert.equal(record.category, 'feature');
+  const md = formatBugMarkdown(record);
+  assert.match(md, /\*\*Source:\*\* Staff feature request/);
+  assert.match(md, /Allow staff to download filtered orders as CSV/);
+});

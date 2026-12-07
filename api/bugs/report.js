@@ -136,6 +136,7 @@ export function createBugReportHandler({
       `;
       const items = rows.map((row) => ({
         id: row.id,
+        category: row.data?.category === 'feature' ? 'feature' : 'bug',
         title: row.data?.title || 'Bug report',
         severity: row.data?.severity || 'P2',
         status: row.data?.status || 'open',
@@ -205,7 +206,7 @@ export function createBugReportHandler({
     const maybeSendAlert = async (storedRecord) => {
       if (!env.BUG_ALERT_RECIPIENTS) return;
       const nowMs = current.getTime();
-      let shouldAlert = isStaff && storedRecord.severity === 'P0';
+      let shouldAlert = isStaff && storedRecord.category !== 'feature' && storedRecord.severity === 'P0';
       let spikeHits = 0;
       if (!shouldAlert && sql && nowMs - lastSpikeAlertMs >= SPIKE_COOLDOWN_MS) {
         try {

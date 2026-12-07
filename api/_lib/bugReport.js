@@ -86,12 +86,14 @@ export function sanitizeBreadcrumbs(list) {
 
 export function buildBugRecord(body, session, { environment = 'staging', now = new Date() } = {}) {
   const kind = body?.kind === 'auto' ? 'auto' : 'manual';
+  const category = kind === 'manual' && body?.category === 'feature' ? 'feature' : 'bug';
   const severity = normalizeSeverity(body?.severity, kind);
   const route = scrubPath(body?.route || body?.url || '/');
   const errorMessage = scrubText(body?.error_message || body?.errorMessage, 600);
   const stack = scrubText(body?.stack, 3000);
   const rawTitle = scrubText(body?.title, 180);
-  const title = rawTitle || (errorMessage ? `[Auto] ${errorMessage.slice(0, 120)}` : `Bug on ${route}`);
+  const defaultTitle = category === 'feature' ? `Feature request on ${route}` : `Bug on ${route}`;
+  const title = rawTitle || (errorMessage ? `[Auto] ${errorMessage.slice(0, 120)}` : defaultTitle);
   const description = scrubText(body?.description || body?.notes, 6000);
   const recentErrors = sanitizeRecentErrors(body?.recent_errors || body?.recentErrors);
   const breadcrumbs = sanitizeBreadcrumbs(body?.breadcrumbs);
@@ -103,6 +105,7 @@ export function buildBugRecord(body, session, { environment = 'staging', now = n
   return {
     id: crypto.randomUUID(),
     kind,
+    category,
     severity,
     title,
     description,
@@ -124,8 +127,11 @@ export function buildBugRecord(body, session, { environment = 'staging', now = n
 }
 
 export function formatBugMarkdown(record) {
+  const sourceLabel = record.kind === 'auto'
+    ? 'Auto-caught error'
+    : (record.category === 'feature' ? 'Staff feature request' : 'Staff bug report');
   const lines = [
-    `**Source:** ${record.kind === 'auto' ? 'Auto-caught error' : 'Staff bug report'}`,
+    `**Source:** ${sourceLabel}`,
     `**Severity:** ${record.severity}`,
     `**Environment:** ${record.environment}`,
     `**Route:** \`${record.route}\``,
@@ -166,10 +172,14 @@ export async function createLinearBugIssue(record, { env = process.env, fetchImp
   const teamId = env.LINEAR_BUG_TEAM_ID;
   if (!apiKey || !teamId) return { ok: false, skipped: true, reason: 'linear_not_configured' };
 
-  const prefix = record.kind === 'auto' ? `[Auto][${record.severity}]` : `[${record.severity}]`;
+  const prefix = record.kind === 'auto'
+    ? `[Auto][${record.severity}]`
+    : (record.category === 'feature' ? '[Feature]' : `[${record.severity}]`);
   const title = record.title.startsWith('[') ? record.title : `${prefix} ${record.title}`;
   const labelIds = [
-    ...String(env.LINEAR_BUG_LABEL_IDS || '').split(','),
+    ...(record.category === 'feature'
+      ? [env.LINEAR_FEATURE_LABEL_ID]
+      : String(env.LINEAR_BUG_LABEL_IDS || '').split(',')),
     record.kind === 'auto' ? env.LINEAR_AUTO_LABEL_ID : env.LINEAR_STAFF_LABEL_ID,
   ]
     .map((s) => String(s || '').trim())
@@ -255,8 +265,11 @@ export async function logBugToIntercom(record, { linearUrl = null, env = process
 
     if (!contactId) return { ok: false, reason: 'intercom_contact_unavailable' };
 
+    const tag = record.kind === 'auto'
+      ? `${record.severity} · Auto-caught`
+      : (record.category === 'feature' ? 'Feature request' : `${record.severity} · Staff bug`);
     const bodyLines = [
-      `[${record.severity}${record.kind === 'auto' ? ' · Auto-caught' : ' · Staff bug'}] ${record.title}`,
+      `[${tag}] ${record.title}`,
       `Route: ${record.route} (${record.environment})`,
       linearUrl ? `Linear: ${linearUrl}` : null,
       record.description ? `\n${record.description}` : null,

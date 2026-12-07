@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Bug, Camera, CheckCircle2, ImagePlus, Mic, MicOff, RefreshCw, Trash2, X } from 'lucide-react';
+import { Bug, Camera, CheckCircle2, ImagePlus, Mic, MicOff, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
 import { auth } from '../../lib/auth.js';
 import { STAFF_ROLES } from '../../lib/staffWorkspace.js';
 import {
@@ -21,6 +21,12 @@ const URGENCY = [
   { id: 'P0', label: 'Blocking me', hint: 'Can’t finish work' },
   { id: 'P1', label: 'Broken', hint: 'Feature isn’t working' },
   { id: 'P2', label: 'Minor', hint: 'Glitch or polish' },
+];
+
+const FEATURE_PRIORITY = [
+  { id: 'P1', label: 'Need soon', hint: 'High team impact' },
+  { id: 'P2', label: 'Nice to have', hint: 'Helpful upgrade' },
+  { id: 'P3', label: 'Someday', hint: 'Low priority idea' },
 ];
 
 function deriveTitle(text) {
@@ -120,6 +126,7 @@ export function BugReporter() {
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState('report');
+  const [category, setCategory] = useState('bug');
   const [note, setNote] = useState('');
   const [severity, setSeverity] = useState('P1');
   const [screenshot, setScreenshot] = useState('');
@@ -197,6 +204,7 @@ export function BugReporter() {
       setListening(false);
       setOpen(false);
       setTab('report');
+      setCategory('bug');
       setNote('');
       setSeverity('P1');
       setScreenshot('');
@@ -279,11 +287,18 @@ export function BugReporter() {
 
   const resetForm = () => {
     stopVoice();
+    setCategory('bug');
     setNote('');
     setSeverity('P1');
     setScreenshot('');
     setError('');
     setResult(null);
+  };
+
+  const selectCategory = (next) => {
+    setCategory(next);
+    setSeverity(next === 'feature' ? 'P2' : 'P1');
+    setError('');
   };
 
   const close = () => {
@@ -356,7 +371,9 @@ export function BugReporter() {
     event.preventDefault();
     stopVoice();
     if (!note.trim() && !screenshot) {
-      setError('Tell us what went wrong in one quick sentence.');
+      setError(category === 'feature'
+        ? 'Describe the feature or improvement you want in one quick sentence.'
+        : 'Tell us what went wrong in one quick sentence.');
       return;
     }
     setSubmitting(true);
@@ -365,8 +382,9 @@ export function BugReporter() {
       const text = note.trim();
       const data = await submitBugReport({
         kind: 'manual',
+        category,
         severity,
-        title: deriveTitle(text || `Screenshot report on ${pathname}`),
+        title: deriveTitle(text || (category === 'feature' ? `Feature idea on ${pathname}` : `Screenshot report on ${pathname}`)),
         description: text,
         route: pathname,
         ...(screenshot ? { screenshot } : {}),
@@ -389,11 +407,11 @@ export function BugReporter() {
           className="um-bug-fab"
           onClick={openReporter}
           disabled={capturing}
-          aria-label="Report a bug"
-          title="Report a bug (Alt+Shift+B)"
+          aria-label="Report a bug or request a feature"
+          title="Report a bug or request a feature (Alt+Shift+B)"
         >
           <Bug size={15} aria-hidden="true" />
-          <span>{capturing ? 'Snapping...' : 'Report a bug'}</span>
+          <span>{capturing ? 'Snapping...' : 'Bug / Feature'}</span>
         </button>
       )}
 
@@ -408,8 +426,8 @@ export function BugReporter() {
           <div className="um-bug-panel" ref={panelRef}>
             <div className="um-bug-head">
               <strong id="um-bug-title">
-                <Bug size={16} aria-hidden="true" />
-                Report a bug
+                {category === 'feature' ? <Sparkles size={16} aria-hidden="true" /> : <Bug size={16} aria-hidden="true" />}
+                {category === 'feature' ? 'Request a feature' : 'Report a bug'}
               </strong>
               <div className="um-bug-tabs" role="tablist" aria-label="Bug reporter sections">
                 <button
@@ -456,7 +474,10 @@ export function BugReporter() {
                       return (
                         <li key={item.id} className="um-bug-item">
                           <div className="um-bug-item-top">
-                            <span className={`um-bug-pill ${badge.tone}`}>{badge.label}</span>
+                            <div className="um-bug-item-pills">
+                              <span className={`um-bug-pill ${badge.tone}`}>{badge.label}</span>
+                              {item.category === 'feature' && <span className="um-bug-pill feature">Feature</span>}
+                            </div>
                             <span className="um-bug-item-time">{relativeTime(item.status_updated_at || item.created_at)}</span>
                           </div>
                           <div className="um-bug-item-title">{item.title}</div>
@@ -477,10 +498,10 @@ export function BugReporter() {
             ) : result ? (
               <div className="um-bug-done">
                 <div className="um-bug-done-icon"><CheckCircle2 size={28} aria-hidden="true" /></div>
-                <h3>Bug reported</h3>
+                <h3>{category === 'feature' ? 'Feature requested' : 'Bug reported'}</h3>
                 <p>
                   Sent to engineering ({result.linear_issue_identifier || result.id?.slice(0, 8)}).
-                  {result.devin_triggered ? ' Devin has started investigating.' : ''}
+                  {result.devin_triggered ? (category === 'feature' ? ' Devin has started building it.' : ' Devin has started investigating.') : ''}
                 </p>
                 {result.linear_issue_url && (
                   <a
@@ -501,9 +522,32 @@ export function BugReporter() {
               </div>
             ) : (
               <form className="um-bug-form" onSubmit={onSubmit}>
+                <div className="um-bug-mode-switch" role="group" aria-label="Submission type">
+                  <button
+                    type="button"
+                    className={`um-bug-mode-btn ${category === 'bug' ? 'active' : ''}`}
+                    aria-pressed={category === 'bug'}
+                    onClick={() => selectCategory('bug')}
+                  >
+                    <Bug size={13} aria-hidden="true" />
+                    Report a bug
+                  </button>
+                  <button
+                    type="button"
+                    className={`um-bug-mode-btn ${category === 'feature' ? 'active' : ''}`}
+                    aria-pressed={category === 'feature'}
+                    onClick={() => selectCategory('feature')}
+                  >
+                    <Sparkles size={13} aria-hidden="true" />
+                    Request a feature
+                  </button>
+                </div>
+
                 <div className="um-bug-field">
                   <div className="um-bug-label-row">
-                    <label htmlFor="um-bug-note">What went wrong?</label>
+                    <label htmlFor="um-bug-note">
+                      {category === 'feature' ? 'What should we add or improve?' : 'What went wrong?'}
+                    </label>
                     {speechSupported && (
                       <button
                         type="button"
@@ -518,7 +562,9 @@ export function BugReporter() {
                   </div>
                   <textarea
                     id="um-bug-note"
-                    placeholder="One sentence is enough — e.g. Clicking Save on a PO doesn't do anything. (Paste any screenshot here too)"
+                    placeholder={category === 'feature'
+                      ? 'Describe the feature — e.g. Add a CSV export button on the Orders page. (Paste a mockup or screenshot too)'
+                      : "One sentence is enough — e.g. Clicking Save on a PO doesn't do anything. (Paste any screenshot here too)"}
                     value={note}
                     onChange={(event) => setNote(event.target.value)}
                     onPaste={handlePaste}
@@ -528,9 +574,9 @@ export function BugReporter() {
                 </div>
 
                 <div className="um-bug-field">
-                  <label>How urgent is this?</label>
-                  <div className="um-bug-severities three" role="group" aria-label="Urgency">
-                    {URGENCY.map((item) => (
+                  <label>{category === 'feature' ? 'Priority' : 'How urgent is this?'}</label>
+                  <div className="um-bug-severities three" role="group" aria-label={category === 'feature' ? 'Priority' : 'Urgency'}>
+                    {(category === 'feature' ? FEATURE_PRIORITY : URGENCY).map((item) => (
                       <button
                         key={item.id}
                         type="button"
@@ -589,7 +635,7 @@ export function BugReporter() {
                 <div className="um-bug-actions">
                   <button type="button" className="um-bug-btn" onClick={close}>Cancel</button>
                   <button type="submit" className="um-bug-btn primary" disabled={submitting}>
-                    {submitting ? 'Sending...' : 'Send bug'}
+                    {submitting ? 'Sending...' : (category === 'feature' ? 'Send feature idea' : 'Send bug')}
                   </button>
                 </div>
               </form>
