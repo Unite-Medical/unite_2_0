@@ -327,9 +327,11 @@ function normalizeUniteOrder(raw, orderItemsByOrderId, customersById, orgsById, 
 
   const customerId = cleanText(raw.customer_id || raw.source_customer_id || '', 120);
   const commerceCustomerId = cleanText(raw.commerce_customer_id || '', 120);
-  const customer = customersById.get(commerceCustomerId) || customersById.get(customerId) || orgsById.get(customerId) || null;
+  const org = orgsById.get(customerId) || null;
+  const commerceCustomer = customersById.get(commerceCustomerId) || customersById.get(customerId) || null;
+  const customer = commerceCustomer || org;
   const profile = (raw.placed_by || raw.user_id) ? profilesById.get(String(raw.placed_by || raw.user_id)) : null;
-  const isOrgScoped = Boolean(orgsById.has(customerId) || raw.order_source === 'portal');
+  const isOrgScoped = Boolean(org || raw.order_source === 'portal');
 
   const lines = Array.isArray(raw.lines) && raw.lines.length
     ? raw.lines
@@ -370,7 +372,7 @@ function normalizeUniteOrder(raw, orderItemsByOrderId, customersById, orgsById, 
       200,
     ),
     company_name: companyName,
-    company_domain: businessDomain(customer?.website || customer?.domain || buyerEmail),
+    company_domain: businessDomain(org?.website || org?.domain || commerceCustomer?.website || commerceCustomer?.domain || buyerEmail),
   };
 }
 

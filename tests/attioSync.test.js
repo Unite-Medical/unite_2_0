@@ -659,6 +659,35 @@ test('planAttioSync does not copy a commerce_customer_id owned by another Attio 
   assert.equal(orgUpdate.patch.unite_customer_ids, undefined);
 });
 
+test('planAttioSync prefers linked organization website over buyer procurement email domain', () => {
+  const plan = planAttioSync({
+    customers: [{ id: 'shop-2', organization_id: 'org-2', company: 'Mercy Hospital', email: 'orders@thirdpartyprocure.com' }],
+    organizations: [{ id: 'org-2', name: 'Mercy Hospital', website: 'https://mercyhospital.org' }],
+    portalOrders: [{
+      id: 'UM-draft-f',
+      commerce_order_id: 'draft-f',
+      customer_id: 'org-2',
+      commerce_customer_id: 'shop-2',
+      contact_email: 'orders@thirdpartyprocure.com',
+      order_source: 'admin',
+      created_at: '2026-11-26T00:00:00Z',
+      total: 450,
+    }],
+    attioState: {
+      companies: [
+        { record_id: 'comp-mercy', name: 'Mercy Hospital', domains: ['mercyhospital.org'], unite_customer_ids: [], order_count: 0, order_ids: [] },
+        { record_id: 'comp-proc', name: 'Third Party Procure', domains: ['thirdpartyprocure.com'], unite_customer_ids: [], order_count: 0, order_ids: [] },
+      ],
+      people: [],
+      orders: [],
+      products: [],
+    },
+    now: new Date('2026-12-06T00:00:00Z'),
+  });
+
+  assert.equal(plan.orders_to_create[0].values.company.target_record_id, 'comp-mercy');
+});
+
 test('attio-sync cron handler enforces method, staging guard, auth, and config', async () => {
   const origEnv = { ...process.env };
   try {
