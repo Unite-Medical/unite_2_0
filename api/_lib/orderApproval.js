@@ -20,7 +20,13 @@ export function orderApprovalGate(order) {
 }
 
 export function publicOrderApproval(order) {
-  return { approval_required: !orderApprovalGate(order).ok, approval_status: order.approval?.status || null };
+  const gate = orderApprovalGate(order);
+  return {
+    approval_required: !gate.ok,
+    approval_status: order.approval?.status || null,
+    approval_approver_name: ['damon_approval_required', 'order_approval_pending'].includes(gate.reason)
+      && Number(order.total) > ORDER_APPROVAL_THRESHOLD ? 'Damon Reed' : null,
+  };
 }
 
 export function isDamonApprovedJacobeNet30(order) {

@@ -9,7 +9,7 @@ import { OrderShipmentSummary, OrderTrackingTimeline } from '../components/accou
 import { SHIPMENT_PROGRESSION, nextShipmentStatus, shipmentProgressIndex } from '../components/account/OrderTrackingData.js';
 import { db } from '../lib/db.js';
 import { fmt } from '../lib/format.js';
-import { findTrackedShipment } from '../lib/orderConfirmation.js';
+import { orderTracking } from '../lib/orderConfirmation.js';
 import { useViewport } from '../lib/viewport.js';
 import { useSEO } from '../lib/seo.js';
 
@@ -45,7 +45,8 @@ export function TrackOrder() {
   useSEO({ title: 'Track order', noindex: true });
   const order = db.useRow('orders', id);
   const shipments = db.useTable('shipments', { where: { order_id: id } });
-  const shipment = findTrackedShipment(shipments) || shipments[0];
+  const tracking = orderTracking(order, shipments);
+  const shipment = tracking?.shipment || shipments[0];
   const items = db.useTable('order_items', { where: { order_id: id } });
   const wh = order ? db.get('warehouses', order.ship_from_warehouse) : null;
   useShipmentTicker(shipment);
@@ -72,12 +73,12 @@ export function TrackOrder() {
         <PageHead
           eyebrow={`ORDER ${order.id} · ${order.customer_name?.toUpperCase()}`}
           title={<>Live <Grad>tracking</Grad>.</>}
-          sub={`Live from ${shipment?.carrier?.replace('_', ' ').toUpperCase() || 'CARRIER'} + our ${wh?.name || 'DC'}. Refreshes automatically.`}
+          sub={`Live from ${(tracking?.carrier || shipment?.carrier)?.replace('_', ' ').toUpperCase() || 'CARRIER'} + our ${wh?.name || 'DC'}. Refreshes automatically.`}
           right={
             <div style={{ padding: 24, background: D.card, border: `1px solid ${D.line}`, borderRadius: 16 }}>
               <div style={{ fontFamily: D.mono, fontSize: 10, letterSpacing: 1, color: D.plum }}>TRACKING</div>
-              <div style={{ fontFamily: D.display, fontSize: 28, letterSpacing: -0.5, marginTop: 8, wordBreak: 'break-all' }}>{String(shipment?.tracking_number ?? '').trim() || order.tracking_number || '—'}</div>
-              <div style={{ fontSize: 13, color: D.ink2, marginTop: 6 }}>ETA {fmt.date(shipment?.eta || order.eta, { year: false })}</div>
+              <div style={{ fontFamily: D.display, fontSize: 28, letterSpacing: -0.5, marginTop: 8, wordBreak: 'break-all' }}>{tracking?.number || '—'}</div>
+              <div style={{ fontSize: 13, color: D.ink2, marginTop: 6 }}>ETA {fmt.date(tracking?.eta, { year: false })}</div>
             </div>
           }
         />
