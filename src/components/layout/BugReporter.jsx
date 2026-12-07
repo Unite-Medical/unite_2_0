@@ -1,10 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Bug, X } from 'lucide-react';
 import { auth } from '../../lib/auth.js';
 import { STAFF_ROLES } from '../../lib/staffWorkspace.js';
-import { getRecentClientErrors, installAutoBugCapture, submitBugReport } from '../../lib/bugCapture.js';
+import {
+  getRecentClientErrors,
+  installAutoBugCapture,
+  resetClientErrorState,
+  submitBugReport,
+} from '../../lib/bugCapture.js';
 import './BugReporter.css';
+
+const FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 const SEVERITIES = [
   { id: 'P0', label: 'P0', hint: 'Blocker' },
@@ -23,6 +30,10 @@ export function BugReporter() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
+  const panelRef = useRef(null);
+  const fabRef = useRef(null);
+  const sessionKey = session ? `${session.id || ''}:${session.email || ''}:${session.role || ''}` : '';
+  const prevSessionKey = useRef(sessionKey);
 
   const isStaff = Boolean(session && STAFF_ROLES.includes(session.role));
 
@@ -31,17 +42,60 @@ export function BugReporter() {
   }, []);
 
   useEffect(() => {
+    if (prevSessionKey.current !== sessionKey) {
+      prevSessionKey.current = sessionKey;
+      setOpen(false);
+      setTitle('');
+      setSeverity('P2');
+      setDescription('');
+      setSubmitting(false);
+      setError('');
+      setResult(null);
+      resetClientErrorState();
+    }
+  }, [sessionKey]);
+
+  useEffect(() => {
     if (!isStaff) return undefined;
     const onKeyDown = (event) => {
       if (event.altKey && event.shiftKey && String(event.key).toLowerCase() === 'b') {
         event.preventDefault();
         setOpen((prev) => !prev);
       }
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key === 'Escape' && open) {
+        event.preventDefault();
+        setOpen(false);
+        requestAnimationFrame(() => fabRef.current?.focus());
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isStaff]);
+  }, [isStaff, open]);
+
+  useEffect(() => {
+    if (!open || !panelRef.current) return undefined;
+    const panel = panelRef.current;
+    if (!panel.contains(document.activeElement)) {
+      const initial = panel.querySelector('input, textarea, button');
+      initial?.focus();
+    }
+    const onTrapKeyDown = (event) => {
+      if (event.key !== 'Tab') return;
+      const focusables = Array.from(panel.querySelectorAll(FOCUSABLE_SELECTOR));
+      if (!focusables.length) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (event.shiftKey && (document.activeElement === first || !panel.contains(document.activeElement))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !panel.contains(document.activeElement))) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    panel.addEventListener('keydown', onTrapKeyDown);
+    return () => panel.removeEventListener('keydown', onTrapKeyDown);
+  }, [open, result]);
 
   if (!isStaff) return null;
 
@@ -58,6 +112,7 @@ export function BugReporter() {
   const close = () => {
     setOpen(false);
     if (result) resetForm();
+    requestAnimationFrame(() => fabRef.current?.focus());
   };
 
   const onSubmit = async (event) => {
@@ -88,6 +143,7 @@ export function BugReporter() {
     <>
       {!open && (
         <button
+          ref={fabRef}
           type="button"
           className="um-bug-fab"
           onClick={() => setOpen(true)}
@@ -107,7 +163,7 @@ export function BugReporter() {
           aria-labelledby="um-bug-title"
           onClick={(event) => { if (event.target === event.currentTarget) close(); }}
         >
-          <div className="um-bug-panel">
+          <div className="um-bug-panel" ref={panelRef}>
             <div className="um-bug-head">
               <strong id="um-bug-title">
                 <Bug size={16} aria-hidden="true" />
