@@ -460,6 +460,15 @@ test('detectCompanySplits is order-independent on duplicate-domain targets, avoi
   assert.equal(forward.length, 1);
   assert.equal(forward[0].target_record_id, 'target-b');
 
+  // Verify planAttioSync resolves a new domain-matched order to the exact same canonical company
+  const syncPlan = planAttioSync({
+    customers: [{ id: 'new-ws', company: 'Wellstar', email: 'newbuyer@wellstar.org' }],
+    orders: [{ id: 'ord-ws', number: '#3300', customer_id: 'new-ws', created_at: '2026-12-01T00:00:00Z', total: 500, lines: [] }],
+    attioState: { companies: [dupTargetB, dupTargetA, source], people, orders: [], products: [] },
+    now: new Date('2026-12-06T00:00:00Z'),
+  });
+  assert.equal(syncPlan.orders_to_create[0].values.company.target_record_id, forward[0].target_record_id);
+
   // 2. No false-positive or conflicting merge flags on multi-domain / shared-contact companies
   const multiSource = {
     record_id: 'source-multi',

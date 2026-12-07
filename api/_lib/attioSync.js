@@ -199,6 +199,33 @@ export function normalizeAttioProduct(record) {
   };
 }
 
+function buildOrdersByCompany(attioOrders = []) {
+  const ordersByCompany = new Map();
+  for (const order of attioOrders) {
+    if (!order?.company_id) continue;
+    const list = ordersByCompany.get(order.company_id) || [];
+    list.push(order);
+    ordersByCompany.set(order.company_id, list);
+  }
+  return ordersByCompany;
+}
+
+function companyOrderCount(company, ordersByCompany) {
+  return Math.max(
+    Number(company.order_count || 0),
+    (company.order_ids || []).length,
+    (ordersByCompany.get(company.record_id) || []).length,
+  );
+}
+
+function sortCompaniesCanonically(companies, ordersByCompany) {
+  return [...companies].sort((a, b) =>
+    companyOrderCount(b, ordersByCompany) - companyOrderCount(a, ordersByCompany)
+    || (b.unite_customer_ids || []).length - (a.unite_customer_ids || []).length
+    || String(a.record_id || '').localeCompare(String(b.record_id || '')),
+  );
+}
+
 export function detectCompanySplits(attioCompanies = [], attioPeople = [], customers = [], attioOrders = []) {
   const personById = new Map();
   const peopleByCompany = new Map();
@@ -212,40 +239,17 @@ export function detectCompanySplits(attioCompanies = [], attioPeople = [], custo
   }
 
   const orderById = new Map();
-  const ordersByCompany = new Map();
   for (const order of attioOrders) {
-    if (!order) continue;
-    if (order.record_id) orderById.set(order.record_id, order);
-    if (!order.company_id) continue;
-    const list = ordersByCompany.get(order.company_id) || [];
-    list.push(order);
-    ordersByCompany.set(order.company_id, list);
+    if (order?.record_id) orderById.set(order.record_id, order);
   }
+  const ordersByCompany = buildOrdersByCompany(attioOrders);
 
-  const companyOrderCount = company => Math.max(
-    Number(company.order_count || 0),
-    (company.order_ids || []).length,
-    (ordersByCompany.get(company.record_id) || []).length,
-  );
-
-  const companiesByDomain = new Map();
-  for (const company of attioCompanies) {
+  const byDomain = new Map();
+  for (const company of sortCompaniesCanonically(attioCompanies, ordersByCompany)) {
     for (const d of company.domains || []) {
       const clean = businessDomain(d);
-      if (!clean) continue;
-      const list = companiesByDomain.get(clean) || [];
-      if (!list.some(c => c.record_id === company.record_id)) list.push(company);
-      companiesByDomain.set(clean, list);
+      if (clean && !byDomain.has(clean)) byDomain.set(clean, company);
     }
-  }
-  const byDomain = new Map();
-  for (const [clean, list] of companiesByDomain.entries()) {
-    list.sort((a, b) =>
-      companyOrderCount(b) - companyOrderCount(a)
-      || (b.unite_customer_ids || []).length - (a.unite_customer_ids || []).length
-      || String(a.record_id || '').localeCompare(String(b.record_id || '')),
-    );
-    byDomain.set(clean, list[0]);
   }
 
   const customerById = new Map(customers.map(c => [String(c.id), c]));
@@ -256,7 +260,7 @@ export function detectCompanySplits(attioCompanies = [], attioPeople = [], custo
   const splits = [];
   for (const source of sortedCompanies) {
     if ((source.domains || []).some(d => Boolean(businessDomain(d)))) continue;
-    const sourceOrderCount = companyOrderCount(source);
+    const sourceOrderCount = companyOrderCount(source, ordersByCompany);
     const hasActivity = sourceOrderCount > 0 || (source.unite_customer_ids || []).length > 0;
     if (!hasActivity) continue;
 
@@ -307,7 +311,7 @@ export function detectCompanySplits(attioCompanies = [], attioPeople = [], custo
       target_record_id: target.record_id,
       target_name: target.name,
       target_domain: targetDomain,
-      target_order_count: companyOrderCount(target),
+      target_order_count: companyOrderCount(target, ordersByCompany),
       target_account_health: target.account_health || '',
       buyer_emails: sortedEmails.filter(e => businessDomains.includes(businessDomain(e))),
       recommended_action: 'merge_source_into_target',
@@ -550,13 +554,18 @@ export function planAttioSync({
   const companyByKey = new Map();
   const companyByNormName = new Map();
 
-  for (const c of attioCompanies) {
-    for (const cid of c.unite_customer_ids || []) companyByCustomerId.set(cid, c);
+  const canonicalCompanies = sortCompaniesCanonically(attioCompanies, buildOrdersByCompany(attioOrders));
+  for (const c of canonicalCompanies) {
+    for (const cid of c.unite_customer_ids || []) {
+      if (!companyByCustomerId.has(cid)) companyByCustomerId.set(cid, c);
+    }
     for (const d of c.domains || []) {
       const clean = businessDomain(d);
       if (clean && !companyByDomain.has(clean)) companyByDomain.set(clean, c);
     }
-    if (c.unite_company_key) companyByKey.set(c.unite_company_key.toLowerCase(), c);
+    if (c.unite_company_key && !companyByKey.has(c.unite_company_key.toLowerCase())) {
+      companyByKey.set(c.unite_company_key.toLowerCase(), c);
+    }
     const norm = companyKey(c.name);
     if (norm.length > 3 && !companyByNormName.has(norm)) companyByNormName.set(norm, c);
   }
