@@ -322,8 +322,10 @@ export function BugReporter() {
   };
 
   const toggleTag = (label) => {
+    const exists = tags.includes(label);
+    if (!exists && tags.length >= 4) return;
     invalidateAi();
-    setTags((prev) => (prev.includes(label) ? prev.filter((item) => item !== label) : [...prev, label].slice(0, 4)));
+    setTags(exists ? tags.filter((item) => item !== label) : [...tags, label]);
   };
 
   const loadReports = async () => {
