@@ -776,6 +776,10 @@ export function BugReporter() {
   };
 
   const handleEnrich = async () => {
+    if (recordingVoice || transcribing) {
+      setError('Finish or stop the voice memo before running AI polish.');
+      return;
+    }
     const text = note.trim();
     if (!text && !screenshot) {
       setError(category === 'feature'
@@ -814,6 +818,10 @@ export function BugReporter() {
 
   const submitFinal = async (event) => {
     if (event) event.preventDefault();
+    if (recordingVoice || transcribing) {
+      setError('Wait for the voice memo to finish transcribing before sending.');
+      return;
+    }
     const text = note.trim();
     if (!text && !screenshot) {
       setError(category === 'feature'
@@ -1374,21 +1382,21 @@ export function BugReporter() {
                         type="button"
                         className="um-bug-btn"
                         onClick={handleEnrich}
-                        disabled={enriching || submitting}
+                        disabled={enriching || submitting || recordingVoice || transcribing}
                       >
                         <Wand2 size={13} aria-hidden="true" />
                         {enriching ? 'Analyzing…' : 'Polish with AI'}
                       </button>
-                      <button type="submit" className="um-bug-btn primary" disabled={submitting || enriching}>
+                      <button type="submit" className="um-bug-btn primary" disabled={submitting || enriching || recordingVoice || transcribing}>
                         {submitting ? 'Sending…' : (isFeature ? 'Send feature' : 'Send bug')}
                       </button>
                     </>
                   ) : (
                     <>
-                      <button type="button" className="um-bug-btn" onClick={handleEnrich} disabled={enriching || submitting}>
+                      <button type="button" className="um-bug-btn" onClick={handleEnrich} disabled={enriching || submitting || recordingVoice || transcribing}>
                         {enriching ? 'Refreshing…' : 'Re-analyze'}
                       </button>
-                      <button type="submit" className="um-bug-btn primary" disabled={submitting || enriching}>
+                      <button type="submit" className="um-bug-btn primary" disabled={submitting || enriching || recordingVoice || transcribing}>
                         {submitting ? 'Sending…' : 'Send to Devin'}
                       </button>
                     </>
