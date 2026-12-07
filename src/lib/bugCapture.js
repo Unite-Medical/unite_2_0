@@ -132,7 +132,11 @@ export function describeElementTarget(el) {
   const id = el.id ? `#${String(el.id).slice(0, 48)}` : '';
   const role = el.getAttribute?.('role') || '';
   const ariaLabel = scrubLogText(el.getAttribute?.('aria-label') || '', 80);
-  const text = scrubLogText(el.textContent || el.value || '', 100);
+  const isFormField = tag === 'input' || tag === 'textarea' || tag === 'select';
+  const rawText = isFormField
+    ? (el.getAttribute?.('placeholder') || el.getAttribute?.('name') || '')
+    : (el.textContent || '');
+  const text = scrubLogText(rawText, 100);
   const classes = typeof el.className === 'string'
     ? el.className.split(/\s+/).filter((c) => c && !c.startsWith('um-bug-')).slice(0, 3)
     : [];
