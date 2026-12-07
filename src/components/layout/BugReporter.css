@@ -27,6 +27,13 @@
   outline-offset: 2px;
 }
 
+@media (max-width: 600px) {
+  .um-bug-fab {
+    right: 16px;
+    bottom: 152px;
+  }
+}
+
 .um-bug-backdrop {
   position: fixed;
   inset: 0;
