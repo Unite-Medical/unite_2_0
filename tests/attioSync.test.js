@@ -1,0 +1,398 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import process from 'node:process';
+import {
+  businessDomain,
+  computeRollups,
+  detectCompanySplits,
+  extractPoNumber,
+  planAttioSync,
+  syncUniteToAttio,
+} from '../api/_lib/attioSync.js';
+import attioSyncHandler from '../api/internal/attio-sync.js';
+
+function makeRes() {
+  const res = {
+    statusCode: 200,
+    headers: {},
+    body: null,
+    setHeader(k, v) { this.headers[k] = v; },
+    end(payload) { this.body = payload ? JSON.parse(payload) : null; return this; },
+  };
+  return res;
+}
+
+test('businessDomain filters generic and internal domains', () => {
+  assert.equal(businessDomain('andre.derilus@wellstar.org'), 'wellstar.org');
+  assert.equal(businessDomain('https://www.geriatricmedical.com/about'), 'geriatricmedical.com');
+  assert.equal(businessDomain('user@gmail.com'), '');
+  assert.equal(businessDomain('wellstar@myworkday.com'), '');
+  assert.equal(businessDomain('ops@unitemedical.net'), '');
+});
+
+test('extractPoNumber reads direct field, note_attributes, and note text', () => {
+  assert.equal(extractPoNumber({ po_number: '169067' }), '169067');
+  assert.equal(
+    extractPoNumber({ source: { note_attributes: [{ name: 'Purchase Order', value: 'PO-101352600' }] } }),
+    'PO-101352600',
+  );
+  assert.equal(
+    extractPoNumber({ notes: 'Please ship ASAP — PO: PO-101300297' }),
+    'PO-101300297',
+  );
+  assert.equal(extractPoNumber({ notes: 'No reference here' }), '');
+});
+
+test('planAttioSync creates Geriatric Medical order #3123 with PO 169067 and updates rollups', () => {
+  const attioState = {
+    companies: [{
+      record_id: 'aaae23a5-d5c5-4732-a13e-fe211e099032',
+      name: 'Geriatric Medical',
+      domains: ['geriatricmedical.com'],
+      unite_company_key: 'domain:geriatricmedical.com',
+      unite_customer_ids: ['9301592113318'],
+      customer_status: 'Customer',
+      order_count: 1,
+      lifetime_spend: 11266.56,
+      average_order_value: 11266.56,
+      first_order_date: '2026-09-16',
+      last_order_date: '2026-09-16',
+      last_order_value: 11266.56,
+      orders_last_12m: 1,
+      spend_last_12m: 11266.56,
+      days_since_last_order: 81,
+      account_health: 'Active',
+      reorder_due: false,
+      lifecycle_stage: 'New customer',
+      order_ids: ['attio-ord-3040'],
+    }],
+    people: [{
+      record_id: 'attio-person-gm',
+      name: 'Geriatric Buyer',
+      emails: ['purchasing@geriatricmedical.com'],
+      company_id: 'aaae23a5-d5c5-4732-a13e-fe211e099032',
+      unite_customer_id: '9301592113318',
+    }],
+    orders: [{
+      record_id: 'attio-ord-3040',
+      name: 'Order #3040',
+      unite_order_id: '6000003040',
+      order_number: '#3040',
+      placed_at: '2026-09-16',
+      total: 11266.56,
+      subtotal: 11266.56,
+      shipping: 0,
+      tax: 0,
+      financial_status: 'paid',
+      fulfillment_status: 'fulfilled',
+      sales_channel: 'B2B account',
+      payment_method: 'Net 30',
+      po_number: '',
+      item_count: 10,
+      line_summary: '10 × Gloves (NGPF7000) @ $1126.66',
+      company_id: 'aaae23a5-d5c5-4732-a13e-fe211e099032',
+      buyer_id: 'attio-person-gm',
+      product_ids: ['attio-prod-1'],
+    }],
+    products: [{ record_id: 'attio-prod-1', sku: 'NGPF7000', name: 'Gloves' }],
+  };
+
+  const plan = planAttioSync({
+    customers: [{
+      id: '9301592113318',
+      company: 'Geriatric Medical',
+      email: 'purchasing@geriatricmedical.com',
+      tags: ['b2b'],
+    }],
+    orders: [
+      {
+        id: '6000003040',
+        number: '#3040',
+        customer_id: '9301592113318',
+        created_at: '2026-09-16T12:00:00Z',
+        total: 11266.56,
+        subtotal: 11266.56,
+        shipping: 0,
+        tax: 0,
+        financial_status: 'paid',
+        fulfillment_status: 'fulfilled',
+        payment_method: 'Net 30',
+        po_number: '165001',
+        lines: [{ sku: 'NGPF7000', name: 'Gloves', quantity: 10, unit_price: 1126.66 }],
+      },
+      {
+        id: '6000003123',
+        number: '#3123',
+        customer_id: '9301592113318',
+        created_at: '2026-11-16T14:50:00Z',
+        total: 4200,
+        subtotal: 4200,
+        shipping: 0,
+        tax: 0,
+        financial_status: 'unpaid',
+        fulfillment_status: 'unfulfilled',
+        payment_method: 'Net 30',
+        po_number: '169067',
+        lines: [{ sku: 'NGPF7000', name: 'Gloves', quantity: 4, unit_price: 1050 }],
+      },
+    ],
+    attioState,
+    now: new Date('2026-12-06T00:00:00Z'),
+  });
+
+  assert.equal(plan.counts.orders_to_create, 1);
+  assert.equal(plan.orders_to_create[0].order_number, '#3123');
+  assert.equal(plan.orders_to_create[0].values.po_number, '169067');
+  assert.equal(plan.orders_to_create[0].values.company.target_record_id, 'aaae23a5-d5c5-4732-a13e-fe211e099032');
+
+  // Existing order #3040 only gets po_number backfilled
+  assert.equal(plan.counts.orders_to_update, 1);
+  assert.deepEqual(plan.orders_to_update[0].patch, { po_number: '165001' });
+
+  // Company rollups reflect both orders
+  assert.equal(plan.counts.companies_to_update, 1);
+  assert.equal(plan.companies_to_update[0].record_id, 'aaae23a5-d5c5-4732-a13e-fe211e099032');
+  assert.equal(plan.companies_to_update[0].patch.order_count, 2);
+  assert.equal(plan.companies_to_update[0].patch.last_order_date, '2026-11-16');
+  assert.equal(plan.companies_to_update[0].patch.last_order_value, 4200);
+  assert.equal(plan.companies_to_update[0].patch.lifetime_spend, 15466.56);
+});
+
+test('detectCompanySplits flags Wellstar / Receiving Warehouse split and domain matching prevents future splits', () => {
+  const attioCompanies = [
+    {
+      record_id: 'c5131bc1-8d6a-4c65-aa66-6b779d786eaa',
+      name: 'Receiving Warehouse',
+      domains: [],
+      unite_company_key: 'name:receiving warehouse',
+      unite_customer_ids: ['7045113741478'],
+      order_count: 3,
+      order_ids: ['o1', 'o2', 'o3'],
+    },
+    {
+      record_id: 'dfd27c04-f210-4502-81ff-d071d290721e',
+      name: 'Wellstar Health System',
+      domains: ['wellstar.org'],
+      unite_company_key: '',
+      unite_customer_ids: [],
+      order_count: 0,
+      account_health: 'Never ordered',
+      order_ids: [],
+    },
+  ];
+  const attioPeople = [{
+    record_id: 'p-andre',
+    name: 'Andre Derilus',
+    emails: ['andre.derilus@wellstar.org'],
+    company_id: 'c5131bc1-8d6a-4c65-aa66-6b779d786eaa',
+    unite_customer_id: '7045113741478',
+  }];
+
+  const splits = detectCompanySplits(attioCompanies, attioPeople, []);
+  assert.equal(splits.length, 1);
+  assert.equal(splits[0].source_record_id, 'c5131bc1-8d6a-4c65-aa66-6b779d786eaa');
+  assert.equal(splits[0].target_record_id, 'dfd27c04-f210-4502-81ff-d071d290721e');
+  assert.equal(splits[0].target_domain, 'wellstar.org');
+  assert.equal(splits[0].recommended_action, 'merge_source_into_target');
+
+  // A new @wellstar.org customer matches Wellstar Health System by domain, NOT a new "Receiving Warehouse" duplicate
+  const plan = planAttioSync({
+    customers: [{
+      id: '9999999999',
+      company: 'Receiving Dock B',
+      email: 'procurement@wellstar.org',
+      tags: ['b2b'],
+    }],
+    orders: [{
+      id: '7000001',
+      number: '#3150',
+      customer_id: '9999999999',
+      created_at: '2026-11-03T10:00:00Z',
+      total: 960,
+      po_number: 'PO-101352600',
+      financial_status: 'paid',
+      fulfillment_status: 'fulfilled',
+      lines: [],
+    }],
+    attioState: { companies: attioCompanies, people: attioPeople, orders: [], products: [] },
+    now: new Date('2026-12-06T00:00:00Z'),
+  });
+
+  assert.equal(plan.counts.companies_to_create, 0);
+  assert.equal(plan.orders_to_create[0].values.company.target_record_id, 'dfd27c04-f210-4502-81ff-d071d290721e');
+  assert.equal(plan.orders_to_create[0].values.po_number, 'PO-101352600');
+  assert.equal(plan.company_splits.length, 1);
+});
+
+test('planAttioSync is idempotent when orders and rollups already match', () => {
+  const attioState = {
+    companies: [{
+      record_id: 'comp-1',
+      name: 'Acme Clinic',
+      domains: ['acmeclinic.org'],
+      unite_company_key: 'domain:acmeclinic.org',
+      unite_customer_ids: ['c1'],
+      customer_status: 'Customer',
+      order_count: 1,
+      lifetime_spend: 500,
+      average_order_value: 500,
+      first_order_date: '2026-11-01',
+      last_order_date: '2026-11-01',
+      last_order_value: 500,
+      orders_last_12m: 1,
+      spend_last_12m: 500,
+      days_since_last_order: 35,
+      account_health: 'Active',
+      reorder_due: false,
+      lifecycle_stage: 'New customer',
+      order_ids: ['ord-1'],
+    }],
+    people: [{
+      record_id: 'per-1',
+      name: 'Jane Doe',
+      emails: ['jane@acmeclinic.org'],
+      company_id: 'comp-1',
+      unite_customer_id: 'c1',
+    }],
+    orders: [{
+      record_id: 'ord-1',
+      name: 'Order #3110',
+      unite_order_id: 'o1',
+      order_number: '#3110',
+      placed_at: '2026-11-01',
+      total: 500,
+      subtotal: 500,
+      shipping: 0,
+      tax: 0,
+      financial_status: 'paid',
+      fulfillment_status: 'fulfilled',
+      sales_channel: 'Shopify store',
+      payment_method: 'Credit Card',
+      po_number: 'PO-999',
+      item_count: 2,
+      line_summary: '2 × Mask (AM150) @ $250.00',
+      company_id: 'comp-1',
+      buyer_id: 'per-1',
+      product_ids: [],
+    }],
+    products: [],
+  };
+
+  const plan = planAttioSync({
+    customers: [{ id: 'c1', company: 'Acme Clinic', email: 'jane@acmeclinic.org' }],
+    orders: [{
+      id: 'o1',
+      number: '#3110',
+      customer_id: 'c1',
+      created_at: '2026-11-01T00:00:00Z',
+      total: 500,
+      subtotal: 500,
+      shipping: 0,
+      tax: 0,
+      financial_status: 'paid',
+      fulfillment_status: 'fulfilled',
+      payment_method: 'Credit Card',
+      po_number: 'PO-999',
+      lines: [{ sku: 'AM150', name: 'Mask', quantity: 2, unit_price: 250 }],
+    }],
+    attioState,
+    now: new Date('2026-12-06T00:00:00Z'),
+  });
+
+  assert.equal(plan.counts.orders_to_create, 0);
+  assert.equal(plan.counts.orders_to_update, 0);
+  assert.equal(plan.counts.orders_skipped, 1);
+  assert.equal(plan.counts.companies_to_update, 0);
+});
+
+test('syncUniteToAttio in dryRun mode makes zero mutating HTTP requests', async () => {
+  const prevKey = process.env.ATTIO_API_KEY;
+  process.env.ATTIO_API_KEY = 'test-key';
+  const calls = [];
+  const fakeSql = async (strings, table) => {
+    if (table === 'commerce_customers') return [{ data: { id: 'c1', company: 'Test Org', email: 'buyer@testorg.com' } }];
+    if (table === 'commerce_orders') {
+      return [{
+        data: {
+          id: 'o99',
+          number: '#3200',
+          customer_id: 'c1',
+          created_at: '2026-11-20T00:00:00Z',
+          total: 250,
+          po_number: 'PO-555',
+          financial_status: 'paid',
+          fulfillment_status: 'fulfilled',
+          lines: [],
+        },
+      }];
+    }
+    return [];
+  };
+  const fakeFetcher = async (url, opts) => {
+    calls.push({ url, method: opts.method });
+    return { ok: true, status: 200, json: async () => ({ data: [] }) };
+  };
+
+  try {
+    const result = await syncUniteToAttio(fakeSql, { dryRun: true, fetcher: fakeFetcher });
+    assert.equal(result.ok, true);
+    assert.equal(result.dry_run, true);
+    assert.equal(result.counts.orders_to_create, 1);
+    assert.equal(result.counts.companies_to_create, 1);
+    assert.ok(calls.every(c => c.url.endsWith('/records/query') && c.method === 'POST'));
+  } finally {
+    if (prevKey === undefined) delete process.env.ATTIO_API_KEY;
+    else process.env.ATTIO_API_KEY = prevKey;
+  }
+});
+
+test('computeRollups classifies health and lifecycle stages', () => {
+  const active = computeRollups(
+    [
+      { unite_order_id: '1', placed_at: '2026-06-01', total: 10000 },
+      { unite_order_id: '2', placed_at: '2026-11-15', total: 20000 },
+    ],
+    new Date('2026-12-06T00:00:00Z'),
+  );
+  assert.equal(active.account_health, 'Active');
+  assert.equal(active.lifecycle_stage, 'Key account');
+  assert.equal(active.lifetime_spend, 30000);
+  assert.equal(active.order_count, 2);
+
+  const lapsed = computeRollups(
+    [{ unite_order_id: '1', placed_at: '2025-01-01', total: 300 }],
+    new Date('2026-12-06T00:00:00Z'),
+  );
+  assert.equal(lapsed.account_health, 'Lapsed');
+  assert.equal(lapsed.lifecycle_stage, 'Lapsed customer');
+});
+
+test('attio-sync cron handler enforces method, staging guard, auth, and config', async () => {
+  const origEnv = { ...process.env };
+  try {
+    delete process.env.UNITE_ENVIRONMENT;
+    process.env.CRON_SECRET = 'secret-123';
+    delete process.env.DATABASE_URL;
+    delete process.env.ATTIO_API_KEY;
+
+    let res = makeRes();
+    await attioSyncHandler({ method: 'POST', headers: {} }, res);
+    assert.equal(res.statusCode, 405);
+
+    res = makeRes();
+    await attioSyncHandler({ method: 'GET', headers: { authorization: 'Bearer wrong' } }, res);
+    assert.equal(res.statusCode, 401);
+
+    res = makeRes();
+    await attioSyncHandler({ method: 'GET', headers: { authorization: 'Bearer secret-123' } }, res);
+    assert.equal(res.statusCode, 503);
+
+    process.env.UNITE_ENVIRONMENT = 'staging';
+    res = makeRes();
+    await attioSyncHandler({ method: 'GET', headers: {} }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.skipped, 'staging_manual_testing');
+  } finally {
+    process.env = origEnv;
+  }
+});

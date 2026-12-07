@@ -939,6 +939,10 @@
     {
       "path": "/api/qbo/receiving-import",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/internal/attio-sync",
+      "schedule": "0 * * * *"
     }
   ],
   "functions": {
@@ -978,6 +982,9 @@
       "maxDuration": 60
     },
     "api/qbo/receiving-import.js": {
+      "maxDuration": 60
+    },
+    "api/internal/attio-sync.js": {
       "maxDuration": 60
     }
   }
