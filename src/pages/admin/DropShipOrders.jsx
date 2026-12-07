@@ -170,7 +170,7 @@ function DropShipDetail({ orderId }) {
               {po?.status === 'draft' && <Button variant="ghost" className="text-warn" disabled={!!busy} onClick={() => run('cancel', { action: 'cancel' }, 'Drop-ship PO cancelled.')}>Cancel PO</Button>}
             </div>
           )}
-          {po?.status === 'draft' && <LinkExistingCard busy={busy} run={run} />}
+          {po?.status === 'draft' && canApprove && <LinkExistingCard busy={busy} run={run} />}
         </div>
       )}
     </Frame>
@@ -192,7 +192,7 @@ function ApprovalCard({ po, order, canApprove, issues, busy, run, setError }) {
   const [delivery, setDelivery] = useState('quickbooks');
   async function approve() {
     if (order.approval?.status === 'pending') {
-      const res = await fetch('/api/admin/order-approvals', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ order_id: order.id, action: 'approve' }) });
+      const res = await fetch('/api/admin/order-approvals', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ order_id: order.id, action: 'approve', reason: `Approved with drop-ship supplier PO to ${po.vendor_name || 'supplier'}` }) });
       if (!res.ok) { const json = await res.json().catch(() => ({})); setError(json.error === 'damon_approval_authority_required' ? 'Orders over $10,000 need Damon’s approval.' : 'The customer order couldn’t be approved.'); return; }
     }
     run('approve', { action: 'approve', delivery }, (json) => json.delivered ? `Approved and sent to ${po.vendor_name}.${json.vendor_email === 'sent' ? ' The supplier has the tracking link.' : ' The tracking-link email didn’t send; use Resend tracking link.'}` : `Approved, but sending failed: ${json.delivery_error}`);

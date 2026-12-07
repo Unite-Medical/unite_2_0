@@ -41,8 +41,11 @@ function vendorChoice(v) {
 }
 const actorFrom = (live) => ({...live.session, name: live.profile?.name || live.profile?.full_name || live.session.name || live.session.email});
 
+async function staffScope(sql, live, req) {
+  return canApproveDropShip(live.session) ? null : operationalCustomerScope(sql, live.session, req);
+}
 async function ensureScope(sql, live, req, order) {
-  const scope = await operationalCustomerScope(sql, live.session, req);
+  const scope = await staffScope(sql, live, req);
   if (scope !== null && !customerInScope(scope, order.commerce_customer_id || order.customer_id)) throw new DropShipError('This order belongs to another rep’s customer.', 403);
   return scope;
 }
@@ -52,7 +55,7 @@ async function listView(sql, live, req) {
     sql`SELECT data FROM um_rows WHERE tbl='orders' AND deleted=false AND data->>'fulfillment_mode'=${DROP_SHIP_MODE} ORDER BY data->>'created_at' DESC LIMIT 300`,
     sql`SELECT data FROM um_rows WHERE tbl='purchase_orders' AND deleted=false AND data->>'po_type'='drop_ship'`,
   ]);
-  const scope = await operationalCustomerScope(sql, live.session, req);
+  const scope = await staffScope(sql, live, req);
   const pos = new Map(poRows.map((row) => [row.data.order_id, row.data]));
   const rows = orderRows.map((row) => row.data).filter((o) => scope === null || customerInScope(scope, o.commerce_customer_id || o.customer_id)).map((o) => {
     const po = pos.get(o.id);
@@ -177,6 +180,9 @@ export function createDropShipHandler({getSql = () => (process.env.DATABASE_URL 
         const file = validateCustomerPoUpload(body);
         if (!file.ok) return sendJson(res, 400, {error: file.reason});
         if (!process.env.BLOB_READ_WRITE_TOKEN) return sendJson(res, 503, {error: 'File storage is not configured.'});
+        const target = await orderContext(sql, body.order_id);
+        await ensureScope(sql, live, req, target.order);
+        if (target.po && target.po.status !== 'draft' && target.po.status !== 'cancelled') return sendJson(res, 409, {error: 'This purchase order was already approved or sent.'});
         const nonce = crypto.randomBytes(12).toString('hex');
         const orderKey = crypto.createHash('sha256').update(String(body.order_id)).digest('hex').slice(0, 24);
         const blob = await put(`drop-ship/customer-po/${orderKey}/${nonce}.${file.ext}`, file.bytes, {access: 'private', contentType: file.content_type, addRandomSuffix: false, token: process.env.BLOB_READ_WRITE_TOKEN});
@@ -217,6 +223,7 @@ export function createDropShipHandler({getSql = () => (process.env.DATABASE_URL 
         return sendJson(res, result.ok ? 200 : 409, {ok: result.ok, error: result.ok ? undefined : result.reason, purchase_order: view(result.purchase_order || po)});
       }
       if (body.action === 'link_external') {
+        if (!canApproveDropShip(actor)) return sendJson(res, 403, {error: 'Only Damon or Ashley can link a QuickBooks purchase order.'});
         const docNumber = String(body.qbo_doc_number || '').trim().slice(0, 21);
         if (!docNumber) return sendJson(res, 400, {error: 'Enter the QuickBooks PO number.'});
         if (po.status !== 'draft') return sendJson(res, 409, {error: 'This purchase order was already approved or sent.'});
