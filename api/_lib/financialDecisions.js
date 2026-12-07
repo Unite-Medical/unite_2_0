@@ -13,6 +13,9 @@ export function financialFingerprint(target, kind) {
 }
 export function paymentReleaseGate(order) {
   if (!order) return {ok:false,reason:'order_not_found'};
+  if (order.qbo_payment_reopened && !['paid','terms_approved'].includes(order.payment_status)) {
+    return {ok:false,reason:'payment_not_released'};
+  }
   if (order.payment_status !== 'paid') return {ok:true};
   const review = order.finance_release;
   if (!review?.actor_id || !process.env.UNITE_ASHLEY_EMAIL || review.actor_email !== process.env.UNITE_ASHLEY_EMAIL.toLowerCase() || !review.reference || review.fingerprint !== financialFingerprint(order,'release')) return {ok:false,reason:'ashley_release_required'};
