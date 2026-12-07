@@ -69,7 +69,7 @@ export function OrderSuccess() {
             <div style={{ fontFamily: D.mono, fontSize: 11, letterSpacing: 1.4, color: D.plum, overflowWrap: 'anywhere' }}>ORDER #{order.id}</div>
             <span className={tone === 'attention' ? 'ws-pill attention' : 'ws-pill'} style={{ marginTop: 8 }}>{label}</span>
           </div>
-          <h1 style={{ gridColumn: closed ? '1 / -1' : '2', fontFamily: D.display, fontSize: 'clamp(34px, 6.5vw, 68px)', fontWeight: 400, letterSpacing: 'clamp(-0.7px, -0.16vw, -1.5px)', lineHeight: 1.05, margin: '10px 0 0', overflowWrap: 'anywhere' }}>
+          <h1 style={{ gridColumn: '1 / -1', fontFamily: D.display, fontSize: 'clamp(34px, 6.5vw, 68px)', fontWeight: 400, letterSpacing: 'clamp(-0.7px, -0.16vw, -1.5px)', lineHeight: 1.05, margin: '10px 0 0', overflowWrap: 'anywhere' }}>
             {closed ? 'Order update.' : <>Order received{placedBy?.name && <>, <Grad>{placedBy.name.split(' ')[0]}</Grad></>}.</>}
           </h1>
         </header> : <h1>{loading ? 'Loading your order…' : failed ? 'Couldn’t load your order' : 'Order not found'}</h1>}
