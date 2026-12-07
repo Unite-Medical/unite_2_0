@@ -15,6 +15,9 @@ React + Vite app, FDA-registered, veteran-owned. Built on `react@19`,
 `react-router-dom@7`, and a tiny client-side reactive DB (`src/lib/db.js`)
 seeded by `src/lib/seed.js`.
 
+See the [Unite 2.0 surface index](docs/surfaces/README.md) for storefront,
+account and staff routes, API handlers, integrations, data flows and scheduled jobs.
+
 ```bash
 npm install
 npm run dev      # dev server on :5173 (or next free port)
