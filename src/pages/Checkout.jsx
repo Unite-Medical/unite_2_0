@@ -11,7 +11,7 @@ import {fmt} from '../lib/format.js';
 import {useSEO} from '../lib/seo.js';
 import {commerceAccessFor} from '../lib/accessPolicy.js';
 import {postWorkspace} from '../lib/workspaceRequest.js';
-import {checkoutPlacementRequest,refreshedShippingOption,reviewDeadline,reviewedPricesChanged,reviewTimeRemaining} from '../lib/checkoutReview.js';
+import {checkoutPlacementFailure,checkoutPlacementRequest,refreshedShippingOption,reviewDeadline,reviewedPricesChanged,reviewTimeRemaining} from '../lib/checkoutReview.js';
 import '../styles/workspace.css';
 export function Checkout(){
  useSEO({title:'Checkout',noindex:true});const navigate=useNavigate(),session=auth.use(),cart=useCart(),orgId=session?.org_id||'__none__';
@@ -31,7 +31,7 @@ export function Checkout(){
  const blocked=Boolean(issue)&&!placementAttempt;
  const blockingReason=issue==='expired'?'This review expired.':'Prices or order details changed after this review.';
  const actionNote=placementAttempt
-  ? 'We couldn’t confirm whether your order went through. Your details are locked so you can resend the same order. If we find the original order, we’ll show it instead of creating a duplicate.'
+  ? 'Your details are locked so you can resend the same order. If we find the original order, we’ll show it instead of creating a duplicate.'
   : blocked?`${blockingReason} Refresh your review before placing your order.`:'';
  const canReview=!reviewLocked&&address&&payment&&po.trim();
  useEffect(()=>{
@@ -74,10 +74,10 @@ export function Checkout(){
    if(payload.payment_method==='card'&&r.order?.payment_url){window.location.assign(r.order.payment_url);return;}
    navigate(`/orders/${r.order.id}/confirmed`);
   }catch(e){
-   if(e.code&&(e.status===400||(e.status===409&&!['idempotency_conflict','order_creation_conflict'].includes(e.code))))setPlacementAttempt(null);
-   else setPlacementAttempt(payload);
-   if(e.code==='refresh_shipping_and_tax')setRefreshIssue({review:current,reason:reviewTimeRemaining(current.deadline)?'changed':'expired'});
-   else setError(e.message.replaceAll('_',' '));
+   const failure=checkoutPlacementFailure(e);
+   setPlacementAttempt(failure.kind==='uncertain'?payload:null);
+   if(failure.kind==='refresh')setRefreshIssue({review:current,reason:reviewTimeRemaining(current.deadline)?'changed':'expired'});
+   else setError(failure.message);
   }finally{setPending(null);}
  }
  return <><Nav/><main id="main" className="um-workspace" style={{maxWidth:960}}><header className="ws-header"><div><h1>Checkout</h1><p>Confirm your delivery details, review the total, then place your order.</p></div><Link to="/cart">Back to cart</Link></header>{!allowed?<section className="ws-card"><p>Your company account must be approved for ordering.</p><Link to="/quote">Request a quote</Link></section>:!cart.items.length&&!placementAttempt?<p className="ws-empty">Your cart is empty. <Link to="/catalog">Browse products</Link></p>:<>

@@ -8,7 +8,7 @@ import {
   buildAuthoritativeOrderDraft,
 } from '../api/_lib/commerce.js';
 import { orderRequestHash } from '../api/orders/place.js';
-import { checkoutPlacementRequest } from '../src/lib/checkoutReview.js';
+import { checkoutPlacementFailure, checkoutPlacementRequest } from '../src/lib/checkoutReview.js';
 
 const session = { user_id: 'usr_buyer', role: 'customer', org_id: 'org_customer', email: 'buyer@customer.test' };
 const profile = { email:'buyer@customer.test', id: 'usr_buyer', role: 'customer', org_id: 'org_customer', status: 'active' };
@@ -57,6 +57,15 @@ test('checkout presents a placement replay as resubmission, not a read-only stat
   assert.match(checkout, /onClick=\{place\}[^\n]+placementAttempt\?'Resubmit order'/);
   assert.match(checkout, /resend the same order/);
   assert.match(checkout, /show it instead of creating a duplicate/);
+});
+
+test('ambiguous placement failures do not expose technical network or server messages', () => {
+  const buyerFailure = { kind: 'uncertain', message: 'We couldn’t confirm your order. It may have gone through.' };
+  assert.deepEqual(checkoutPlacementFailure(new TypeError('Failed to fetch')), buyerFailure);
+  assert.deepEqual(checkoutPlacementFailure({ status: 500, code: 'order_placement_failed', message: 'order_placement_failed' }), buyerFailure);
+  assert.deepEqual(checkoutPlacementFailure({ status: 409, code: 'idempotency_conflict', message: 'idempotency_conflict' }), buyerFailure);
+  assert.deepEqual(checkoutPlacementFailure({ status: 409, code: 'refresh_shipping_and_tax' }), { kind: 'refresh' });
+  assert.deepEqual(checkoutPlacementFailure({ status: 409, code: 'insufficient_stock', message: 'insufficient_stock' }), { kind: 'rejected', message: 'insufficient stock' });
 });
 
 test('authoritative pricing applies active contract and quantity rules without trusting browser price', () => {

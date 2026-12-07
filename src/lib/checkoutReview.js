@@ -31,3 +31,11 @@ export function checkoutPlacementRequest({ attempt, request, idempotencyKey, est
     ship_method: selected.service,
   };
 }
+
+export function checkoutPlacementFailure({ code, status, message }) {
+  if (status === 409 && code === 'refresh_shipping_and_tax') return { kind: 'refresh' };
+  if (code && (status === 400 || (status === 409 && !['idempotency_conflict', 'order_creation_conflict'].includes(code)))) {
+    return { kind: 'rejected', message: message.replaceAll('_', ' ') };
+  }
+  return { kind: 'uncertain', message: 'We couldn’t confirm your order. It may have gone through.' };
+}
