@@ -4,6 +4,7 @@ import { neon } from '@neondatabase/serverless';
 import { authorizeLiveRequest } from '../_lib/auth.js';
 import { buildCustomerIoOutbox } from '../_lib/customerioOutbox.js';
 import { readRawBody, sendJson } from '../_lib/http.js';
+import { casePackForSku } from '../../src/lib/wms/stockUnits.js';
 
 function number(value) { return Number(value) || 0; }
 function money(value) { return +number(value).toFixed(2); }
@@ -107,42 +108,60 @@ export function planRmaInspection({
   if (disposition === 'restock_sellable') {
     for (const item of accepted.items) {
       if (!item.lot_id) return { ok: false, reason: 'return_lot_genealogy_required', sku: item.sku };
-      const shippedRows = genealogy.filter((row) => row.order_id === rma.order_id && row.lot_id === item.lot_id
-        && (row.product_sku === item.inventory_sku || row.ordered_sku === item.sku));
+      const pack = casePackForSku(item.sku);
+      const shippedRows = genealogy.filter((row) => {
+        if (row.order_id !== rma.order_id || row.lot_id !== item.lot_id) return false;
+        if (!pack) return row.product_sku === item.inventory_sku || row.ordered_sku === item.sku;
+        return (row.ordered_sku || row.product_sku) === item.sku
+          && (!row.order_item_id || row.order_item_id === item.order_item_id);
+      });
+      const shippedUnit = shippedRows[0];
+      const factor = pack ? Number(shippedUnit?.units_per_ordered_unit || 1) : 1;
+      const inventorySku = pack ? (shippedUnit?.product_sku || item.inventory_sku) : item.inventory_sku;
+      if (pack && shippedRows.some(row => Number(row.units_per_ordered_unit || 1) !== factor || row.product_sku !== inventorySku)) {
+        return { ok: false, reason: 'return_inventory_units_need_reconciliation', sku: item.sku };
+      }
+      const stockQuantity = item.qty * factor;
+      if (!Number.isSafeInteger(stockQuantity) || stockQuantity < 1) return { ok: false, reason: 'invalid_accepted_item', sku: item.sku };
       const shipped = shippedRows.reduce((sum, row) => sum + number(row.qty), 0);
-      const returned = movements.filter((row) => row.ref_type === 'rma' && row.lot_id === item.lot_id && row.reason === 'return_restock')
+      const returned = [...movements, ...restockMovements].filter((row) => row.ref_type === 'rma' && row.lot_id === item.lot_id && row.reason === 'return_restock'
+        && (!pack || (row.ordered_sku || row.sku) === item.sku
+          && (!row.order_id || row.order_id === rma.order_id)
+          && (!row.order_item_id || row.order_item_id === item.order_item_id)))
         .reduce((sum, row) => sum + Math.max(0, number(row.qty_delta)), 0);
-      if (!(shipped > 0) || returned + item.qty > shipped) return { ok: false, reason: 'return_exceeds_shipment_genealogy', sku: item.sku, lot_id: item.lot_id };
+      if (!(shipped > 0) || returned + stockQuantity > shipped) return { ok: false, reason: 'return_exceeds_shipment_genealogy', sku: item.sku, lot_id: item.lot_id };
       const standardLot = nextLots.find((row) => row.id === item.lot_id);
       const ownerLot = nextOwnerLots.find((row) => row.id === item.lot_id);
       const originalLot = standardLot || ownerLot;
       if (!originalLot || !lotMetadataSellable(originalLot, now instanceof Date ? now : new Date(now))) return { ok: false, reason: 'return_lot_not_sellable', sku: item.sku, lot_id: item.lot_id };
+      if (pack && originalLot.product_sku !== inventorySku) return { ok: false, reason: 'return_inventory_units_need_reconciliation', sku: item.sku };
       const shippedOwner = owner(shippedRows[0]);
       const lotOwner = owner(originalLot);
       if (shippedOwner.owner_type !== lotOwner.owner_type || shippedOwner.owner_org_id !== lotOwner.owner_org_id) return { ok: false, reason: 'return_owner_genealogy_mismatch' };
       const warehouseId = originalLot.warehouse_id;
       if (standardLot) {
-        standardLot.qty_received = number(standardLot.qty_received) + item.qty;
-        standardLot.qty_remaining = number(standardLot.qty_remaining) + item.qty;
+        standardLot.qty_received = number(standardLot.qty_received) + stockQuantity;
+        standardLot.qty_remaining = number(standardLot.qty_remaining) + stockQuantity;
         standardLot.last_returned_at = at;
       } else {
-        ownerLot.qty_on_hand = number(ownerLot.qty_on_hand) + item.qty;
+        ownerLot.qty_on_hand = number(ownerLot.qty_on_hand) + stockQuantity;
         ownerLot.last_returned_at = at;
       }
-      let pool = nextInventory.find((row) => row.sku === item.inventory_sku && row.warehouse_id === warehouseId
+      let pool = nextInventory.find((row) => row.sku === inventorySku && row.warehouse_id === warehouseId
         && owner(row).owner_type === lotOwner.owner_type && owner(row).owner_org_id === lotOwner.owner_org_id);
       if (!pool) {
-        const key = `${item.inventory_sku}:${warehouseId}:${lotOwner.owner_type}:${lotOwner.owner_org_id || ''}`;
-        pool = { id: stableId('inv', key), sku: item.inventory_sku, warehouse_id: warehouseId, on_hand: 0, reserved: 0, owner_type: lotOwner.owner_type, owner_org_id: lotOwner.owner_org_id };
+        const key = `${inventorySku}:${warehouseId}:${lotOwner.owner_type}:${lotOwner.owner_org_id || ''}`;
+        pool = { id: stableId('inv', key), sku: inventorySku, warehouse_id: warehouseId, on_hand: 0, reserved: 0, owner_type: lotOwner.owner_type, owner_org_id: lotOwner.owner_org_id };
         nextInventory.push(pool);
       }
-      pool.on_hand = number(pool.on_hand) + item.qty;
+      pool.on_hand = number(pool.on_hand) + stockQuantity;
       pool.updated_at = at;
       restockMovements.push({
         id: stableId('mov', `${rma.id}:return_restock:${item.order_item_id}:${item.lot_id}`),
-        sku: item.inventory_sku, ordered_sku: item.sku, warehouse_id: warehouseId,
+        sku: inventorySku, ordered_sku: item.sku, warehouse_id: warehouseId,
+        ...(pack ? { order_id: rma.order_id, order_item_id: item.order_item_id } : {}),
         owner_type: lotOwner.owner_type, owner_org_id: lotOwner.owner_org_id,
-        qty_delta: item.qty, reason: 'return_restock', ref_type: 'rma', ref_id: rma.id,
+        qty_delta: stockQuantity, reason: 'return_restock', ref_type: 'rma', ref_id: rma.id,
         lot_id: item.lot_id, actor_id: actorId,
         idempotency_key: `rma_restock:${rma.id}:${item.order_item_id}:${item.lot_id}`, occurred_at: at,
       });

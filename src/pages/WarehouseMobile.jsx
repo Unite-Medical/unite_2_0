@@ -8,6 +8,7 @@ import { BarcodeScanner } from "../components/warehouse/BarcodeScanner.jsx";
 import { WarehouseBrowser } from "../components/warehouse/WarehouseBrowser.jsx";
 import { countFormForRow, manualArea, resolveLocation } from "../lib/warehouseBrowse.js";
 import { mapLocations } from "../lib/warehouseSpatial.js";
+import { casePackForSku, stockUnitForSku } from "../lib/wms/stockUnits.js";
 const initial = {
   raw_barcode: "",
   inventory_id: "",
@@ -108,7 +109,8 @@ export function WarehouseMobile() {
   const closeCamera = useCallback(() => setCameraTarget(null), []);
   const barcodeInput = useRef(null);
   const currentDraft = useRef(form);
-  useEffect(() => { currentDraft.current = form; }, [form]);
+  const currentMode = useRef(mode);
+  useEffect(() => { currentDraft.current = form; currentMode.current = mode; }, [form, mode]);
   const restored = useRef('');
   const [draftReady, setDraftReady] = useState(false);
   const dirty = Object.values(dirtyTabs).some(Boolean);
@@ -189,6 +191,8 @@ export function WarehouseMobile() {
     try {
       const d = await request({ action: "resolve", raw });
       if (!d.product) throw new Error('No matching product. Check the label or choose a catalog item.');
+      const stockUnit = stockUnitForSku(d.product.sku);
+      const countCase = currentMode.current === "count" && stockUnit.unitsPerSaleUnit > 1;
       setDirtyTabs((t) => ({ ...t, scan: true }));
       setForm((f) => ({
         ...initial,
@@ -197,12 +201,12 @@ export function WarehouseMobile() {
         lot_id: d.container?.lot_id || "",
         container_id: d.container?.id || "",
         raw_barcode: raw,
-        sku: d.product.sku,
+        sku: countCase ? stockUnit.sku : d.product.sku,
         lot_number: d.parsed.lot || "",
         expiration_date: d.parsed.expiration || "",
         serial_number: d.parsed.serial || "",
         udi: d.parsed.gtin ? raw : "",
-        units_per_case: d.product.pack_verified
+        units_per_case: countCase ? String(stockUnit.unitsPerSaleUnit) : d.product.pack_verified
           ? String(d.product.units_per_case || "")
           : "",
         capture_method: "barcode",
@@ -313,12 +317,17 @@ export function WarehouseMobile() {
     );
   }, [inv]); // Capture the count baseline when choosing a stock pool.
   const product = data?.products.find((p) => p.sku === form.sku);
+  const casePack = casePackForSku(form.sku);
+  const isCaseSku = casePack?.caseSku === form.sku;
+  const quantityUnit = isCaseSku ? "cases" : casePack ? "2-packs" : "eaches";
+  const selectedPick = data?.order_items.find(item => item.id === form.order_item_id);
+  const lotSku = mode === 'pick' ? (selectedPick?.inventory_sku || stockUnitForSku(form.sku).sku) : form.sku;
   const bins =
     data?.bins.filter((b) => b.warehouse_id === form.warehouse_id) || [];
   const lots =
     data?.lots.filter(
       (l) =>
-        l.product_sku === form.sku &&
+        l.product_sku === lotSku &&
         l.warehouse_id === form.warehouse_id &&
         (l.owner_type || "unite") === (inv?.owner_type || "unite") &&
         (l.owner_org_id || "") === (inv?.owner_org_id || ""),
@@ -676,7 +685,7 @@ export function WarehouseMobile() {
                       >
                         <option value="">Choose a catalog item</option>
                         {data.products
-                          .filter((p) => p.sku)
+                          .filter((p) => p.sku && (mode !== "count" || stockUnitForSku(p.sku).unitsPerSaleUnit === 1))
                           .map((p) => (
                             <option key={p.id} value={p.sku}>
                               {p.sku} · {p.name}
@@ -797,18 +806,19 @@ export function WarehouseMobile() {
                     {mode === 'count' && <div className="wm-count-scope"><strong>{form.lot_id ? 'Count the entire selected lot' : 'Opening inventory count'}</strong><p>{form.lot_id ? 'Include every pallet, case and loose unit belonging to this lot at this location. The total will replace the lot balance after review.' : 'For a first opening count, include the entire SKU balance in this warehouse. All units must share this lot and location.'}</p>{form.container_id && <p>Scanned container: <b>{form.container_id}</b>. This identifies the stock; it does not limit the count to this pallet.</p>}</div>}
                     {mode === 'count' && form.lot_id && <label className="wm-check"><input type="checkbox" checked={!!form.lot_scope_confirmed} onChange={e=>set('lot_scope_confirmed',e.target.checked)}/>I am counting the complete lot, including all of its containers.</label>}
                     <div className="wm-grid">
-                      <QuantityField label="Full cases" value={form.cases} onChange={v=>set('cases',v)}/>
-                      <QuantityField label="Loose eaches" value={form.eaches} onChange={v=>set('eaches',v)}/>
-                      <label>
-                        Eaches per case
+                      {!isCaseSku && <QuantityField label="Full cases" value={form.cases} onChange={v=>set('cases',v)}/>}
+                      <QuantityField label={isCaseSku ? "Cases" : casePack ? "Loose 2-packs" : "Loose eaches"} value={form.eaches} onChange={v=>set('eaches',v)}/>
+                      {!isCaseSku && <label>
+                        {casePack ? "2-packs per case" : "Eaches per case"}
                         <input
                           inputMode="numeric"
+                          readOnly={Boolean(casePack)}
                           value={form.units_per_case}
                           onChange={(e) =>
                             set("units_per_case", e.target.value)
                           }
                         />
-                      </label>
+                      </label>}
                     </div>
                     {mode === "count" &&
                       inv &&
@@ -835,7 +845,7 @@ export function WarehouseMobile() {
                       )}
                     <p className="wm-total">
                       {quantityReady
-                        ? `${total} eaches total`
+                        ? `${total} ${quantityUnit} total`
                         : "Enter quantities and confirm the case size."}
                     </p>
                     {Number(form.cases) > 0 && (
@@ -976,11 +986,12 @@ export function WarehouseMobile() {
                               .filter(
                                 (i) =>
                                   i.order_id === form.order_id &&
-                                  (i.inventory_sku || i.sku) === form.sku,
+                                  ((i.inventory_sku || i.sku) === form.sku
+                                    || Boolean(casePack && (i.inventory_sku || i.sku) === casePack.packSku)),
                               )
                               .map((i) => (
                                 <option key={i.id} value={i.id}>
-                                  {i.sku} · {i.qty} eaches ordered
+                                  {i.sku} · {i.qty} {Number(i.units_per_ordered_unit)>1 ? "cases" : "units"} ordered
                                 </option>
                               ))}
                           </select>
@@ -1096,7 +1107,7 @@ export function WarehouseMobile() {
                   </fieldset>
                 </section>
                 <aside className="wm-card wm-capture-aside">
-                  <p className="wm-eyebrow">{mode === "pick" ? "YOUR PICK" : mode === "receive" ? "YOUR RECEIPT" : "YOUR COUNT"}</p><h2>{product?.name || 'Choose a product to begin'}</h2><div className="wm-capture-total"><strong>{quantityReady ? total.toLocaleString() : '—'}</strong><span>physical eaches</span></div><p>{label(data.bins.find(b=>b.id===form.bin_id)) || 'No location selected'}{form.lot_number ? ' · Lot ' + form.lot_number : ''}</p>{mode === "count" && <p className="wm-hint">Saved counts go to review. Stock changes only when a manager posts the count.</p>}
+                  <p className="wm-eyebrow">{mode === "pick" ? "YOUR PICK" : mode === "receive" ? "YOUR RECEIPT" : "YOUR COUNT"}</p><h2>{product?.name || 'Choose a product to begin'}</h2><div className="wm-capture-total"><strong>{quantityReady ? total.toLocaleString() : '—'}</strong><span>{quantityUnit} counted</span></div><p>{label(data.bins.find(b=>b.id===form.bin_id)) || 'No location selected'}{form.lot_number ? ' · Lot ' + form.lot_number : ''}</p>{mode === "count" && <p className="wm-hint">Saved counts go to review. Stock changes only when a manager posts the count.</p>}
                   <p className="wm-eyebrow">ASSISTED CAPTURE</p>
                   <h2>Read a label or photo</h2>
                   <p>

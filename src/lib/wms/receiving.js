@@ -263,8 +263,8 @@ export function reconcilePO(po_id) {
   for (const mv of db.list('stock_movements')) {
     if (mv.reason !== ledger.REASONS.RECEIPT) continue;
     if (mv.ref_type !== 'purchase_order' || mv.ref_id !== po_id) continue;
-    const sku = mv.sku || mv.product_sku;
-    receivedBySku.set(sku, (receivedBySku.get(sku) || 0) + num(mv.qty_delta));
+    const sku = mv.ordered_sku || mv.sku || mv.product_sku;
+    receivedBySku.set(sku, (receivedBySku.get(sku) || 0) + num(mv.ordered_qty ?? mv.qty_delta));
   }
 
   const orderedSkus = new Set();
