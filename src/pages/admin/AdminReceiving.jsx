@@ -30,7 +30,7 @@ export function AdminReceiving() {
   const products = db.useTable('products');
   // Subscribe to the ledger so the reconciliation panel re-renders on every receipt.
   const movements = db.useTable('stock_movements');
-  const openPos = useMemo(() => pos.filter((p) => ['sent','partial'].includes(p.status) && !p.qbo_receiving_hold), [pos]);
+  const openPos = useMemo(() => pos.filter((p) => ['sent','partial'].includes(p.status) && !p.qbo_receiving_hold && p.po_type !== 'drop_ship'), [pos]);
 
   const [params] = useSearchParams();
   const [poId, setPoId] = useState(params.get('po') || '');
@@ -49,7 +49,7 @@ export function AdminReceiving() {
   const scanRef = useRef(null);
 
   const po = poId ? db.get('purchase_orders', poId) : null;
-  const receivable=!!po&&['sent','partial'].includes(po.status)&&!po.qbo_receiving_hold;
+  const receivable=!!po&&['sent','partial'].includes(po.status)&&!po.qbo_receiving_hold&&po.po_type!=='drop_ship';
   const convertsCases = receiptUnit.unitsPerSaleUnit > 1 && po?.po_type !== 'consignment_inbound'
     && (po?.inventory_owner_type || po?.owner_type || 'unite') === 'unite';
 

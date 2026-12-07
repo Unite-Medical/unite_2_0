@@ -376,6 +376,7 @@ export async function releasePaidOrder(sql, orderId, { actorId = 'payment_webhoo
   ]);
   const order = orders[0];
   const paymentGate=paymentReleaseGate(order); if(!paymentGate.ok)return paymentGate;
+  if(order.fulfillment_mode==='vendor_drop_ship')return {ok:true,vendor_drop_ship:true,order};
   if(order.shipment_plan?.length>1)return {ok:false,reason:'use_shipment_workspace'};
   let releaseOrder = order;
   let creditCustomer = null;

@@ -51,7 +51,8 @@ export function createOrderApprovalHandler({
   let warehouseRelease=null;
   let accounting=null;
   if(plan.wasPending&&approved){
-   if(isDamonApprovedJacobeNet30(plan.order)){
+   if(plan.order.fulfillment_mode==='vendor_drop_ship')warehouseRelease={status:'vendor_drop_ship'};
+   else if(isDamonApprovedJacobeNet30(plan.order)){
     try{
      const options={actorId:live.session.user_id,approvedStaffNet30:true};
      let release=await releaseOrder(sql,before.id,options);

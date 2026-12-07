@@ -939,6 +939,10 @@
     {
       "path": "/api/qbo/receiving-import",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/internal/drop-ship-follow-up",
+      "schedule": "15 * * * *"
     }
   ],
   "functions": {
@@ -979,6 +983,14 @@
     },
     "api/qbo/receiving-import.js": {
       "maxDuration": 60
+    },
+    "api/admin/drop-ship.js": {
+      "maxDuration": 60,
+      "includeFiles": "node_modules/pdfkit/js/data/*"
+    },
+    "api/vendor/purchase-orders/review.js": {
+      "maxDuration": 60,
+      "includeFiles": "node_modules/pdfkit/js/data/*"
     }
   }
 }

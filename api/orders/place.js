@@ -78,7 +78,7 @@ export async function ensureOrderPayment(sql, order, orderItems) {
     const saved=await sql`UPDATE um_rows SET data=${JSON.stringify(releasedOrder)}::jsonb,updated_at=now() WHERE tbl='orders' AND id=${order.id} AND deleted=false AND data=${JSON.stringify(order)}::jsonb RETURNING id`;
     if(!saved.length)return {order,payment:{ok:false,reason:'order_changed_retry'}};
     const release = await releasePaidOrder(sql, order.id, { actorId: 'approved_credit_terms' });
-    const label = release.ok ? await createOrderLabel(sql, order.id, { actorId: 'approved_credit_terms' }) : null;
+    const label = release.ok && !release.vendor_drop_ship ? await createOrderLabel(sql, order.id, { actorId: 'approved_credit_terms' }) : null;
     return { order: label?.ok ? label.order : release.ok ? release.order : releasedOrder, payment: { ok: true, terms_released: true }, release, label };
   }
   const payment = await createHostedOrderPayment({ order, items: orderItems });

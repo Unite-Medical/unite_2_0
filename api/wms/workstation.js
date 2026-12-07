@@ -27,7 +27,7 @@ export default async function handler(req, res) {
       poOnly ? [] : sql`SELECT data FROM um_rows WHERE tbl='stock_movements' AND deleted=false AND data->>'reason'='receipt'`,
     ]);
     const purchaseOrders = poRows.map((row) => row.data)
-      .filter((po) => ['sent', 'partial'].includes(po.status) && po.po_type !== 'consignment_settlement')
+      .filter((po) => ['sent', 'partial'].includes(po.status) && po.po_type !== 'consignment_settlement' && po.po_type !== 'drop_ship')
       .map((po) => ({
         ...pick(po, ['id', 'doc_number', 'vendor_name', 'status', 'warehouse_id', 'qbo_receiving_hold', 'receiving_revision', 'last_receipt_id', 'last_received_at', 'created_at', 'updated_at']),
         line_items: (po.line_items || []).map((line) => pick(line, ['sku', 'name', 'qty', 'received_qty', 'accepted_qty', 'vendor_backorder_qty', 'last_received_at'])),
