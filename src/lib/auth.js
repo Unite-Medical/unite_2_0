@@ -113,7 +113,12 @@ export const auth = {
       if (session?.role !== 'admin') {
         const { stopRemoteDb } = await import('./remoteDb.js');
         stopRemoteDb();
+        const cart = ['customer','distributor'].includes(session?.role) && session.org_id
+          ? db.list('carts', { where: { customer_id: session.user_id, org_id: session.org_id } })[0]
+          : null;
+        const cartItems = cart ? db.list('cart_items', { where: { cart_id: cart.id } }) : [];
         db.clearPublic();
+        if (cart) db.applyRemoteSnapshot({ carts: [cart], cart_items: cartItems });
       }
       return session;
     } catch (error) {
