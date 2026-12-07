@@ -98,7 +98,7 @@ export function TrackOrder() {
           }
         />
 
-        <div style={{ maxWidth: 1360, margin: '0 auto', padding: `24px ${padX}px ${isMobile ? 56 : 64}px`, display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 380px', gap: isMobile ? 22 : 32 }}>
+        <div style={{ maxWidth: 1360, margin: '0 auto', padding: `24px ${padX}px ${isMobile ? 56 : 64}px`, display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : '1fr 380px', gap: isMobile ? 22 : 32 }}>
           <div>
             {multipleParcels && <h2 style={{ fontSize: 18, margin: '0 0 12px' }}>Parcel 1 progress</h2>}
             <div style={{ height: isMobile ? 160 : 220, borderRadius: 16, border: `1px solid ${D.line}`, background: D.paperAlt, position: 'relative', overflow: 'hidden', marginBottom: isMobile ? 18 : 24 }}>

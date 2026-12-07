@@ -104,6 +104,17 @@ test('a shipped order and its tracking page list all distinct carrier-backed par
   assert.deepEqual(details.tracking.map((parcel) => parcel.number), ['parcel-1', 'parcel-2']);
 });
 
+test('a delivered order gives valid parcel tracking priority over its invoice', () => {
+  const order = { id: 'order-1', status: 'delivered' };
+  const invoice = { id: 'INV-order-1', status: 'paid' };
+  const shipment = { tracking_number: 'parcel-1', carrier: 'ups', status: 'delivered' };
+  const details = orderConfirmation(order, [invoice], [shipment]);
+  assert.equal(details.label, 'Delivered');
+  assert.equal(details.highlightTracking, true);
+  assert.equal(details.invoiceId, invoice.id);
+  assert.deepEqual(details.tracking.map(({ number }) => number), ['parcel-1']);
+});
+
 test('prefer the canonical order invoice over other invoices and skip drafts, voids, and freight bills', () => {
   const order = { id: 'order-1', status: 'payment_pending', payment_status: 'pending' };
   const invoices = [

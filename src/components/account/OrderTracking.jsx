@@ -37,7 +37,7 @@ export function OrderTrackingTimeline({ order, shipment, isMobile = false, compa
         const now = index === completedIndex;
         const event = (shipment?.events || []).slice().reverse().find((entry) => entry.label?.startsWith(step.label));
         return (
-          <div key={step.status} style={{ display: 'grid', gridTemplateColumns: '40px 1fr 160px', gap: 14, padding: '14px 0', borderTop: index === 0 ? 'none' : `1px solid ${D.line}`, alignItems: 'start' }}>
+          <div key={step.status} style={{ display: 'grid', gridTemplateColumns: isMobile ? '16px minmax(0, 1fr) minmax(0, 0.65fr)' : '40px 1fr 160px', gap: 14, padding: '14px 0', borderTop: index === 0 ? 'none' : `1px solid ${D.line}`, alignItems: 'start', overflowWrap: isMobile ? 'anywhere' : undefined }}>
             <div>
               <div style={{ width: 16, height: 16, borderRadius: 8, background: done ? D.plum : D.line, marginTop: 2, boxShadow: now ? '0 0 0 6px rgba(29,92,77,.18)' : 'none' }} />
             </div>

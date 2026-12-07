@@ -34,6 +34,7 @@ export function OrderSuccess() {
 
   const loading = !order && bootstrapStatus === 'loading';
   const failed = !order && bootstrapStatus === 'error';
+  const lookupOutcome = !order && !loading ? (failed ? 'Couldn’t load your order' : 'Order not found') : null;
   const { label, tone, message, paymentUrl, needsContact, invoiceId, invoiceLabel, tracking = [], highlightTracking } =
     order ? orderConfirmation(order, invoices, shipments) : {};
   const closed = tone === 'closed';
@@ -72,9 +73,10 @@ export function OrderSuccess() {
           <h1 style={{ gridColumn: '1 / -1', fontFamily: D.display, fontSize: 'clamp(34px, 6.5vw, 68px)', fontWeight: 400, letterSpacing: 'clamp(-0.7px, -0.16vw, -1.5px)', lineHeight: 1.05, margin: '10px 0 0', overflowWrap: 'anywhere' }}>
             {closed ? 'Order update.' : <>Order received{placedBy?.name && <>, <Grad>{placedBy.name.split(' ')[0]}</Grad></>}.</>}
           </h1>
-        </header> : <h1>{loading ? 'Loading your order…' : failed ? 'Couldn’t load your order' : 'Order not found'}</h1>}
+        </header> : <h1>{loading ? 'Loading your order…' : lookupOutcome}</h1>}
         <p id="order-next-step" role="status" aria-live="polite" aria-atomic="true" style={{ fontSize: 17, color: D.ink2, margin: order ? '22px 0 16px' : 0, maxWidth: 720, lineHeight: 1.55 }}>
           {message}
+          {lookupOutcome && <span style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' }}>{lookupOutcome}</span>}
         </p>
         {!order && !loading && <>
           <p>{failed ? 'Reload the page or contact us for help.' : 'Check the order number or open your dashboard.'}</p>
