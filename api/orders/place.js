@@ -70,7 +70,7 @@ async function upsertRow(sql, table, row) {
 }
 
 export async function ensureOrderPayment(sql, order, orderItems) {
-  if(['cancelled','refunded','shipped','delivered'].includes(order?.status))return {order,payment:{ok:false,reason:'order_already_closed'}};
+  if(['cancelled','refunded','delivered',...(order?.fulfillment_mode==='vendor_drop_ship'?[]:['shipped'])].includes(order?.status))return {order,payment:{ok:false,reason:'order_already_closed'}};
   const gate=orderApprovalGate(order);
   if(!gate.ok) return {order,payment:{ok:false,reason:gate.reason}};
   if (['net15', 'net30', 'net60', 'mspv'].includes(order.payment_method)) {
