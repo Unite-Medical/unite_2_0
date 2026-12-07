@@ -234,7 +234,9 @@ export function createDropShipHandler({getSql = () => (process.env.DATABASE_URL 
         const issues = dropShipIssues(po, {vendor, order});
         if (issues.length) return sendJson(res, 409, {error: 'Finish the purchase order before linking it.', issues});
         const at = new Date().toISOString();
-        const linked = {...po, status: 'sent', delivery: 'external_quickbooks', qbo: {status: 'sent', doc_number: docNumber, linked_at: at, linked_by: actor.user_id}, sent_at: at, approved_at: at, approved_by: actor.user_id, approved_by_email: String(actor.email || '').toLowerCase(), approved_by_name: `${actor.name} (sent from QuickBooks)`, updated_at: at};
+        // A warehouse-bound PO takes the QuickBooks number so the QuickBooks receiving import matches it instead of adding a second receivable PO.
+        const receivingKeys = po.warehouse_id ? {doc_number: docNumber, qbo_doc_number: docNumber, qbo_vendor_id: po.vendor_qbo_id || null} : {};
+        const linked = {...po, ...receivingKeys, status: 'sent', delivery: 'external_quickbooks', qbo: {status: 'sent', doc_number: docNumber, linked_at: at, linked_by: actor.user_id}, sent_at: at, approved_at: at, approved_by: actor.user_id, approved_by_email: String(actor.email || '').toLowerCase(), approved_by_name: `${actor.name} (sent from QuickBooks)`, updated_at: at};
         const saved = await sql`UPDATE um_rows SET data=${json(linked)}::jsonb, updated_at=now() WHERE tbl='purchase_orders' AND id=${po.id} AND deleted=false AND data->>'status'='draft' AND COALESCE((data->>'revision')::integer,0)=${Number(po.revision || 0)} RETURNING id`;
         if (!saved.length) return sendJson(res, 409, {error: 'This purchase order changed. Reload and try again.'});
         await audit(sql, 'drop_ship.linked_quickbooks_po', {refId: po.id, orderId: order.id, actorId: actor.user_id, payload: {qbo_doc_number: docNumber}});
