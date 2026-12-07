@@ -688,6 +688,35 @@ test('planAttioSync prefers linked organization website over buyer procurement e
   assert.equal(plan.orders_to_create[0].values.company.target_record_id, 'comp-mercy');
 });
 
+test('planAttioSync falls back to buyer domain when organization website is generic or unusable', () => {
+  const plan = planAttioSync({
+    customers: [{ id: 'shop-3', organization_id: 'org-3', company: 'Northside Clinic', email: 'buyer@northsideclinic.org' }],
+    organizations: [{ id: 'org-3', name: 'Northside Clinic', website: 'https://linkedin.com/company/northside' }],
+    portalOrders: [{
+      id: 'UM-draft-g',
+      commerce_order_id: 'draft-g',
+      customer_id: 'org-3',
+      commerce_customer_id: 'shop-3',
+      contact_email: 'buyer@northsideclinic.org',
+      order_source: 'admin',
+      created_at: '2026-11-26T00:00:00Z',
+      total: 250,
+    }],
+    attioState: {
+      companies: [
+        { record_id: 'comp-north', name: 'Northside Health', domains: ['northsideclinic.org'], unite_customer_ids: [], order_count: 0, order_ids: [] },
+      ],
+      people: [],
+      orders: [],
+      products: [],
+    },
+    now: new Date('2026-12-06T00:00:00Z'),
+  });
+
+  assert.equal(plan.counts.companies_to_create, 0);
+  assert.equal(plan.orders_to_create[0].values.company.target_record_id, 'comp-north');
+});
+
 test('attio-sync cron handler enforces method, staging guard, auth, and config', async () => {
   const origEnv = { ...process.env };
   try {

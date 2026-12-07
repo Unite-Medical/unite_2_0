@@ -372,7 +372,11 @@ function normalizeUniteOrder(raw, orderItemsByOrderId, customersById, orgsById, 
       200,
     ),
     company_name: companyName,
-    company_domain: businessDomain(org?.website || org?.domain || commerceCustomer?.website || commerceCustomer?.domain || buyerEmail),
+    company_domain: businessDomain(org?.website)
+      || businessDomain(org?.domain)
+      || businessDomain(commerceCustomer?.website)
+      || businessDomain(commerceCustomer?.domain)
+      || businessDomain(buyerEmail),
   };
 }
 
