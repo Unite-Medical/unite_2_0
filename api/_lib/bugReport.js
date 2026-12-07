@@ -299,6 +299,18 @@ export async function sendBugAlertToIntercom({ subject, message, recipients, env
     'Intercom-Version': '2.11',
   };
 
+  let adminId = env.INTERCOM_ADMIN_ID || null;
+  if (!adminId) {
+    try {
+      const adminsRes = await fetchImpl('https://api.intercom.io/admins', { method: 'GET', headers });
+      const adminsJson = await adminsRes.json().catch(() => ({}));
+      adminId = adminsJson?.admins?.[0]?.id ? String(adminsJson.admins[0].id) : null;
+    } catch {
+      adminId = null;
+    }
+  }
+  if (!adminId) return { ok: false, reason: 'intercom_admin_unavailable' };
+
   const results = [];
   for (const email of emails) {
     try {
@@ -322,16 +334,20 @@ export async function sendBugAlertToIntercom({ subject, message, recipients, env
         results.push({ email, ok: false, reason: 'contact_unavailable' });
         continue;
       }
-      const convRes = await fetchImpl('https://api.intercom.io/conversations', {
+      const msgRes = await fetchImpl('https://api.intercom.io/messages', {
         method: 'POST',
         headers,
         body: JSON.stringify({
-          from: { type: 'user', id: contactId },
-          body: `${scrubText(subject, 180)}\n\n${scrubText(message, 4000)}`,
+          message_type: 'email',
+          subject: scrubText(subject, 180),
+          body: scrubText(message, 4000),
+          template: 'plain',
+          from: { type: 'admin', id: adminId },
+          to: { type: 'user', id: contactId },
         }),
       });
-      const convJson = await convRes.json().catch(() => ({}));
-      results.push({ email, ok: convRes.ok, conversation_id: convJson?.conversation_id || convJson?.id || null });
+      const msgJson = await msgRes.json().catch(() => ({}));
+      results.push({ email, ok: msgRes.ok, message_id: msgJson?.id || null });
     } catch (err) {
       results.push({ email, ok: false, reason: err?.message || 'network_error' });
     }
