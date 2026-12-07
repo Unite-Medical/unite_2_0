@@ -38,7 +38,8 @@ export async function syncOrderAccounting(sql,orderId,{getContext=qboAccessConte
   const mapping={customer_id:sameRealm(customer)?customer.qbo_customer_id:null,shipping_item_id:settings.realm_id===context.realmId?settings.shipping_item_id:null,tax_code_id:settings.realm_id===context.realmId?settings.tax_code_id:null,items:{}};
   for(const item of items){const p=await get('commerce_products',item.product_id);mapping.items[item.sku]=sameRealm(p)?p.qbo_item_id:null;}
   const invoice=await postOrderInvoice({order,items,mapping,context,fetchImpl});result={...job,status:'synced',invoice,attempts:(job.attempts||0)+1,last_error:null,updated_at:new Date().toISOString()};
-  const patch=JSON.stringify({accounting_status:'synced',qbo_invoice_id:invoice.id,qbo_invoice_url:invoice.url,qbo_synced_at:result.updated_at});
+  const patch=JSON.stringify({accounting_status:'synced',qbo_invoice_id:invoice.id,qbo_invoice_url:invoice.url,qbo_synced_at:result.updated_at,
+   qbo_realm_id:context.realmId,qbo_environment:context.environment,qbo_customer_id:String(mapping.customer_id)});
   await sql.transaction(tx=>[
    tx`UPDATE um_rows SET data=data||${patch}::jsonb,updated_at=now() WHERE tbl='orders' AND id=${orderId}`,
    tx`UPDATE um_rows SET data=data||${patch}::jsonb,updated_at=now() WHERE tbl='commerce_orders' AND id=${job.commerce_order_id}`,
