@@ -203,3 +203,17 @@ test('customer PO upload accepts real PDFs and images only', () => {
   assert.equal(validateCustomerPoUpload({ filename: 'x.pdf', content_type: 'application/pdf', data_base64: Buffer.from('<html>').toString('base64') }).ok, false);
   assert.equal(validateCustomerPoUpload({ filename: 'x.exe', content_type: 'application/x-msdownload', data_base64: pdf }).ok, false);
 });
+
+test('drop-ship orders cannot be split into warehouse shipments and stay shipped when paid later', async () => {
+  const { planShipmentExecution } = await import('../api/_lib/shipmentExecution.js');
+  const { planSplitAction } = await import('../api/_lib/splitFulfillment.js');
+  const { planOrderPaymentApplication } = await import('../api/_lib/orderLifecycle.js');
+  const split = { ...order, shipment_plan: [{ id: 'a' }, { id: 'b' }] };
+  assert.equal(planShipmentExecution({ order: split, input: { shipment_id: 'a' } }).reason, 'vendor_drop_ship');
+  assert.equal(planSplitAction({ order, actor: damon, input: {} }).reason, 'vendor_drop_ship');
+  const shipped = { ...order, approval: undefined, status: 'shipped', payment_status: 'unpaid', total: 100, paid_amount: 0 };
+  const paid = planOrderPaymentApplication({ order: shipped, payment: { ok: true, order_id: 'ord_lux', amount: 100, canonical_payment_id: 'pi_1', event_id: 'evt' } });
+  assert.equal(paid.ok, true);
+  assert.equal(paid.order.status, 'shipped');
+  assert.equal(paid.order.payment_status, 'paid');
+});
