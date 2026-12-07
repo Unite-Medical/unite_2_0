@@ -103,3 +103,13 @@ test('the shipment workspace never releases warehouse stock for the supplier leg
   assert.equal(planShipmentExecution({order: plan.order, actor: damon, input: {expected_revision: 1, shipment_id: 'backorder'}}).reason, 'supplier_ships_direct');
   assert.equal(planSplitAction({order: plan.order, actor: damon, input: {action: 'save_plan'}}).reason, 'supplier_po_split');
 });
+
+test('a case SKU and its pack SKU share the same stock instead of counting it twice', () => {
+  const stock = planOrderStock({
+    items: [{sku: 'UMRA9-E02802-C', qty: 1}, {sku: 'UMRA9-E02802', qty: 100}],
+    inventory: [{id: 'inv_pack', sku: 'UMRA9-E02802', warehouse_id: 'wh_unite', on_hand: 200, reserved: 0}],
+    lots: [{id: 'lot_pack', product_sku: 'UMRA9-E02802', warehouse_id: 'wh_unite', lot_number: 'L1', expiration_date: '2028-01-01', qty_remaining: 200}],
+  });
+  assert.equal(stock.all_in_stock, false);
+  assert.deepEqual(stock.lines.map((l) => [l.sku, l.available, l.short]), [['UMRA9-E02802-C', 1, 0], ['UMRA9-E02802', 56, 44]]);
+});

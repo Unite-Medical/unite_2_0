@@ -12,10 +12,15 @@ export function planOrderStock({items = [], inventory = [], lots = [], ownerLots
     row.ordered += qty;
     bySku.set(sku, row);
   }
-  const lines = [...bySku.values()].map(({sku, name, ordered, item}) => {
-    const probe = {id: 'stock-check', customer_id: 'stock-check', status: 'payment_pending', payment_status: 'paid', total: 0};
-    const result = planPaidOrderRelease({order: probe, items: [{...item, id: 'stock-check-line', sku, qty: ordered}], inventory, lots, ownerLots, reservations: [], now});
-    const available = result.ok ? ordered : result.reason === 'allocation_shortfall' ? Math.max(0, ordered - Number(result.shortfall || 0)) : 0;
+  // Lines are checked in order against the stock the earlier lines already took, so a case SKU and its
+  // pack SKU never count the same units twice.
+  const probe = {id: 'stock-check', customer_id: 'stock-check', status: 'payment_pending', payment_status: 'paid', total: 0};
+  const taken = [];
+  const lines = [...bySku.values()].map(({sku, name, ordered, item}, index) => {
+    const line = {...item, id: `stock-check-${index}`, sku, qty: ordered};
+    const result = planPaidOrderRelease({order: probe, items: [...taken, line], inventory, lots, ownerLots, reservations: [], now});
+    const available = result.ok ? ordered : result.reason === 'allocation_shortfall' && result.sku === sku ? Math.max(0, ordered - Number(result.shortfall || 0)) : 0;
+    if (available > 0) taken.push({...line, qty: available});
     return {sku, name, ordered, available, short: ordered - available, ...(result.ok || result.reason === 'allocation_shortfall' ? {} : {issue: result.reason})};
   });
   return {lines, all_in_stock: lines.length > 0 && lines.every((l) => l.short === 0), any_in_stock: lines.some((l) => l.available > 0)};
