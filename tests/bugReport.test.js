@@ -393,7 +393,7 @@ test('GET /api/bugs/report returns staff My Reports and POST uploads screenshots
   assert.equal(postRes.statusCode, 200);
   assert.equal(uploaded.length, 1);
   assert.equal(uploaded[0].access, 'private');
-  assert.match(linearDesc, /!\[Bug screenshot\]\(https:\/\/staging\.unitemedical\.net\/api\/bugs\/report\?screenshot=/);
+  assert.match(linearDesc, /\[View staff screenshot\]\(https:\/\/staging\.unitemedical\.net\/api\/bugs\/report\?screenshot=/);
   assert.match(linearDesc, /Recent steps \(breadcrumbs\)/);
   assert.match(linearDesc, /Save PO/);
 });

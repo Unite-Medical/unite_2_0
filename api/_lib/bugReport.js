@@ -136,7 +136,7 @@ export function formatBugMarkdown(record) {
     lines.push('', '### Details', record.description);
   }
   if (record.screenshot_url) {
-    lines.push('', '### Screenshot', `![Bug screenshot](${record.screenshot_url})`);
+    lines.push('', '### Screenshot', `[View staff screenshot](${record.screenshot_url})`);
   }
   if (record.breadcrumbs?.length) {
     lines.push('', '### Recent steps (breadcrumbs)');
