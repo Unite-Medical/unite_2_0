@@ -15,3 +15,7 @@ export function getNextQuoteExpiryDelay(quotes, now) {
   }
   return next === Infinity ? null : Math.min(next - now, 2_147_483_647);
 }
+
+export function getQuoteSupportUrl(quoteId) {
+  return `/contact?reason=Support&quote=${encodeURIComponent(quoteId)}`;
+}

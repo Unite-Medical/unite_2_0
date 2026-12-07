@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getAccountQuoteState, getNextQuoteExpiryDelay } from '../src/lib/accountQuotes.js';
+import { getAccountQuoteState, getNextQuoteExpiryDelay, getQuoteSupportUrl } from '../src/lib/accountQuotes.js';
 
 const now = Date.parse('2026-07-18T12:00:00Z');
 const issued = { status: 'sent', issued_at: '2026-07-17T12:00:00Z', valid_until: '2026-07-31T12:00:00Z' };
@@ -61,4 +61,11 @@ test('the delay is null with no future non-accepted expiry', () => {
   assert.equal(getNextQuoteExpiryDelay([
     expiringIn(100, 'accepted'), expiringIn(-1), { status: 'draft' }, { status: 'sent', valid_until: 'invalid' },
   ], now), null);
+});
+
+test('the quote recovery link includes an encoded quote ID', () => {
+  const quoteId = 'Q-12 / EU&x=#1';
+  const url = getQuoteSupportUrl(quoteId);
+  assert.equal(url, '/contact?reason=Support&quote=Q-12%20%2F%20EU%26x%3D%231');
+  assert.equal(new URL(url, 'https://example.test').searchParams.get('quote'), quoteId);
 });

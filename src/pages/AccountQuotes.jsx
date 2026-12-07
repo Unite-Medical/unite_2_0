@@ -10,7 +10,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { D } from '../tokens.js';
 import { Nav } from '../components/layout/Nav.jsx';
 import { auth } from '../lib/auth.js';
-import { getAccountQuoteState, getNextQuoteExpiryDelay } from '../lib/accountQuotes.js';
+import { getAccountQuoteState, getNextQuoteExpiryDelay, getQuoteSupportUrl } from '../lib/accountQuotes.js';
 import { db } from '../lib/db.js';
 import { fmt } from '../lib/format.js';
 import { useViewport } from '../lib/viewport.js';
@@ -46,7 +46,7 @@ function QuoteNextStep({ q, signingPath }) {
         <p style={{ margin: 0, maxWidth: 260, color: D.ink2, fontSize: 13, lineHeight: 1.45 }}>
           The signing link is sent to the designated signer. Didn’t receive it?
         </p>
-        <Link to="/contact?reason=Support" aria-label={`Contact your rep about quote ${q.id}`} style={QUOTE_ACTION}>Contact your rep</Link>
+        <Link to={getQuoteSupportUrl(q.id)} aria-label={`Contact your rep about quote ${q.id}`} style={QUOTE_ACTION}>Contact your rep</Link>
       </div>
     );
   }
