@@ -267,10 +267,11 @@ test('GET/PATCH /api/bugs/list returns spike summary and notifies on resolve', a
     return rows;
   };
   const fetchImpl = async (url, init) => {
+    if (url.includes('intercom.io/admins')) return { ok: true, json: async () => ({ admins: [{ id: 'adm-1' }] }) };
     if (url.includes('contacts/search')) return { ok: true, json: async () => ({ data: [{ id: 'c-1' }] }) };
-    if (url.includes('intercom.io/conversations')) {
+    if (url.includes('intercom.io/messages')) {
       alerted.push(JSON.parse(init.body));
-      return { ok: true, json: async () => ({ conversation_id: 'ic-alert-1' }) };
+      return { ok: true, json: async () => ({ id: 'ic-msg-1' }) };
     }
     return { ok: true, json: async () => ({ ok: true }) };
   };
@@ -306,8 +307,9 @@ test('withErrorCapture and sendBugAlertToIntercom capture unhandled server throw
   const calls = [];
   const fetchImpl = async (url) => {
     calls.push(url);
+    if (url.includes('intercom.io/admins')) return { ok: true, json: async () => ({ admins: [{ id: 'adm-1' }] }) };
     if (url.includes('contacts/search')) return { ok: true, json: async () => ({ data: [{ id: 'c-1' }] }) };
-    return { ok: true, json: async () => ({ conversation_id: 'ic-1', ok: true }) };
+    return { ok: true, json: async () => ({ id: 'ic-msg-1', conversation_id: 'ic-1', ok: true }) };
   };
   const wrapped = withErrorCapture(
     async () => { throw new Error('Neon connection lost'); },

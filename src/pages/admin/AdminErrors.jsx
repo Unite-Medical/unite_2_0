@@ -84,6 +84,9 @@ export function AdminErrors() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      if (payload.action === 'trigger_devin' && data.devin && !data.devin.ok) {
+        throw new Error(`Devin dispatch failed: ${data.devin.reason || `HTTP ${data.devin.status || 'error'}`}`);
+      }
       if (data.item) {
         setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...data.item } : it)));
       }

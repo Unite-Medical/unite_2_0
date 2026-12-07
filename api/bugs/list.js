@@ -41,8 +41,8 @@ export function createBugListHandler({
       const rows = await sql`
         SELECT id, data, updated_at FROM um_rows
         WHERE tbl = 'bug_reports' AND deleted = false
-        ORDER BY updated_at DESC
-        LIMIT 120
+        ORDER BY CASE WHEN COALESCE(data->>'status', 'open') IN ('open', 'in_review') THEN 0 ELSE 1 END, updated_at DESC
+        LIMIT 500
       `;
       const currentMs = now().getTime();
       const items = rows.map((row) => ({
@@ -117,37 +117,42 @@ export function createBugListHandler({
     if (!existing?.length) return sendJson(res, 404, { error: 'not_found' });
 
     const current = existing[0].data;
-    const next = { ...current };
+    const patch = {};
 
     if (body?.status) {
       if (!VALID_STATUSES.includes(body.status)) {
         return sendJson(res, 400, { error: 'invalid_status' });
       }
-      next.status = body.status;
-      next.status_updated_at = now().toISOString();
-      next.status_updated_by = live.session?.email || null;
+      patch.status = body.status;
+      patch.status_updated_at = now().toISOString();
+      patch.status_updated_by = live.session?.email || null;
     }
 
     let devinResult = null;
     if (body?.action === 'trigger_devin') {
-      devinResult = await triggerDevinBugWebhook(next, {
-        linear: next.linear_issue_url
-          ? { ok: true, id: next.linear_issue_id, identifier: next.linear_issue_identifier, url: next.linear_issue_url }
+      devinResult = await triggerDevinBugWebhook({ ...current, ...patch }, {
+        linear: current.linear_issue_url
+          ? { ok: true, id: current.linear_issue_id, identifier: current.linear_issue_identifier, url: current.linear_issue_url }
           : null,
-        intercom: next.intercom_conversation_id
-          ? { ok: true, conversation_id: next.intercom_conversation_id }
+        intercom: current.intercom_conversation_id
+          ? { ok: true, conversation_id: current.intercom_conversation_id }
           : null,
         env,
         fetchImpl,
       });
-      if (devinResult.ok) next.devin_triggered = true;
+      if (devinResult.ok) patch.devin_triggered = true;
     }
 
-    await sql`
-      UPDATE um_rows
-      SET data = ${JSON.stringify(next)}::jsonb, updated_at = NOW()
-      WHERE tbl = 'bug_reports' AND id = ${id}
-    `;
+    let next = { ...current, ...patch };
+    if (Object.keys(patch).length > 0) {
+      const updatedRows = await sql`
+        UPDATE um_rows
+        SET data = data || ${JSON.stringify(patch)}::jsonb, updated_at = NOW()
+        WHERE tbl = 'bug_reports' AND id = ${id}
+        RETURNING data
+      `;
+      if (updatedRows?.[0]?.data) next = updatedRows[0].data;
+    }
 
     if (body?.status === 'resolved' && env.BUG_ALERT_RECIPIENTS) {
       const subject = `[Bug Fixed] ${next.title}`;
@@ -156,7 +161,7 @@ export function createBugListHandler({
         `Route: ${next.route} · Severity: ${next.severity}`,
         next.linear_issue_url ? `Linear: ${next.linear_issue_url}` : null,
       ].filter(Boolean).join('\n');
-      sendBugAlertToIntercom({ subject, message, env, fetchImpl }).catch(() => {});
+      await sendBugAlertToIntercom({ subject, message, env, fetchImpl }).catch(() => {});
     }
 
     return sendJson(res, 200, {
