@@ -132,8 +132,10 @@ export function createIntercomWebhookHandler({
     const tags = Array.isArray(item?.tags?.tags)
       ? item.tags.tags
       : (Array.isArray(item?.tags) ? item.tags : []);
-    const tagName = String(payload?.data?.item?.tag?.name || tags[tags.length - 1]?.name || '').trim();
-    const hasBugTag = /^bug$/i.test(tagName) || tags.some((t) => /^bug$/i.test(String(t?.name || '').trim()));
+    const appliedTag = String(payload?.data?.item?.tag?.name || '').trim();
+    const hasBugTag = appliedTag
+      ? /^bug$/i.test(appliedTag)
+      : tags.some((t) => /^bug$/i.test(String(t?.name || '').trim()));
 
     const parts = Array.isArray(item?.conversation_parts?.conversation_parts)
       ? item.conversation_parts.conversation_parts
