@@ -204,9 +204,9 @@ export function createBugReportHandler({
     }
 
     const maybeSendAlert = async (storedRecord) => {
-      if (!env.BUG_ALERT_RECIPIENTS) return;
+      if (!env.BUG_ALERT_RECIPIENTS || storedRecord.category === 'feature') return;
       const nowMs = current.getTime();
-      let shouldAlert = isStaff && storedRecord.category !== 'feature' && storedRecord.severity === 'P0';
+      let shouldAlert = isStaff && storedRecord.severity === 'P0';
       let spikeHits = 0;
       if (!shouldAlert && sql && nowMs - lastSpikeAlertMs >= SPIKE_COOLDOWN_MS) {
         try {
@@ -216,6 +216,7 @@ export function createBugReportHandler({
             FROM um_rows
             WHERE tbl = 'bug_reports'
               AND deleted = false
+              AND COALESCE(data->>'category', 'bug') != 'feature'
               AND COALESCE(data->>'last_seen_at', data->>'created_at') >= ${spikeCutoff}
           `;
           spikeHits = Number(rows?.[0]?.hits || 0);
