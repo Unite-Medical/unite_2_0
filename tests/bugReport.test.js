@@ -670,7 +670,7 @@ test('POST /api/bugs/transcribe enforces staff auth and transcribes voice memos 
   const okRes = mockRes();
   await handler(mockReq({
     body: {
-      audio_base64: 'data:audio/webm;base64,UklGRiQAAABXQVZF',
+      audio_base64: 'data:audio/webm;codecs=opus;base64,UklGRiQAAABXQVZF',
       mime_type: 'audio/webm;codecs=opus',
     },
   }), okRes);

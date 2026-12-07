@@ -98,7 +98,7 @@ export function createBugTranscribeHandler({
       return sendJson(res, 400, { error: 'unsupported_audio_type' });
     }
 
-    const rawBase64 = String(body?.audio_base64 || body?.audioBase64 || '').replace(/^data:[^;]+;base64,/, '').trim();
+    const rawBase64 = String(body?.audio_base64 || body?.audioBase64 || '').replace(/^data:[^,]*;base64,/i, '').trim();
     if (!rawBase64 || !/^[A-Za-z0-9+/=\s]+$/.test(rawBase64)) {
       return sendJson(res, 400, { error: 'audio_required' });
     }
