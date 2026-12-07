@@ -74,6 +74,16 @@ export function sanitizeRecentErrors(list) {
   })).filter((entry) => entry.message);
 }
 
+export function sanitizeBreadcrumbs(list) {
+  if (!Array.isArray(list)) return [];
+  return list.slice(-12).map((entry) => ({
+    at: scrubText(entry?.at, 40),
+    type: scrubText(entry?.type, 24) || 'action',
+    label: scrubText(entry?.label, 120),
+    path: entry?.path ? scrubPath(entry.path) : undefined,
+  })).filter((entry) => entry.label);
+}
+
 export function buildBugRecord(body, session, { environment = 'staging', now = new Date() } = {}) {
   const kind = body?.kind === 'auto' ? 'auto' : 'manual';
   const severity = normalizeSeverity(body?.severity, kind);
@@ -84,6 +94,10 @@ export function buildBugRecord(body, session, { environment = 'staging', now = n
   const title = rawTitle || (errorMessage ? `[Auto] ${errorMessage.slice(0, 120)}` : `Bug on ${route}`);
   const description = scrubText(body?.description || body?.notes, 6000);
   const recentErrors = sanitizeRecentErrors(body?.recent_errors || body?.recentErrors);
+  const breadcrumbs = sanitizeBreadcrumbs(body?.breadcrumbs);
+  const rawScreenshotUrl = typeof body?.screenshot_url === 'string' && body.screenshot_url.startsWith('https://')
+    ? body.screenshot_url.slice(0, 500)
+    : null;
   const fingerprint = bugFingerprint({ kind, route, title, errorMessage, stack });
 
   return {
@@ -97,6 +111,8 @@ export function buildBugRecord(body, session, { environment = 'staging', now = n
     error_message: errorMessage || null,
     stack: stack || null,
     recent_errors: recentErrors,
+    breadcrumbs,
+    screenshot_url: rawScreenshotUrl,
     user_agent: scrubText(body?.user_agent || body?.userAgent, 240) || null,
     viewport: scrubText(body?.viewport, 40) || null,
     reporter_email: session?.email || null,
@@ -118,6 +134,16 @@ export function formatBugMarkdown(record) {
   ];
   if (record.description) {
     lines.push('', '### Details', record.description);
+  }
+  if (record.screenshot_url) {
+    lines.push('', '### Screenshot', `![Bug screenshot](${record.screenshot_url})`);
+  }
+  if (record.breadcrumbs?.length) {
+    lines.push('', '### Recent steps (breadcrumbs)');
+    for (const step of record.breadcrumbs.slice(-10)) {
+      const meta = [step.type, step.path].filter(Boolean).join(' · ');
+      lines.push(`- ${step.at || ''} (${meta}): ${step.label}`);
+    }
   }
   if (record.error_message) {
     lines.push('', '### Error', '```', record.error_message, '```');

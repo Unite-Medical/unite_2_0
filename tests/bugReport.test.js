@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import {
   bugFingerprint,
   buildBugRecord,
@@ -12,6 +13,7 @@ import {
 } from '../api/_lib/bugReport.js';
 import { createBugReportHandler } from '../api/bugs/report.js';
 import { createBugListHandler } from '../api/bugs/list.js';
+import { createIntercomWebhookHandler } from '../api/intercom/webhook.js';
 import {
   getRecentClientErrors,
   installAutoBugCapture,
@@ -331,4 +333,148 @@ test('withErrorCapture and sendBugAlertToIntercom capture unhandled server throw
   });
   assert.equal(alertRes.ok, true);
   assert.equal(alertRes.results.length, 2);
+});
+
+test('GET /api/bugs/report returns staff My Reports and POST uploads screenshots + breadcrumbs', async () => {
+  const uploaded = [];
+  let linearDesc = '';
+  const fakeSql = async (strings) => {
+    const q = strings.join(' ');
+    if (q.includes('SELECT id, data FROM um_rows')) {
+      return [{ id: 'b-mine-1', data: { title: 'PO button stuck', severity: 'P1', status: 'in_review', route: '/admin/purchase-orders', devin_triggered: true, linear_issue_identifier: 'UNI-55' } }];
+    }
+    return [];
+  };
+  const handler = createBugReportHandler({
+    createSql: () => fakeSql,
+    authorize: async (_req, _sql, opts) => {
+      if (opts?.roles) return { ok: true, session: { email: 'damon@unitemedical.net', name: 'Damon', role: 'admin' } };
+      return { ok: true, session: { email: 'damon@unitemedical.net', name: 'Damon', role: 'admin' } };
+    },
+    putBlob: async (path, buf) => {
+      uploaded.push({ path, size: buf.length });
+      return { url: `https://blob.vercel-storage.com/${path}` };
+    },
+    env: {
+      BLOB_READ_WRITE_TOKEN: 'blob_test',
+      LINEAR_API_KEY: 'lin_test',
+      LINEAR_BUG_TEAM_ID: 'team-1',
+    },
+    fetchImpl: async (url, init) => {
+      if (url.includes('linear.app')) {
+        const parsed = JSON.parse(init.body);
+        linearDesc = parsed.variables.input.description;
+        return { ok: true, json: async () => ({ data: { issueCreate: { success: true, issue: { id: 'lin-55', identifier: 'UNI-55', url: 'https://linear.app/unite/UNI-55' } } } }) };
+      }
+      return { ok: true, json: async () => ({ ok: true }) };
+    },
+  });
+
+  const getRes = mockRes();
+  await handler({ method: 'GET', headers: {} }, getRes);
+  assert.equal(getRes.statusCode, 200);
+  const getData = JSON.parse(getRes.body);
+  assert.equal(getData.items.length, 1);
+  assert.equal(getData.items[0].linear_issue_identifier, 'UNI-55');
+
+  const pngBase64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const postRes = mockRes();
+  await handler(mockReq({
+    body: {
+      kind: 'manual',
+      severity: 'P1',
+      title: 'PO Save fails',
+      description: 'Clicked Save PO twice',
+      route: '/admin/purchase-orders',
+      screenshot: pngBase64,
+      breadcrumbs: [{ at: '2026-12-06T22:00:00Z', type: 'click', label: 'Save PO', path: '/admin/purchase-orders' }],
+    },
+  }), postRes);
+  assert.equal(postRes.statusCode, 200);
+  assert.equal(uploaded.length, 1);
+  assert.match(linearDesc, /!\[Bug screenshot\]\(https:\/\/blob\.vercel-storage\.com\/bug-reports\//);
+  assert.match(linearDesc, /Recent steps \(breadcrumbs\)/);
+  assert.match(linearDesc, /Save PO/);
+});
+
+test('POST /api/intercom/webhook gates out customers and dispatches staff + bug-tagged tickets', async () => {
+  const secret = 'ic_webhook_secret_test';
+  const sign = (bodyStr) => `sha1=${crypto.createHmac('sha1', secret).update(Buffer.from(bodyStr)).digest('hex')}`;
+  const dispatched = [];
+  const savedConvIds = new Set();
+
+  const fakeSql = async (strings, ...vals) => {
+    const q = strings.join(' ');
+    if (q.includes('intercom_conversation_id')) {
+      return savedConvIds.has(vals[0]) ? [{ id: 'existing-1' }] : [];
+    }
+    if (q.includes('INSERT INTO um_rows')) {
+      const data = JSON.parse(vals[1]);
+      if (data.intercom_conversation_id) savedConvIds.add(data.intercom_conversation_id);
+      return [];
+    }
+    return [];
+  };
+
+  const handler = createIntercomWebhookHandler({
+    createSql: () => fakeSql,
+    env: {
+      INTERCOM_WEBHOOK_SECRET: secret,
+      INTERCOM_ACCESS_TOKEN: 'ic_tok',
+      LINEAR_API_KEY: 'lin_tok',
+      LINEAR_BUG_TEAM_ID: 'team-1',
+      DEVIN_BUG_WEBHOOK_URL: 'https://api.devin.ai/webhooks/bug',
+    },
+    fetchImpl: async (url) => {
+      dispatched.push(url);
+      if (url.includes('linear.app')) {
+        return { ok: true, json: async () => ({ data: { issueCreate: { success: true, issue: { id: 'l1', identifier: 'UNI-77', url: 'https://linear.app/unite/UNI-77' } } } }) };
+      }
+      if (url.includes('intercom.io/admins')) return { ok: true, json: async () => ({ admins: [{ id: 'adm-1' }] }) };
+      return { ok: true, json: async () => ({ ok: true }) };
+    },
+  });
+
+  // 1. Rejects invalid signature
+  const badRes = mockRes();
+  await handler(mockReq({ body: { topic: 'ping' }, headers: { 'x-hub-signature': 'sha1=bad' } }), badRes);
+  assert.equal(badRes.statusCode, 401);
+
+  // 2. Ignores customer messages on Beckett
+  const custPayload = JSON.stringify({
+    topic: 'conversation.user.created',
+    data: { item: { id: 'conv-cust-1', source: { body: '<p>Need a quote</p>', author: { email: 'buyer@hospital.org', name: 'Buyer' } } } },
+  });
+  const custRes = mockRes();
+  await handler(mockReq({ body: custPayload, headers: { 'x-hub-signature': sign(custPayload) } }), custRes);
+  assert.equal(custRes.statusCode, 200);
+  assert.equal(JSON.parse(custRes.body).reason, 'non_staff_customer');
+  assert.equal(dispatched.length, 0);
+
+  // 3. Dispatches staff message and deduplicates repeat events
+  const staffPayload = JSON.stringify({
+    topic: 'conversation.user.created',
+    data: { item: { id: 'conv-staff-1', source: { body: '<p>Inventory search is broken</p>', author: { email: 'damon@unitemedical.net', name: 'Damon' } } } },
+  });
+  const staffRes = mockRes();
+  await handler(mockReq({ body: staffPayload, headers: { 'x-hub-signature': sign(staffPayload) } }), staffRes);
+  assert.equal(staffRes.statusCode, 200);
+  const staffData = JSON.parse(staffRes.body);
+  assert.equal(staffData.linear_issue_identifier, 'UNI-77');
+  assert.equal(staffData.devin_triggered, true);
+  assert.equal(dispatched.some((u) => u.includes('conversations/conv-staff-1/reply')), true);
+
+  const dupRes = mockRes();
+  await handler(mockReq({ body: staffPayload, headers: { 'x-hub-signature': sign(staffPayload) } }), dupRes);
+  assert.equal(JSON.parse(dupRes.body).deduplicated, true);
+
+  // 4. Dispatches customer conversation ONLY when admin tags it "bug"
+  const tagPayload = JSON.stringify({
+    topic: 'conversation.admin.tagged',
+    data: { item: { id: 'conv-cust-2', tag: { name: 'bug' }, source: { body: '<p>Checkout 500 error</p>', author: { email: 'buyer@hospital.org', name: 'Buyer' } } } },
+  });
+  const tagRes = mockRes();
+  await handler(mockReq({ body: tagPayload, headers: { 'x-hub-signature': sign(tagPayload) } }), tagRes);
+  assert.equal(tagRes.statusCode, 200);
+  assert.equal(JSON.parse(tagRes.body).devin_triggered, true);
 });

@@ -1,7 +1,9 @@
 const MAX_RECENT_ERRORS = 15;
+const MAX_BREADCRUMBS = 12;
 const AUTO_REPORT_LIMIT = 8;
 
 const recentErrors = [];
+const recentBreadcrumbs = [];
 const sentFingerprints = new Set();
 let installed = false;
 let autoReportsSent = 0;
@@ -13,6 +15,24 @@ function scrubPath(input) {
   } catch {
     return String(input || '/').split(/[?#]/)[0] || '/';
   }
+}
+
+export function recordBreadcrumb({ type = 'action', label, path } = {}) {
+  const cleanLabel = String(label || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (!cleanLabel) return;
+  recentBreadcrumbs.push({
+    at: new Date().toISOString(),
+    type: String(type || 'action').slice(0, 24),
+    label: cleanLabel,
+    ...(path ? { path: scrubPath(path) } : {}),
+  });
+  if (recentBreadcrumbs.length > MAX_BREADCRUMBS) {
+    recentBreadcrumbs.splice(0, recentBreadcrumbs.length - MAX_BREADCRUMBS);
+  }
+}
+
+export function getRecentBreadcrumbs() {
+  return recentBreadcrumbs.slice();
 }
 
 export function recordClientError({ type = 'error', message, path, status } = {}) {
@@ -36,8 +56,22 @@ export function getRecentClientErrors() {
 
 export function resetClientErrorState() {
   recentErrors.length = 0;
+  recentBreadcrumbs.length = 0;
   sentFingerprints.clear();
   autoReportsSent = 0;
+}
+
+export async function fetchMyBugReports({ fetchImpl = globalThis.fetch } = {}) {
+  if (typeof fetchImpl !== 'function') throw new Error('fetch_unavailable');
+  const response = await fetchImpl('/api/bugs/report', {
+    method: 'GET',
+    credentials: 'same-origin',
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data?.error || `bug_reports_http_${response.status}`);
+  }
+  return Array.isArray(data?.items) ? data.items : [];
 }
 
 export async function submitBugReport(payload, { fetchImpl = globalThis.fetch } = {}) {
@@ -55,6 +89,7 @@ export async function submitBugReport(payload, { fetchImpl = globalThis.fetch } 
       viewport,
       user_agent: userAgent,
       recent_errors: getRecentClientErrors(),
+      breadcrumbs: getRecentBreadcrumbs(),
     }),
   });
   const data = await response.json().catch(() => ({}));
@@ -105,8 +140,27 @@ export function installAutoBugCapture(win = typeof window !== 'undefined' ? wind
     reportAutoError({ errorMessage: message, stack, route: win.location?.pathname });
   };
 
+  const onClick = (event) => {
+    try {
+      const target = event?.target;
+      if (!target || typeof target.closest !== 'function') return;
+      if (target.closest('.um-bug-fab, .um-bug-backdrop')) return;
+      const el = target.closest('button, a, [role="button"], [role="tab"], summary');
+      if (!el) return;
+      const label = el.getAttribute('aria-label') || el.textContent || el.getAttribute('title') || el.tagName;
+      recordBreadcrumb({
+        type: 'click',
+        label: String(label || '').replace(/\s+/g, ' ').trim().slice(0, 80),
+        path: win.location?.pathname,
+      });
+    } catch {
+      // Never interfere with user clicks.
+    }
+  };
+
   win.addEventListener('error', onError);
   win.addEventListener('unhandledrejection', onRejection);
+  win.addEventListener('click', onClick, true);
 
   const originalFetch = typeof win.fetch === 'function' ? win.fetch.bind(win) : null;
   if (originalFetch) {
@@ -136,6 +190,7 @@ export function installAutoBugCapture(win = typeof window !== 'undefined' ? wind
   return () => {
     win.removeEventListener('error', onError);
     win.removeEventListener('unhandledrejection', onRejection);
+    win.removeEventListener('click', onClick, true);
     if (originalFetch) win.fetch = originalFetch;
     installed = false;
   };

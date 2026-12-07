@@ -30,10 +30,34 @@ function buildResponseBody({ isStaff, deduplicated, id, fingerprint, stored }) {
   };
 }
 
+const MAX_SCREENSHOT_BYTES = 400_000;
+const SCREENSHOT_DATA_URL_RE = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/;
+
+async function uploadScreenshotIfConfigured(dataUrl, id, { env, putBlob }) {
+  if (typeof dataUrl !== 'string' || !env?.BLOB_READ_WRITE_TOKEN) return null;
+  const match = SCREENSHOT_DATA_URL_RE.exec(dataUrl);
+  if (!match) return null;
+  const ext = match[1] === 'jpeg' ? 'jpg' : match[1];
+  const buf = Buffer.from(match[2], 'base64');
+  if (!buf.length || buf.length > MAX_SCREENSHOT_BYTES) return null;
+  try {
+    const uploader = putBlob || (await import('@vercel/blob')).put;
+    const blob = await uploader(`bug-reports/${id}.${ext}`, buf, {
+      access: 'public',
+      contentType: `image/${match[1]}`,
+      token: env.BLOB_READ_WRITE_TOKEN,
+    });
+    return typeof blob?.url === 'string' && blob.url.startsWith('https://') ? blob.url : null;
+  } catch {
+    return null;
+  }
+}
+
 export function createBugReportHandler({
   createSql = () => (process.env.DATABASE_URL ? neon(process.env.DATABASE_URL) : null),
   authorize = authorizeLiveRequest,
   getSession = sessionFromRequest,
+  putBlob = null,
   env = process.env,
   fetchImpl = fetch,
   now = () => new Date(),
@@ -44,11 +68,49 @@ export function createBugReportHandler({
 
   return async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store, private');
-    if (req.method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' });
+    if (req.method !== 'POST' && req.method !== 'GET') {
+      return sendJson(res, 405, { error: 'method_not_allowed' });
+    }
 
     const origin = req.headers?.origin;
     if (origin && !allowedAppOrigins(env).has(origin)) {
       return sendJson(res, 403, { error: 'forbidden_origin' });
+    }
+
+    const sql = createSql();
+    if (req.method === 'GET') {
+      let session = null;
+      if (sql) {
+        const live = await authorize(req, sql, { roles: STAFF_BUG_ROLES });
+        if (!live.ok) return sendJson(res, live.reason === 'forbidden' ? 403 : 401, { error: live.reason });
+        session = live.session;
+      } else {
+        session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: 'sign_in_required' });
+        if (!STAFF_BUG_ROLES.includes(session.role)) return sendJson(res, 403, { error: 'forbidden' });
+      }
+      if (!sql || !session?.email) return sendJson(res, 200, { ok: true, items: [] });
+      const rows = await sql`
+        SELECT id, data FROM um_rows
+        WHERE tbl = 'bug_reports'
+          AND deleted = false
+          AND LOWER(data->>'reporter_email') = LOWER(${session.email})
+        ORDER BY updated_at DESC
+        LIMIT 25
+      `;
+      const items = rows.map((row) => ({
+        id: row.id,
+        title: row.data?.title || 'Bug report',
+        severity: row.data?.severity || 'P2',
+        status: row.data?.status || 'open',
+        route: row.data?.route || '/',
+        created_at: row.data?.created_at || null,
+        status_updated_at: row.data?.status_updated_at || null,
+        devin_triggered: Boolean(row.data?.devin_triggered),
+        linear_issue_identifier: row.data?.linear_issue_identifier || null,
+        linear_issue_url: row.data?.linear_issue_url || null,
+      }));
+      return sendJson(res, 200, { ok: true, items });
     }
 
     let body;
@@ -59,7 +121,6 @@ export function createBugReportHandler({
     }
 
     const kind = body?.kind === 'auto' ? 'auto' : 'manual';
-    const sql = createSql();
     let session = null;
 
     if (sql) {
@@ -74,7 +135,7 @@ export function createBugReportHandler({
       }
     }
 
-    if (kind === 'manual' && !String(body?.title || body?.description || '').trim()) {
+    if (kind === 'manual' && !String(body?.title || body?.description || '').trim() && !body?.screenshot) {
       return sendJson(res, 400, { error: 'title_or_description_required' });
     }
     if (kind === 'auto' && !String(body?.error_message || body?.errorMessage || body?.title || '').trim()) {
@@ -89,6 +150,9 @@ export function createBugReportHandler({
     });
     if (!isStaff && record.severity === 'P0') {
       record.severity = 'P1';
+    }
+    if (isStaff && body?.screenshot && !record.screenshot_url) {
+      record.screenshot_url = await uploadScreenshotIfConfigured(body.screenshot, record.id, { env, putBlob });
     }
 
     const maybeSendAlert = async (storedRecord) => {
