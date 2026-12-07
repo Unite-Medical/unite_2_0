@@ -503,6 +503,88 @@ test('planAttioSync removes deleted product links and clears line_summary when a
   assert.deepEqual(plan.orders_to_update[0].patch.products, []);
 });
 
+test('planAttioSync resets former company rollups when its last order is reassigned', () => {
+  const plan = planAttioSync({
+    customers: [{ id: 'c-new', company: 'New Hospital', email: 'buyer@newhosp.org' }],
+    orders: [{
+      id: 'o-move',
+      number: '#3140',
+      customer_id: 'c-new',
+      created_at: '2026-11-10T00:00:00Z',
+      total: 750,
+      financial_status: 'paid',
+      fulfillment_status: 'fulfilled',
+      lines: [],
+    }],
+    attioState: {
+      companies: [
+        {
+          record_id: 'comp-old',
+          name: 'Old Hospital',
+          domains: ['oldhosp.org'],
+          unite_customer_ids: ['c-old'],
+          customer_status: 'Customer',
+          order_count: 1,
+          lifetime_spend: 750,
+          average_order_value: 750,
+          first_order_date: '2026-11-10',
+          last_order_date: '2026-11-10',
+          last_order_value: 750,
+          orders_last_12m: 1,
+          spend_last_12m: 750,
+          days_since_last_order: 26,
+          account_health: 'Active',
+          reorder_due: false,
+          lifecycle_stage: 'New customer',
+          order_ids: ['ord-move'],
+        },
+        {
+          record_id: 'comp-new',
+          name: 'New Hospital',
+          domains: ['newhosp.org'],
+          unite_customer_ids: ['c-new'],
+          customer_status: 'Prospect',
+          order_count: 0,
+          lifetime_spend: 0,
+          order_ids: [],
+        },
+      ],
+      people: [],
+      orders: [{
+        record_id: 'ord-move',
+        name: 'Order #3140',
+        unite_order_id: 'o-move',
+        order_number: '#3140',
+        placed_at: '2026-11-10',
+        total: 750,
+        shipping: 0,
+        tax: 0,
+        financial_status: 'paid',
+        fulfillment_status: 'fulfilled',
+        sales_channel: 'Shopify store',
+        item_count: 0,
+        line_summary: '',
+        company_id: 'comp-old',
+        buyer_id: '',
+        product_ids: [],
+      }],
+      products: [],
+    },
+    now: new Date('2026-12-06T00:00:00Z'),
+  });
+
+  const oldUpdate = plan.companies_to_update.find(c => c.record_id === 'comp-old');
+  const newUpdate = plan.companies_to_update.find(c => c.record_id === 'comp-new');
+  assert.ok(oldUpdate);
+  assert.equal(oldUpdate.patch.order_count, 0);
+  assert.equal(oldUpdate.patch.lifetime_spend, 0);
+  assert.equal(oldUpdate.patch.account_health, 'Never ordered');
+  assert.equal(oldUpdate.patch.last_order_date, null);
+  assert.ok(newUpdate);
+  assert.equal(newUpdate.patch.order_count, 1);
+  assert.equal(newUpdate.patch.lifetime_spend, 750);
+});
+
 test('attio-sync cron handler enforces method, staging guard, auth, and config', async () => {
   const origEnv = { ...process.env };
   try {

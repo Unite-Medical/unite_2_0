@@ -437,7 +437,12 @@ function diffCompanyRollups(existing, rollups, customerIds) {
   ];
   for (const field of fields) {
     const nextVal = rollups[field];
-    if (nextVal === '' || nextVal === null || nextVal === undefined) continue;
+    if (nextVal === '' || nextVal === null || nextVal === undefined) {
+      if (rollups.order_count === 0 && existing[field] != null && existing[field] !== '') {
+        patch[field] = null;
+      }
+      continue;
+    }
     const prevVal = existing[field];
     const changed = typeof nextVal === 'number'
       ? prevVal == null || round2(prevVal) !== round2(nextVal)
@@ -536,6 +541,7 @@ export function planAttioSync({
   const ordersSkipped = [];
   const ordersByCompanyRef = new Map();
   const customerIdsByCompanyRef = new Map();
+  const formerCompanyIds = new Set();
 
   function resolveCompany(order) {
     let matched = order.customer_id ? companyByCustomerId.get(order.customer_id) : null;
@@ -627,6 +633,9 @@ export function planAttioSync({
         values: buildOrderAttioValues(order, resolvedCompanyId, resolvedBuyerId, productIds),
       });
     } else {
+      if (existing.company_id && resolvedCompanyId && existing.company_id !== resolvedCompanyId) {
+        formerCompanyIds.add(existing.company_id);
+      }
       const patch = diffOrderValues(existing, order, resolvedCompanyId, resolvedBuyerId, productIds);
       if (Object.keys(patch).length) {
         ordersToUpdate.push({
@@ -644,10 +653,12 @@ export function planAttioSync({
   }
 
   const companiesToUpdate = [];
-  for (const [ref, companyOrders] of ordersByCompanyRef.entries()) {
+  const rollupRefs = new Set([...ordersByCompanyRef.keys(), ...formerCompanyIds]);
+  for (const ref of rollupRefs) {
     if (ref.startsWith('new:')) continue;
     const existing = companyById.get(ref);
     if (!existing) continue;
+    const companyOrders = ordersByCompanyRef.get(ref) || [];
     const rollups = computeRollups(companyOrders, now);
     const patch = diffCompanyRollups(existing, rollups, [...(customerIdsByCompanyRef.get(ref) || [])]);
     if (Object.keys(patch).length) {
