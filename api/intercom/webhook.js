@@ -42,12 +42,16 @@ async function isStaffEmail(email, { sql, env }) {
   if (!sql) return false;
   try {
     const rows = await sql`
-      SELECT data->>'role' AS role FROM um_rows
-      WHERE tbl = 'users' AND deleted = false AND LOWER(data->>'email') = ${clean}
+      SELECT data->>'role' AS role, data->'roles' AS roles, data->>'status' AS status
+      FROM um_rows
+      WHERE tbl = 'profiles' AND deleted = false AND LOWER(data->>'email') = ${clean}
       LIMIT 1
     `;
-    const role = rows?.[0]?.role;
-    return Boolean(role && STAFF_BUG_ROLES.includes(role));
+    const row = rows?.[0];
+    if (!row || row.status === 'removed' || row.status === 'disabled') return false;
+    if (row.role && STAFF_BUG_ROLES.includes(row.role)) return true;
+    if (Array.isArray(row.roles) && row.roles.some((r) => STAFF_BUG_ROLES.includes(r))) return true;
+    return false;
   } catch {
     return false;
   }
@@ -119,7 +123,7 @@ export function createIntercomWebhookHandler({
     if (!convId) return sendJson(res, 200, { ok: true, ignored: true, reason: 'no_conversation_id' });
 
     const sql = createSql();
-    const isAdminTagEvent = topic === 'conversation.admin.tagged';
+    const isAdminTagEvent = topic === 'conversation.admin.tagged' || topic === 'conversation_part.tag.created';
     const isUserMessageEvent = topic === 'conversation.user.created' || topic === 'conversation.user.replied';
     if (!isAdminTagEvent && !isUserMessageEvent) {
       return sendJson(res, 200, { ok: true, ignored: true, reason: 'unsupported_topic' });
@@ -129,9 +133,15 @@ export function createIntercomWebhookHandler({
     const tagName = String(payload?.data?.item?.tag?.name || tags[tags.length - 1]?.name || '').trim();
     const hasBugTag = /^bug$/i.test(tagName) || tags.some((t) => /^bug$/i.test(String(t?.name || '').trim()));
 
-    const author = item?.source?.author || item?.contacts?.contacts?.[0] || {};
-    const authorEmail = String(author?.email || '').trim();
-    const authorName = String(author?.name || '').trim();
+    const parts = Array.isArray(item?.conversation_parts?.conversation_parts)
+      ? item.conversation_parts.conversation_parts
+      : [];
+    const latestPart = parts.slice().reverse().find((p) => p?.body || p?.author);
+    const actingAuthor = topic === 'conversation.user.replied'
+      ? (latestPart?.author || {})
+      : (item?.source?.author || item?.contacts?.contacts?.[0] || {});
+    const authorEmail = String(actingAuthor?.email || '').trim();
+    const authorName = String(actingAuthor?.name || '').trim();
 
     if (isAdminTagEvent) {
       if (!hasBugTag) {
@@ -161,10 +171,6 @@ export function createIntercomWebhookHandler({
       }
     }
 
-    const parts = Array.isArray(item?.conversation_parts?.conversation_parts)
-      ? item.conversation_parts.conversation_parts
-      : [];
-    const latestPart = parts.slice().reverse().find((p) => p?.body);
     const bodyText = stripHtml(item?.source?.body || latestPart?.body || '');
     const subjectText = stripHtml(item?.source?.subject || '');
     const title = (subjectText || bodyText.split('\n')[0] || `Intercom bug #${convId}`).slice(0, 140);
@@ -209,15 +215,21 @@ export function createIntercomWebhookHandler({
       devin_triggered: Boolean(devin.ok),
     };
 
+    let persisted = false;
     if (sql) {
       try {
         await sql`
           INSERT INTO um_rows(tbl, id, data)
           VALUES('bug_reports', ${stored.id}, ${JSON.stringify(stored)}::jsonb)
         `;
+        persisted = true;
       } catch {
         // Non-blocking storage if external dispatch succeeded.
       }
+    }
+
+    if (!persisted && !linear.ok && !devin.ok) {
+      return sendJson(res, 503, { error: 'bug_reporting_unavailable' });
     }
 
     const noteLines = [
