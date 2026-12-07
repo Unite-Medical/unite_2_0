@@ -29,6 +29,7 @@ import { useStartupReady } from './lib/startup.js';
 import { Bootstrap } from './components/layout/Bootstrap.jsx';
 import { RequireAdmin } from './components/layout/RequireAdmin.jsx';
 import { RequireSession } from './components/layout/RequireSession.jsx';
+import { QUOTE_DESK_ROLES } from './lib/staffWorkspace.js';
 const AdminTesting = lazy(() => import('./pages/admin/AdminTesting.jsx').then(m=>({default:m.AdminTesting})));
 
 const Homepage = lazy(() => import('./pages/Homepage.jsx').then((m) => ({ default: m.Homepage })));
@@ -185,7 +186,7 @@ export default function App() {
           <Route path="/welllink" element={<WellLink />} />
           <Route path="/quote" element={<QuoteStart />} />
           <Route path="/quote/engine" element={<RequireSession roles={['sales', 'sales_manager', 'customer_service', 'admin']}><Quote /></RequireSession>} />
-          <Route path="/quote/new" element={<RequireSession roles={['sales', 'sales_manager', 'customer_service', 'admin']}><Navigate to="/admin/quotes?new=1" replace /></RequireSession>} />
+          <Route path="/quote/new" element={<RequireSession roles={QUOTE_DESK_ROLES}><Navigate to="/admin/quotes?new=1" replace /></RequireSession>} />
           <Route path="/quotes/:id/print" element={<RequireSession roles={['sales', 'sales_manager', 'customer_service', 'admin']}><QuotePrint /></RequireSession>} />
           <Route path="/q/:token" element={<QuoteAccept />} />
           <Route path="/vendor/purchase-orders/:id" element={<VendorPurchaseOrderReview />} />
@@ -308,7 +309,7 @@ export default function App() {
           <Route path="/admin/consignment" element={<RequireAdmin><AdminConsignment /></RequireAdmin>} />
           <Route path="/admin/shopify-history" element={<RequireAdmin><AdminShopifyHistory /></RequireAdmin>} />
           <Route path="/admin/inventory/barcodes" element={<RequireAdmin><AdminBarcodes /></RequireAdmin>} />
-          <Route path="/admin/quotes"    element={<RequireSession roles={['admin','sales','sales_manager']}><AdminQuotes /></RequireSession>} />
+          <Route path="/admin/quotes"    element={<RequireSession roles={QUOTE_DESK_ROLES}><AdminQuotes /></RequireSession>} />
           <Route path="/admin/sourcing"  element={<RequireAdmin><AdminSourcing /></RequireAdmin>} />
           <Route path="/admin/orders" element={<RequireAdmin><CommerceOrders /></RequireAdmin>} />
           <Route path="/staff/order-approvals" element={<RequireSession roles={['admin','sales','sales_manager','customer_service','warehouse_operator','warehouse_manager','finance','sourcing','sourcing_manager']}><OrderApprovals /></RequireSession>} />
