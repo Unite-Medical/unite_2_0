@@ -1,7 +1,7 @@
 .um-bug-fab {
   position: fixed;
-  left: 18px;
-  bottom: 18px;
+  right: 20px;
+  bottom: 84px;
   z-index: 1050;
   display: inline-flex;
   align-items: center;
@@ -34,7 +34,7 @@
   background: rgba(15, 17, 22, 0.42);
   display: flex;
   align-items: flex-end;
-  justify-content: flex-start;
+  justify-content: flex-end;
   padding: 16px;
 }
 
