@@ -48,6 +48,7 @@ export function planPurchaseOrderReceipt({ po, products = [], body = {}, session
   if (!session?.user_id || !['admin', 'warehouse_manager', 'warehouse_operator'].includes(session.role)) {
     return { ok: false, reason: 'receiver_session_required' };
   }
+  if (po?.po_type === 'drop_ship') return { ok: false, reason: 'drop_ship_not_received' };
   if (!po) return { ok: false, reason: 'po_not_found' };
   if (po.po_type === 'consignment_settlement' || !['sent', 'partial'].includes(po.status)) return { ok: false, reason: 'po_not_receivable' };
   if (po.qbo_receiving_hold) return { ok: false, reason: 'qbo_po_on_receiving_hold' };
