@@ -243,6 +243,7 @@ export function BugReporter() {
   const voiceUrlRef = useRef('');
   const discardVoiceOnStopRef = useRef(false);
   const voiceRequestIdRef = useRef(0);
+  const transcribeIdRef = useRef(0);
   const isOpenRef = useRef(false);
   const canvasRef = useRef(null);
   const drawingRef = useRef(false);
@@ -259,6 +260,8 @@ export function BugReporter() {
     && Boolean(navigator.mediaDevices?.getUserMedia && typeof window.MediaRecorder === 'function');
 
   const clearVoiceUrl = () => {
+    transcribeIdRef.current += 1;
+    setTranscribing(false);
     if (voiceUrlRef.current) {
       try {
         URL.revokeObjectURL(voiceUrlRef.current);
@@ -698,6 +701,8 @@ export function BugReporter() {
         if (!blob.size) return;
 
         clearVoiceUrl();
+        const txId = transcribeIdRef.current + 1;
+        transcribeIdRef.current = txId;
         const previewUrl = URL.createObjectURL(blob);
         voiceUrlRef.current = previewUrl;
         setVoiceUrl(previewUrl);
@@ -710,7 +715,9 @@ export function BugReporter() {
             reader.onerror = () => reject(new Error('read_audio_failed'));
             reader.readAsDataURL(blob);
           });
+          if (transcribeIdRef.current !== txId) return;
           const res = await transcribeVoiceMemo({ audioBase64: dataUrl, mimeType });
+          if (transcribeIdRef.current !== txId) return;
           const transcript = String(res?.text || '').trim();
           if (transcript) {
             invalidateAi();
@@ -720,10 +727,13 @@ export function BugReporter() {
             setVoiceNotice('Recorded voice memo (no speech detected).');
           }
         } catch (err) {
+          if (transcribeIdRef.current !== txId) return;
           setVoiceNotice('');
           setError(err?.message || 'Could not transcribe voice memo — you can still type or replay it.');
         } finally {
-          setTranscribing(false);
+          if (transcribeIdRef.current === txId) {
+            setTranscribing(false);
+          }
         }
       };
 
