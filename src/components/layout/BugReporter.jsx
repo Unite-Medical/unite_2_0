@@ -244,6 +244,20 @@ export function BugReporter() {
   useEffect(() => {
     if (lastSessionKeyRef.current && lastSessionKeyRef.current !== sessionKey) {
       resetClientErrorState();
+      stopVoice();
+      setNote('');
+      setExpected('');
+      setTags([]);
+      setCategory('bug');
+      setSeverity('P1');
+      setScreenshot('');
+      setRawScreenshot('');
+      setAnnotating(false);
+      setElementTarget(null);
+      setAiResult(null);
+      setSimilarReports([]);
+      setEditableTitle('');
+      setFollowUpAnswers({});
       setReports([]);
       setResult(null);
       setError('');
@@ -293,7 +307,16 @@ export function BugReporter() {
     setResult(null);
   };
 
+  const invalidateAi = () => {
+    if (aiResult) {
+      setAiResult(null);
+      setEditableTitle('');
+      setFollowUpAnswers({});
+    }
+  };
+
   const toggleTag = (label) => {
+    invalidateAi();
     setTags((prev) => (prev.includes(label) ? prev.filter((item) => item !== label) : [...prev, label].slice(0, 4)));
   };
 
@@ -313,19 +336,29 @@ export function BugReporter() {
   const openWidget = async () => {
     setTab('report');
     setError('');
-    setResult(null);
     setAnnotating(false);
-    setCapturing(true);
-    const snap = await capturePageScreenshot();
-    setScreenshot(snap);
-    setRawScreenshot(snap);
-    setCapturing(false);
+    let shouldCapture = !screenshot;
+    if (result) {
+      resetForm();
+      shouldCapture = true;
+    }
+    if (shouldCapture) {
+      setCapturing(true);
+      const snap = await capturePageScreenshot();
+      setScreenshot(snap);
+      setRawScreenshot(snap);
+      setCapturing(false);
+    }
     setOpen(true);
   };
 
   const closeWidget = () => {
-    stopVoice();
-    setAnnotating(false);
+    if (result) {
+      resetForm();
+    } else {
+      stopVoice();
+      setAnnotating(false);
+    }
     setPickingElement(false);
     setOpen(false);
   };
@@ -908,7 +941,10 @@ export function BugReporter() {
                     ref={noteRef}
                     rows={3}
                     value={note}
-                    onChange={(event) => setNote(event.target.value)}
+                    onChange={(event) => {
+                      invalidateAi();
+                      setNote(event.target.value);
+                    }}
                     placeholder={isFeature
                       ? 'Plain English is fine — e.g. "Add a CSV export button on the Orders table"'
                       : 'Just describe it in plain English — paste a screenshot anytime (Ctrl/Cmd+V)'}
@@ -921,7 +957,10 @@ export function BugReporter() {
                     id="um-bug-expected"
                     type="text"
                     value={expected}
-                    onChange={(event) => setExpected(event.target.value)}
+                    onChange={(event) => {
+                      invalidateAi();
+                      setExpected(event.target.value);
+                    }}
                     placeholder={isFeature
                       ? 'Optional: who needs this or how will it help?'
                       : 'Optional: what did you expect to happen instead?'}
