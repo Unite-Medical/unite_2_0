@@ -10,6 +10,7 @@ import { auth } from '../../lib/auth.js';
 import { receiving } from '../../lib/wms/receiving.js';
 import { wmsCan } from '../../lib/wms/access.js';
 import { isNotApplicable, trackingPolicyForSku } from '../../lib/productTracking.js';
+import { stockUnitForSku } from '../../lib/wms/stockUnits.js';
 
 const INPUT = { padding: '12px 14px', borderRadius: 10, border: `1px solid ${D.line}`, fontFamily: D.sans, fontSize: 15, color: D.ink, background: D.card, width: '100%', boxSizing: 'border-box' };
 const LABEL = { fontSize: 12, fontWeight: 600, color: D.ink2, marginBottom: 6, display: 'block' };
@@ -36,6 +37,7 @@ export function AdminReceiving() {
   const [scanText, setScanText] = useState('');
   const [scanQty, setScanQty] = useState('1');
   const [pending, setPending] = useState(null); // resolved-but-unconfirmed scan
+  const receiptUnit = stockUnitForSku(pending?.sku);
   const [manualLot, setManualLot] = useState('');
   const [manualExpiration, setManualExpiration] = useState('');
   const [notApplicableReason, setNotApplicableReason] = useState('');
@@ -48,6 +50,8 @@ export function AdminReceiving() {
 
   const po = poId ? db.get('purchase_orders', poId) : null;
   const receivable=!!po&&['sent','partial'].includes(po.status)&&!po.qbo_receiving_hold;
+  const convertsCases = receiptUnit.unitsPerSaleUnit > 1 && po?.po_type !== 'consignment_inbound'
+    && (po?.inventory_owner_type || po?.owner_type || 'unite') === 'unite';
 
   // Live reconciliation for the selected PO. Recomputes whenever the ledger
   // (stock_movements) changes — reconcilePO reads the ledger for received truth.
@@ -200,7 +204,7 @@ export function AdminReceiving() {
               />
             </div>
             <div>
-              <label style={LABEL}>Quantity</label>
+              <label style={LABEL}>{convertsCases ? 'Cases received' : 'Quantity'}</label>
               <input type="number" inputMode="numeric" aria-label="Quantity to receive" value={scanQty} onChange={(e) => setScanQty(e.target.value)} placeholder="0" disabled={!receivable} style={INPUT} />
             </div>
             <button onClick={addToQueue} disabled={!receivable} style={{ background: po ? D.ink : D.ink3, color: D.paper, border: 'none', padding: '12px 16px', borderRadius: 4, cursor: po ? 'pointer' : 'not-allowed', fontSize: 14, fontWeight: 600 }}>
@@ -212,6 +216,9 @@ export function AdminReceiving() {
               <div style={{ fontSize: 13, color: D.ink2, fontFamily: D.mono }}>
                 → {pending.capture_method.toUpperCase()} · {pending.sku}{pending.gtin ? ` · GTIN ${pending.gtin}` : ''}
               </div>
+              {convertsCases && <p className="uw-notice">
+                Enter the number of cases. Each case adds {receiptUnit.unitsPerSaleUnit} 2-packs to warehouse stock.
+              </p>}
               <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 10, marginTop: 10 }}>
                 <div>
                   <label style={LABEL}>Lot number · actual or N/A</label>
