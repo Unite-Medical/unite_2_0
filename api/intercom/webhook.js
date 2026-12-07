@@ -129,7 +129,9 @@ export function createIntercomWebhookHandler({
       return sendJson(res, 200, { ok: true, ignored: true, reason: 'unsupported_topic' });
     }
 
-    const tags = Array.isArray(item?.tags?.tags) ? item.tags.tags : [];
+    const tags = Array.isArray(item?.tags?.tags)
+      ? item.tags.tags
+      : (Array.isArray(item?.tags) ? item.tags : []);
     const tagName = String(payload?.data?.item?.tag?.name || tags[tags.length - 1]?.name || '').trim();
     const hasBugTag = /^bug$/i.test(tagName) || tags.some((t) => /^bug$/i.test(String(t?.name || '').trim()));
 
@@ -171,7 +173,11 @@ export function createIntercomWebhookHandler({
       }
     }
 
-    const bodyText = stripHtml(item?.source?.body || latestPart?.body || '');
+    const bodyText = stripHtml(
+      topic === 'conversation.user.replied'
+        ? (latestPart?.body || item?.source?.body || '')
+        : (item?.source?.body || latestPart?.body || ''),
+    );
     const subjectText = stripHtml(item?.source?.subject || '');
     const title = (subjectText || bodyText.split('\n')[0] || `Intercom bug #${convId}`).slice(0, 140);
 
