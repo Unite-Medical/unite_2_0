@@ -150,7 +150,53 @@ test('POST /api/bugs/report deduplicates repeat auto-caught errors within 6 hour
   const data = JSON.parse(res.body);
   assert.equal(data.deduplicated, true);
   assert.equal(data.id, 'prev-1');
+  assert.equal(data.linear_issue_url, 'https://linear.app/unite/issue/UNI-10');
   assert.equal(fetchCalled, false);
+
+  const customerHandler = createBugReportHandler({
+    createSql: () => fakeSql,
+    authorize: async () => ({ ok: true, session: { email: 'buyer@clinic.org', role: 'customer' } }),
+    env: { UNITE_ENVIRONMENT: 'staging' },
+  });
+  const customerRes = mockRes();
+  await customerHandler(mockReq({
+    body: { kind: 'auto', error_message: 'TypeError: x is not a function', route: '/work' },
+  }), customerRes);
+  assert.equal(customerRes.statusCode, 200);
+  const customerData = JSON.parse(customerRes.body);
+  assert.equal(customerData.deduplicated, true);
+  assert.equal('linear_issue_url' in customerData, false);
+  assert.equal('intercom_conversation_id' in customerData, false);
+});
+
+test('POST /api/bugs/report rate-limits customer auto-reports and fails with 503 when no sink accepts the report', async () => {
+  const unavailableHandler = createBugReportHandler({
+    createSql: () => null,
+    getSession: () => ({ email: 'damon@unitemedical.net', role: 'admin' }),
+    env: { UNITE_ENVIRONMENT: 'staging' },
+  });
+  const unavailableRes = mockRes();
+  await unavailableHandler(mockReq({
+    body: { kind: 'manual', title: 'Lost report test' },
+  }), unavailableRes);
+  assert.equal(unavailableRes.statusCode, 503);
+
+  const limitedHandler = createBugReportHandler({
+    createSql: () => null,
+    getSession: () => ({ email: 'buyer@clinic.org', role: 'customer' }),
+    env: { UNITE_ENVIRONMENT: 'staging', DEVIN_BUG_WEBHOOK_URL: 'https://api.devin.ai/webhooks/test' },
+    fetchImpl: async () => ({ ok: true, status: 202, json: async () => ({ ok: true }) }),
+    autoRateLimitMax: 2,
+  });
+  const r1 = mockRes();
+  await limitedHandler(mockReq({ body: { kind: 'auto', error_message: 'Err 1', route: '/a' } }), r1);
+  assert.equal(r1.statusCode, 200);
+  const r2 = mockRes();
+  await limitedHandler(mockReq({ body: { kind: 'auto', error_message: 'Err 2', route: '/b' } }), r2);
+  assert.equal(r2.statusCode, 200);
+  const r3 = mockRes();
+  await limitedHandler(mockReq({ body: { kind: 'auto', error_message: 'Err 3', route: '/c' } }), r3);
+  assert.equal(r3.statusCode, 429);
 });
 
 test('client bugCapture records errors, deduplicates auto-reports, and intercepts own-origin API 5xx', async () => {

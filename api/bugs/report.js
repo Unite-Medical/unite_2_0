@@ -11,6 +11,20 @@ import {
 } from '../_lib/bugReport.js';
 
 const DEDUP_WINDOW_MS = 6 * 60 * 60 * 1000;
+const AUTO_RATE_WINDOW_MS = 60 * 60 * 1000;
+const AUTO_RATE_MAX = 5;
+
+function buildResponseBody({ isStaff, deduplicated, id, fingerprint, stored }) {
+  const base = { ok: true, deduplicated, id, fingerprint };
+  if (!isStaff) return base;
+  return {
+    ...base,
+    linear_issue_identifier: stored?.linear_issue_identifier || null,
+    linear_issue_url: stored?.linear_issue_url || null,
+    intercom_conversation_id: stored?.intercom_conversation_id || null,
+    devin_triggered: Boolean(stored?.devin_triggered),
+  };
+}
 
 export function createBugReportHandler({
   createSql = () => (process.env.DATABASE_URL ? neon(process.env.DATABASE_URL) : null),
@@ -19,7 +33,10 @@ export function createBugReportHandler({
   env = process.env,
   fetchImpl = fetch,
   now = () => new Date(),
+  autoRateLimitMax = AUTO_RATE_MAX,
 } = {}) {
+  const autoBuckets = new Map();
+
   return async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store, private');
     if (req.method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' });
@@ -59,6 +76,7 @@ export function createBugReportHandler({
       return sendJson(res, 400, { error: 'error_message_required' });
     }
 
+    const isStaff = STAFF_BUG_ROLES.includes(session.role);
     const current = now();
     const record = buildBugRecord(body, session, {
       environment: env.UNITE_ENVIRONMENT || env.VERCEL_ENV || 'staging',
@@ -79,18 +97,46 @@ export function createBugReportHandler({
         `;
         if (existing?.length) {
           const prev = existing[0].data;
-          return sendJson(res, 200, {
-            ok: true,
+          return sendJson(res, 200, buildResponseBody({
+            isStaff,
             deduplicated: true,
             id: prev.id,
             fingerprint: record.fingerprint,
-            linear_issue_url: prev.linear_issue_url || null,
-            intercom_conversation_id: prev.intercom_conversation_id || null,
-          });
+            stored: prev,
+          }));
         }
       } catch {
         // Proceed if deduplication lookup fails so bug reports are never dropped.
       }
+    }
+
+    if (kind === 'auto' && !isStaff) {
+      const actorKey = record.reporter_email || session.id || 'unknown';
+      const nowMs = current.getTime();
+      const recent = (autoBuckets.get(actorKey) || []).filter((ts) => nowMs - ts < AUTO_RATE_WINDOW_MS);
+      if (recent.length >= autoRateLimitMax) {
+        return sendJson(res, 429, { error: 'auto_report_rate_limited' });
+      }
+      if (sql) {
+        try {
+          const rateCutoff = new Date(nowMs - AUTO_RATE_WINDOW_MS).toISOString();
+          const rows = await sql`
+            SELECT COUNT(*)::int AS cnt FROM um_rows
+            WHERE tbl = 'bug_reports'
+              AND deleted = false
+              AND data->>'kind' = 'auto'
+              AND data->>'reporter_email' = ${record.reporter_email}
+              AND data->>'created_at' >= ${rateCutoff}
+          `;
+          if (Number(rows?.[0]?.cnt || 0) >= autoRateLimitMax) {
+            return sendJson(res, 429, { error: 'auto_report_rate_limited' });
+          }
+        } catch {
+          // Fall back to in-memory bucket check above.
+        }
+      }
+      recent.push(nowMs);
+      autoBuckets.set(actorKey, recent);
     }
 
     const linear = await createLinearBugIssue(record, { env, fetchImpl });
@@ -110,27 +156,30 @@ export function createBugReportHandler({
       devin_triggered: Boolean(devin.ok),
     };
 
+    let persisted = false;
     if (sql) {
       try {
         await sql`
           INSERT INTO um_rows(tbl, id, data)
           VALUES('bug_reports', ${stored.id}, ${JSON.stringify(stored)}::jsonb)
         `;
+        persisted = true;
       } catch {
-        // Keep response successful when external tracking succeeded.
+        // Keep response successful only if an external integration accepted it.
       }
     }
 
-    return sendJson(res, 200, {
-      ok: true,
+    if (!persisted && !linear.ok && !intercom.ok && !devin.ok) {
+      return sendJson(res, 503, { error: 'bug_reporting_unavailable' });
+    }
+
+    return sendJson(res, 200, buildResponseBody({
+      isStaff,
       deduplicated: false,
       id: stored.id,
       fingerprint: stored.fingerprint,
-      linear_issue_identifier: stored.linear_issue_identifier,
-      linear_issue_url: stored.linear_issue_url,
-      intercom_conversation_id: stored.intercom_conversation_id,
-      devin_triggered: stored.devin_triggered,
-    });
+      stored,
+    }));
   };
 }
 
