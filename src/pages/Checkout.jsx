@@ -93,13 +93,19 @@ export function Checkout(){
   </div>
   {!placementAttempt&&(!blocked||!selected)&&<button className={blocked?'ws-button primary':'ws-button'} disabled={!canReview} aria-describedby={blocked?'checkout-review-note':undefined} onClick={review}>{pending==='review'?'Refreshing…':current?'Refresh review':'Get shipping and tax'}</button>}
   <div role="alert">{!selected&&error&&<div className="ws-error">{error} <Link to="/contact">Ask Unite for help</Link></div>}</div>
-  {current&&<>{!issue&&<p>Valid until {new Date(current.expires_at).toLocaleTimeString()}.</p>}{current.options.map((o,i)=><label className="ws-row" key={o.id}><span><input type="radio" name="shipping" checked={option===o.id} onChange={()=>{setOption(o.id);trackFunnel('rate_selected');}} disabled={reviewLocked||Boolean(issue)}/>{o.label}{i===0?' · Lowest available rate':''}</span><span>{fmt.money(o.freight)}</span></label>)}</>}
+  {current&&<>
+   {!issue&&<p>Valid until {new Date(current.expires_at).toLocaleTimeString()}.</p>}
+   {current.options.map((o,i)=><label className="ws-row ws-checkout-shipping" key={o.id}>
+    <span><input type="radio" name="shipping" checked={option===o.id} onChange={()=>{setOption(o.id);trackFunnel('rate_selected');}} disabled={reviewLocked||Boolean(issue)}/><span>{o.label}{i===0?' · Lowest available rate':''}</span></span>
+    <span>{fmt.money(o.freight)}</span>
+   </label>)}
+  </>}
  </section>
  <section className={selected?'ws-card':undefined}>
   {selected&&<>
    <h2>3. {blocked?'Review your total':placementAttempt?'Order submission':'Place your order'}</h2>
    <p>Shipping and handling: {fmt.money(selected.freight)} · Tax: {fmt.money(selected.tax)}{selected.card_surcharge>0&&<> · Card processing fee (3%): {fmt.money(selected.card_surcharge)}</>}</p>
-   <p className="ws-count">{issue==='expired'?'Expired total: ':issue?'Previous total: ':''}{fmt.money(selected.total)}</p>
+   <p className="ws-count">{placementAttempt?'Submitted total: ':issue==='expired'?'Expired total: ':issue?'Previous total: ':''}{fmt.money(selected.total)}</p>
    {!blocked&&!placementAttempt&&selected.total>10000&&<p className="ws-note">This order will wait for Damon’s approval before payment setup and fulfillment.</p>}
   </>}
   <div role="status">{selected&&actionNote&&<div className={blocked?'ws-error':'ws-note'} id="checkout-action-note">{actionNote}</div>}</div>

@@ -57,6 +57,7 @@ test('checkout presents a placement replay as resubmission, not a read-only stat
   assert.match(checkout, /onClick=\{place\}[^\n]+placementAttempt\?'Resubmit order'/);
   assert.match(checkout, /resend the same order/);
   assert.match(checkout, /show it instead of creating a duplicate/);
+  assert.match(checkout, /className="ws-count">\{placementAttempt\?'Submitted total: ':issue==='expired'\?'Expired total: '/);
 });
 
 test('ambiguous placement failures do not expose technical network or server messages', () => {
