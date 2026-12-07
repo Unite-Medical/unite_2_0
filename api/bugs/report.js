@@ -180,14 +180,18 @@ export function createBugReportHandler({
 
     const isStaff = STAFF_BUG_ROLES.includes(session.role);
     const current = now();
-    const record = buildBugRecord(body, session, {
-      environment: env.UNITE_ENVIRONMENT || env.VERCEL_ENV || 'staging',
-      now: current,
-    });
+    const record = buildBugRecord(
+      { ...body, screenshot_url: undefined, screenshotUrl: undefined },
+      session,
+      {
+        environment: env.UNITE_ENVIRONMENT || env.VERCEL_ENV || 'staging',
+        now: current,
+      },
+    );
     if (!isStaff && record.severity === 'P0') {
       record.severity = 'P1';
     }
-    if (isStaff && body?.screenshot && !record.screenshot_url) {
+    if (isStaff && body?.screenshot) {
       const uploaded = await uploadScreenshotIfConfigured(body.screenshot, record.id, { env, putBlob });
       if (uploaded) {
         record.screenshot_url = uploaded.url;
