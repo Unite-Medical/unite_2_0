@@ -428,6 +428,36 @@ test('planAttioSync marks unreconciled historical Shopify orders as payment_revi
   assert.equal(plan.orders_to_create[0].values.financial_status, 'payment_review_needed');
 });
 
+test('planAttioSync resolves portal order buyers by email instead of shared organization ID', () => {
+  const plan = planAttioSync({
+    organizations: [{ id: 'org-1', name: 'Mercy Health', domain: 'mercy.org' }],
+    profiles: [
+      { id: 'u1', name: 'Alice Smith', email: 'alice@mercy.org' },
+      { id: 'u2', name: 'Bob Jones', email: 'bob@mercy.org' },
+    ],
+    portalOrders: [{
+      id: 'UM-200',
+      customer_id: 'org-1',
+      placed_by: 'u2',
+      order_source: 'portal',
+      created_at: '2026-11-22T00:00:00Z',
+      total: 350,
+    }],
+    attioState: {
+      companies: [{ record_id: 'comp-mercy', name: 'Mercy Health', domains: ['mercy.org'], unite_customer_ids: ['org-1'], order_count: 0, order_ids: [] }],
+      people: [{ record_id: 'per-alice', name: 'Alice Smith', emails: ['alice@mercy.org'], company_id: 'comp-mercy', unite_customer_id: 'org-1' }],
+      orders: [],
+      products: [],
+    },
+    now: new Date('2026-12-06T00:00:00Z'),
+  });
+
+  assert.equal(plan.counts.people_to_create, 1);
+  assert.equal(plan.people_to_create[0].key, 'bob@mercy.org');
+  assert.equal(plan.people_to_create[0].values.unite_customer_id, undefined);
+  assert.equal(plan.orders_to_create[0].buyer_ref, 'new_person:bob@mercy.org');
+});
+
 test('attio-sync cron handler enforces method, staging guard, auth, and config', async () => {
   const origEnv = { ...process.env };
   try {

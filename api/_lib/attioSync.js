@@ -327,7 +327,8 @@ function normalizeUniteOrder(raw, orderItemsByOrderId, customersById, orgsById, 
 
   const customerId = cleanText(raw.customer_id || raw.source_customer_id || '', 120);
   const customer = customersById.get(customerId) || orgsById.get(customerId) || null;
-  const profile = raw.placed_by ? profilesById.get(String(raw.placed_by)) : null;
+  const profile = (raw.placed_by || raw.user_id) ? profilesById.get(String(raw.placed_by || raw.user_id)) : null;
+  const isOrgScoped = Boolean(orgsById.has(customerId) || raw.order_source === 'portal');
 
   const lines = Array.isArray(raw.lines) && raw.lines.length
     ? raw.lines
@@ -360,6 +361,7 @@ function normalizeUniteOrder(raw, orderItemsByOrderId, customersById, orgsById, 
     line_summary: formatLineSummary(activeLines),
     skus,
     customer_id: customerId,
+    is_org_scoped: isOrgScoped,
     buyer_email: buyerEmail,
     buyer_name: cleanText(
       profile?.name || [customer?.first_name, customer?.last_name].filter(Boolean).join(' ') || customer?.name || '',
@@ -571,10 +573,10 @@ export function planAttioSync({
   }
 
   function resolveBuyer(order, companyRef) {
-    let matched = (order.customer_id ? personByCustomerId.get(order.customer_id) : null)
-      || (order.buyer_email ? personByEmail.get(order.buyer_email) : null);
+    let matched = (order.buyer_email ? personByEmail.get(order.buyer_email) : null)
+      || (!order.is_org_scoped && order.customer_id ? personByCustomerId.get(order.customer_id) : null);
     if (matched) return { ref: matched.record_id, existing: matched, isNew: false };
-    if (!order.buyer_email && !order.customer_id) return { ref: '', existing: null, isNew: false };
+    if (!order.buyer_email && (order.is_org_scoped || !order.customer_id)) return { ref: '', existing: null, isNew: false };
 
     const newKey = order.buyer_email || `customer:${order.customer_id}`;
     if (!peopleToCreate.has(newKey)) {
@@ -584,7 +586,7 @@ export function planAttioSync({
         values.name = [{ first_name: nameParts[0], last_name: nameParts.slice(1).join(' '), full_name: order.buyer_name }];
       }
       if (order.buyer_email) values.email_addresses = [{ email_address: order.buyer_email }];
-      if (order.customer_id) values.unite_customer_id = order.customer_id;
+      if (!order.is_org_scoped && order.customer_id) values.unite_customer_id = order.customer_id;
       peopleToCreate.set(newKey, { key: newKey, company_ref: companyRef, values });
     }
     return { ref: `new_person:${newKey}`, existing: null, isNew: true };
