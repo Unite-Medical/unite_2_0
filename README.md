@@ -1,3 +1,14 @@
+## New developer / new machine
+
+Start setup in a terminal:
+
+```sh
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Unite-Medical/unite_2_0/main/scripts/setup/unite-setup.sh)"
+```
+
+See the [developer setup guide](docs/DEVELOPER-SETUP.md) for details and
+troubleshooting.
+
 # Unite Medical 2.0
 
 React + Vite app, FDA-registered, veteran-owned. Built on `react@19`,

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "setup": "bash scripts/setup/unite-setup.sh",
     "build": "vite build && node scripts/prerender.mjs && node scripts/verify_assistant_connections.mjs",
     "lint": "eslint .",
     "test": "node --test 'tests/**/*.test.js'",
