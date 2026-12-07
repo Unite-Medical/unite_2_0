@@ -295,6 +295,7 @@ export async function triggerDevinBugWebhook(record, { linear = null, intercom =
 
   const headers = { 'Content-Type': 'application/json' };
   if (env.DEVIN_BUG_WEBHOOK_SECRET) {
+    headers['X-Webhook-Secret'] = env.DEVIN_BUG_WEBHOOK_SECRET;
     headers['X-Unite-Signature'] = `sha256=${hmacHex(env.DEVIN_BUG_WEBHOOK_SECRET, payload)}`;
   }
 
