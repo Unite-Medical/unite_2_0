@@ -17,7 +17,7 @@ export const VALID_SEVERITIES = ['P0', 'P1', 'P2', 'P3'];
 
 const LINEAR_PRIORITY = { P0: 1, P1: 2, P2: 3, P3: 4 };
 const REDACT_PARAM_RE = /([?&](?:token|key|secret|password|auth|code|session|jwt|email)=)[^&#\s]+/gi;
-const TOKEN_PATH_RE = /(\/(?:q|quote|invite|reset-password|verify|magic-link)\/)[^/?#\s]+/gi;
+const TOKEN_PATH_RE = /(\/(?:q|invite|reset-password|verify|magic-link)\/)[^/?#\s]+/gi;
 const BEARER_RE = /(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi;
 
 export function scrubText(value, maxLen = 4000) {
