@@ -2,16 +2,9 @@ const OPEN_PAYMENT = new Set(['awaiting_payment', 'pending', 'unpaid', 'failed',
 const RELEASED_PAYMENT = new Set(['paid', 'terms_approved', 'not_required']);
 const UNTRACKABLE_SHIPMENT = new Set(['cancelled', 'canceled', 'voided', 'void', 'pickup_ready', 'picked_up']);
 const UNAVAILABLE_INVOICE = new Set(['awaiting_approval', 'draft', 'voided', 'void', 'cancelled', 'canceled']);
+const CLOSED_INVOICE = new Set(['paid', 'refunded', 'settled', 'written_off']);
 const CLOSED_ORDER = new Set(['cancelled', 'canceled', 'refunded', 'declined']);
 const text = (value) => String(value ?? '').trim();
-
-function findTrackedShipment(shipments, order) {
-  return shipments.find((shipment) => {
-    const number = text(shipment.tracking_number);
-    return !UNTRACKABLE_SHIPMENT.has(shipment.status) && number
-      && (text(shipment.carrier) || (number === text(order?.tracking_number) && text(order?.carrier)));
-  });
-}
 
 function nextSteps(order, paymentUrl) {
   const { status, payment_status: paymentStatus } = order;
@@ -20,7 +13,7 @@ function nextSteps(order, paymentUrl) {
   if (status === 'declined' || approvalStatus === 'rejected') return { label: 'Approval declined', tone: 'closed', message: 'This order wasn’t approved.' };
   if (CLOSED_ORDER.has(status)) return { label: 'Cancelled', tone: 'closed', message: 'This order was cancelled.' };
   if (status === 'delivered') return { label: 'Delivered', tone: 'success', message: 'Your order has been delivered.' };
-  if (status === 'shipped' || status === 'in_transit') return { label: 'Shipped', tone: 'success', message: 'Your order is on its way.' };
+  if (status === 'shipped' || status === 'in_transit') return { label: 'Shipped', tone: 'success', message: 'Your order is on its way.', highlightTracking: true };
   if (order.approval_required || status === 'pending_approval' || approvalStatus === 'pending') {
     const approver = text(order.approval_approver_name);
     return {
@@ -37,6 +30,7 @@ function nextSteps(order, paymentUrl) {
       label: 'Payment needed',
       tone: 'attention',
       paymentUrl,
+      needsContact: !paymentUrl,
       message: paymentUrl
         ? 'Pay now so we can prepare your order.'
         : 'Contact us for payment instructions.',
@@ -51,22 +45,37 @@ function nextSteps(order, paymentUrl) {
 }
 
 export function orderTracking(order, shipments) {
-  if (!order) return null;
+  if (!order) return [];
   const pickup = order.fulfillment_mode === 'distributor_pickup' || order.status === 'ready_for_pickup';
-  if (pickup) return null;
-  const shipment = findTrackedShipment(shipments, order);
+  if (pickup) return [];
   const orderNumber = text(order.tracking_number);
+  const orderCarrier = text(order.carrier);
+  const parcels = new Map();
+  for (const shipment of shipments) {
+    const number = text(shipment.tracking_number);
+    const carrier = text(shipment.carrier) || (number === orderNumber ? orderCarrier : '');
+    if (!number || !carrier || UNTRACKABLE_SHIPMENT.has(shipment.status)) continue;
+    const key = JSON.stringify([carrier.toLowerCase(), number]);
+    if (!parcels.has(key)) parcels.set(key, { number, carrier, eta: shipment.eta, shipment });
+  }
+  if (parcels.size) return [...parcels.values()];
   const blockedOrderTracking = shipments.some((row) => text(row.tracking_number) === orderNumber && UNTRACKABLE_SHIPMENT.has(row.status));
-  const trackingNumber = text(shipment?.tracking_number) || (blockedOrderTracking ? '' : orderNumber);
-  const carrier = text(shipment?.carrier) || (trackingNumber === orderNumber ? text(order.carrier) : '');
-  return trackingNumber && carrier ? { number: trackingNumber, carrier, eta: shipment ? shipment.eta : order.eta, shipment } : null;
+  return orderNumber && orderCarrier && !blockedOrderTracking ? [{ number: orderNumber, carrier: orderCarrier, eta: order.eta }] : [];
 }
 
 export function orderConfirmation(order, invoices, shipments) {
   const orderInvoices = invoices.filter((row) => row.id && row.kind !== 'shipment_freight' && !UNAVAILABLE_INVOICE.has(row.status));
   const invoice = orderInvoices.find((row) => row.id === `INV-${order.id}`) ?? orderInvoices[0];
-  const paymentUrl = invoice && ['paid', 'refunded', 'settled', 'written_off'].includes(invoice.status)
+  const paymentUrl = invoice && CLOSED_INVOICE.has(invoice.status)
     ? undefined : invoice?.payment_url || order.payment_url;
   const next = nextSteps(order, paymentUrl);
-  return { ...next, invoiceId: invoice?.id, tracking: next.tone === 'closed' ? null : orderTracking(order, shipments) };
+  const invoiceClosed = CLOSED_INVOICE.has(invoice?.status);
+  const invoiceTotal = invoice?.amount ?? invoice?.total;
+  const balance = invoice?.balance == null
+    ? (invoiceClosed ? 0 : invoiceTotal == null ? null : Number(invoiceTotal) - Number(invoice?.paid_amount ?? 0))
+    : Number(invoice.balance);
+  const invoiceLabel = invoice && (next.tone === 'closed' && invoiceClosed && balance <= 0
+    ? `View past invoice #${invoice.id}`
+    : `View invoice #${invoice.id}${next.tone === 'closed' && balance > 0 ? ' · balance due' : ''}`);
+  return { ...next, invoiceId: invoice?.id, invoiceLabel, tracking: next.tone === 'closed' ? [] : orderTracking(order, shipments) };
 }

@@ -32,62 +32,64 @@ export function OrderSuccess() {
   const contactHref = `mailto:${contactEmail}?subject=${encodeURIComponent(`Order #${id}`)}`;
   const contactLabel = repEmail ? 'Email your rep' : 'Contact order support';
 
-  if (!order) {
-    const loading = bootstrapStatus === 'loading';
-    const failed = bootstrapStatus === 'error';
-    return (
-      <div style={{ background: D.paper, fontFamily: D.sans, color: D.ink, minHeight: '100vh' }}>
-        <Nav />
-        <main id="main" className="um-workspace" style={{ maxWidth: 640, padding: '96px 24px', textAlign: 'center' }} aria-busy={loading}>
-          <h1>{loading ? 'Loading your order…' : failed ? 'Couldn’t load your order' : 'Order not found'}</h1>
-          {!loading && <>
-            <p>{failed ? 'Reload the page or contact us for help.' : 'Check the order number or open your dashboard.'}</p>
-            {failed ? <a className="ws-button primary" href={contactHref}>{contactLabel}</a> : <Link className="ws-button primary" to="/dashboard">Open dashboard</Link>}
-          </>}
-        </main>
-        <Footer />
-      </div>
-    );
-  }
-
-  const { label, tone, message, paymentUrl, invoiceId, tracking } = orderConfirmation(order, invoices, shipments);
+  const loading = !order && bootstrapStatus === 'loading';
+  const failed = !order && bootstrapStatus === 'error';
+  const { label, tone, message, paymentUrl, needsContact, invoiceId, invoiceLabel, tracking = [], highlightTracking } =
+    order ? orderConfirmation(order, invoices, shipments) : {};
   const closed = tone === 'closed';
   const success = tone === 'success';
-  const showContact = !paymentUrl && (tone === 'attention' || closed);
   const StatusIcon = success ? Icon.check : closed ? Icon.close : Icon.dot;
-  const paymentTerms = order.payment_terms || order.payment_method;
+  const paymentTerms = order?.payment_terms || order?.payment_method;
   const units = items.reduce((sum, item) => sum + item.qty, 0);
+  const trackingCard = tracking.length > 0 && (
+    <section aria-label="Tracking" style={{ padding: highlightTracking ? 16 : 24, maxWidth: 720, background: D.card, border: `1px solid ${D.line}`, borderRadius: 16 }}>
+      <div style={{ fontFamily: D.mono, fontSize: 10, letterSpacing: 1, color: D.plum }}>TRACKING</div>
+      <ul style={{ listStyle: 'none', margin: '8px 0 0', padding: 0, display: 'grid', gap: 8 }}>
+        {tracking.map(({ carrier, number, eta }, index) => (
+          <li key={`${carrier}-${number}`} style={{ fontSize: 14, color: D.ink2, overflowWrap: 'anywhere' }}>
+            {tracking.length > 1 && <strong>Parcel {index + 1} · </strong>}
+            {carrier.replaceAll('_', ' ').toUpperCase()} · {number}
+            {eta && <div>Estimated delivery: {fmt.date(eta, { year: false })}</div>}
+          </li>
+        ))}
+      </ul>
+      <Link className="ws-button" to={`/orders/${encodeURIComponent(id)}/track`} style={{ marginTop: 12 }}>Track order</Link>
+    </section>
+  );
 
   return (
     <div style={{ background: D.paper, fontFamily: D.sans, color: D.ink, minHeight: '100vh' }}>
       <Nav />
-      <main id="main" className="um-workspace" style={{ fontFamily: D.sans, color: D.ink, maxWidth: 1080, padding: `${isMobile ? 40 : 72}px ${padX}px` }}>
-        <header style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', gap: isMobile ? 12 : 20, alignItems: 'start' }}>
+      <main id="main" className="um-workspace" style={{ fontFamily: D.sans, color: D.ink, maxWidth: order ? 1080 : 640, padding: order ? `${isMobile ? 40 : 72}px ${padX}px` : '96px 24px', textAlign: order ? undefined : 'center' }}>
+        {order ? <header style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', columnGap: isMobile ? 12 : 20, alignItems: 'start' }}>
           <div aria-hidden="true" style={{ width: isMobile ? 42 : 56, height: isMobile ? 42 : 56, borderRadius: '50%', background: success ? D.plum : tone === 'attention' ? '#fff0dc' : D.card, color: success ? D.paper : tone === 'attention' ? '#805015' : D.ink2, border: success ? undefined : `1px solid ${D.line}`, display: 'grid', placeItems: 'center' }}>
             <StatusIcon width={success ? 26 : closed ? 22 : 12} height={success ? 26 : closed ? 22 : 12} />
           </div>
           <div>
             <div style={{ fontFamily: D.mono, fontSize: 11, letterSpacing: 1.4, color: D.plum, overflowWrap: 'anywhere' }}>ORDER #{order.id}</div>
-            <div className="ws-actions" style={{ marginTop: 8 }}>
-              <span className={tone === 'attention' ? 'ws-pill attention' : 'ws-pill'}>{label}</span>
-              {showContact && <a href={contactHref} className="ws-button">{contactLabel}</a>}
-            </div>
-            <h1 style={{ fontFamily: D.display, fontSize: 'clamp(34px, 6.5vw, 68px)', fontWeight: 400, letterSpacing: 'clamp(-0.7px, -0.16vw, -1.5px)', lineHeight: 1.05, margin: '10px 0 0', overflowWrap: 'anywhere' }}>
-              {closed ? 'Order update.' : <>Order received{placedBy?.name && <>, <Grad>{placedBy.name.split(' ')[0]}</Grad></>}.</>}
-            </h1>
+            <span className={tone === 'attention' ? 'ws-pill attention' : 'ws-pill'} style={{ marginTop: 8 }}>{label}</span>
           </div>
-        </header>
-        <p id="order-next-step" role="status" aria-live="polite" aria-atomic="true" style={{ fontSize: 17, color: D.ink2, marginTop: 22, maxWidth: 720, lineHeight: 1.55 }}>
+          <h1 style={{ gridColumn: closed ? '1 / -1' : '2', fontFamily: D.display, fontSize: 'clamp(34px, 6.5vw, 68px)', fontWeight: 400, letterSpacing: 'clamp(-0.7px, -0.16vw, -1.5px)', lineHeight: 1.05, margin: '10px 0 0', overflowWrap: 'anywhere' }}>
+            {closed ? 'Order update.' : <>Order received{placedBy?.name && <>, <Grad>{placedBy.name.split(' ')[0]}</Grad></>}.</>}
+          </h1>
+        </header> : <h1>{loading ? 'Loading your order…' : failed ? 'Couldn’t load your order' : 'Order not found'}</h1>}
+        <p id="order-next-step" role="status" aria-live="polite" aria-atomic="true" style={{ fontSize: 17, color: D.ink2, margin: order ? '22px 0 16px' : 0, maxWidth: 720, lineHeight: 1.55 }}>
           {message}
         </p>
-        {(paymentUrl || invoiceId) && (
-          <div className="ws-actions" style={{ gap: 16, fontSize: 14 }}>
+        {!order && !loading && <>
+          <p>{failed ? 'Reload the page or contact us for help.' : 'Check the order number or open your dashboard.'}</p>
+          {failed ? <a className="ws-button primary" href={contactHref}>{contactLabel}</a> : <Link className="ws-button primary" to="/dashboard">Open dashboard</Link>}
+        </>}
+        {highlightTracking && trackingCard}
+        {(paymentUrl || needsContact || invoiceId) && (
+          <div className="ws-actions" style={{ gap: 16, fontSize: 14, marginTop: highlightTracking && trackingCard ? 16 : undefined }}>
             {paymentUrl && <a href={paymentUrl} aria-describedby="order-next-step" className="ws-button primary" style={isMobile ? { width: '100%' } : undefined}>Pay for this order</a>}
-            {invoiceId && <Link to={`/invoices/${encodeURIComponent(invoiceId)}/print`} style={{ overflowWrap: 'anywhere' }}>View {closed ? 'past ' : ''}invoice #{invoiceId}</Link>}
+            {needsContact && <a href={contactHref} className="ws-button" aria-describedby="order-next-step">{contactLabel}</a>}
+            {invoiceId && <Link to={`/invoices/${encodeURIComponent(invoiceId)}/print`} style={{ overflowWrap: 'anywhere' }}>{invoiceLabel}</Link>}
           </div>
         )}
 
-        <div style={{ marginTop: isMobile ? 28 : 40, display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'minmax(0, 1.3fr) minmax(0, 1fr)', gap: isMobile ? 18 : 24 }}>
+        {order && <div style={{ marginTop: isMobile ? 28 : 40, display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'minmax(0, 1.3fr) minmax(0, 1fr)', gap: isMobile ? 18 : 24 }}>
           <div style={{ background: D.card, borderRadius: 16, border: `1px solid ${D.line}`, padding: isMobile ? 22 : 32 }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: '4px 12px', marginBottom: 14 }}>
               <h2 style={{ font: `400 28px/1.25 ${D.display}`, letterSpacing: -0.4, margin: 0 }}>In this order</h2>
@@ -117,14 +119,7 @@ export function OrderSuccess() {
           </div>
 
           <div style={{ display: 'grid', gap: 14, alignContent: 'start' }}>
-            {tracking && (
-              <div style={{ padding: 24, background: D.card, border: `1px solid ${D.line}`, borderRadius: 16 }}>
-                <div style={{ fontFamily: D.mono, fontSize: 10, letterSpacing: 1, color: D.plum }}>TRACKING</div>
-                <div style={{ fontSize: 14, color: D.ink2, marginTop: 8, overflowWrap: 'anywhere' }}>{tracking.carrier.replaceAll('_', ' ').toUpperCase()} · {tracking.number}</div>
-                {tracking.eta && <div style={{ fontSize: 14, marginTop: 4 }}>Estimated delivery: {fmt.date(tracking.eta, { year: false })}</div>}
-                <Link className="ws-button" to={`/orders/${encodeURIComponent(order.id)}/track`} style={{ marginTop: 12 }}>Track order</Link>
-              </div>
-            )}
+            {!highlightTracking && trackingCard}
 
             {address && (
               <div style={{ padding: 24, background: D.card, borderRadius: 16, border: `1px solid ${D.line}` }}>
@@ -144,7 +139,7 @@ export function OrderSuccess() {
               </div>
             </div>
           </div>
-        </div>
+        </div>}
       </main>
       <Footer />
     </div>

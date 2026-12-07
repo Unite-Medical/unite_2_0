@@ -1,17 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { planOrderApproval, publicOrderApproval } from '../api/_lib/orderApproval.js';
-import { orderConfirmation } from '../src/lib/orderConfirmation.js';
+import { orderConfirmation, orderTracking } from '../src/lib/orderConfirmation.js';
 
 test('a checkout awaiting payment does not show an invoice or tracking placeholders', () => {
   const order = { status: 'payment_pending', payment_status: 'pending', eta: '2027-01-12' };
   const details = orderConfirmation(order, [], [{ carrier: 'fedex', tracking_number: ' ' }]);
   assert.equal(details.label, 'Payment needed');
   assert.equal(details.tone, 'attention');
+  assert.equal(details.needsContact, true);
   assert.match(details.message, /payment instructions/);
   assert.equal(details.paymentUrl, undefined);
   assert.equal(details.invoiceId, undefined);
-  assert.equal(details.tracking, null);
+  assert.deepEqual(details.tracking, []);
 });
 
 test('an issued invoice and payment link can be shown before fulfillment', () => {
@@ -20,8 +21,9 @@ test('an issued invoice and payment link can be shown before fulfillment', () =>
   const details = orderConfirmation(order, [invoice], []);
   assert.match(details.message, /Pay now so we can prepare your order/);
   assert.equal(details.paymentUrl, invoice.payment_url);
+  assert.equal(details.needsContact, false);
   assert.equal(details.invoiceId, invoice.id);
-  assert.equal(details.tracking, null);
+  assert.deepEqual(details.tracking, []);
 });
 
 test('the server approval projection takes precedence over the checkout payment hold', () => {
@@ -32,6 +34,7 @@ test('the server approval projection takes precedence over the checkout payment 
   assert.equal(details.label, 'Awaiting approval');
   assert.equal(details.tone, 'attention');
   assert.match(details.message, /Damon Reed/);
+  assert.equal(details.needsContact, undefined);
   assert.equal(details.paymentUrl, undefined);
 
   const { order: approved } = planOrderApproval({
@@ -66,7 +69,7 @@ test('approved terms or paid orders can proceed without a payment prompt', () =>
     assert.match(details.message, /prepare your order for fulfillment/);
     assert.equal(details.tone, 'success');
     assert.equal(details.paymentUrl, undefined);
-    assert.equal(details.tracking, null);
+    assert.deepEqual(details.tracking, []);
   }
 });
 
@@ -82,9 +85,23 @@ test('tracking uses an active shipment with carrier and number, or real order-le
   ]);
   assert.match(details.message, /ready to ship/);
   assert.equal(details.invoiceId, 'inv-123');
-  assert.deepEqual(details.tracking, { number: 'parcel-123', carrier: 'fedex', eta: '2027-01-12', shipment });
-  assert.equal(orderConfirmation(order, [], []).tracking.number, 'order-tracking');
-  assert.equal(orderConfirmation(order, [], [{ tracking_number: 'order-tracking', status: 'cancelled' }]).tracking, null);
+  assert.deepEqual(details.tracking, [{ number: 'parcel-123', carrier: 'fedex', eta: '2027-01-12', shipment }]);
+  assert.equal(orderConfirmation(order, [], []).tracking[0].number, 'order-tracking');
+  assert.deepEqual(orderConfirmation(order, [], [{ tracking_number: 'order-tracking', status: 'cancelled' }]).tracking, []);
+});
+
+test('a shipped order and its tracking page list all distinct carrier-backed parcels', () => {
+  const order = { status: 'shipped', tracking_number: 'parcel-1', carrier: 'ups' };
+  const shipments = [
+    { tracking_number: 'parcel-1', carrier: 'ups', status: 'shipped' },
+    { tracking_number: 'parcel-1', carrier: 'UPS', status: 'shipped' },
+    { tracking_number: 'parcel-2', carrier: 'fedex', status: 'in_transit' },
+    { tracking_number: 'old-label', carrier: 'fedex', status: 'voided' },
+  ];
+  const details = orderConfirmation(order, [], shipments);
+  assert.equal(details.highlightTracking, true);
+  assert.deepEqual(details.tracking, orderTracking(order, shipments));
+  assert.deepEqual(details.tracking.map((parcel) => parcel.number), ['parcel-1', 'parcel-2']);
 });
 
 test('prefer the canonical order invoice over other invoices and skip drafts, voids, and freight bills', () => {
@@ -114,8 +131,22 @@ test('cancelled, refunded and declined orders keep an issued invoice but never a
     assert.equal(details.label, label);
     assert.equal(details.tone, 'closed');
     assert.equal(details.paymentUrl, undefined);
-    assert.equal(details.tracking, null);
+    assert.deepEqual(details.tracking, []);
     assert.equal(details.invoiceId, 'inv-1');
+  }
+});
+
+test('closed orders only label invoices with a closed status and no balance as past', () => {
+  const order = { status: 'cancelled' };
+  for (const [invoice, label] of [
+    [{ status: 'paid' }, 'View past invoice #inv-1'],
+    [{ status: 'settled', balance: 0 }, 'View past invoice #inv-1'],
+    [{ status: 'open', balance: 20 }, 'View invoice #inv-1 · balance due'],
+    [{ status: 'open', amount: 50, paid_amount: 30 }, 'View invoice #inv-1 · balance due'],
+    [{ status: 'paid', balance: 20 }, 'View invoice #inv-1 · balance due'],
+    [{ status: 'open', balance: 0 }, 'View invoice #inv-1'],
+  ]) {
+    assert.equal(orderConfirmation(order, [{ id: 'inv-1', ...invoice }], []).invoiceLabel, label);
   }
 });
 
@@ -123,8 +154,8 @@ test('pickup and missing-carrier orders do not advertise carrier tracking', () =
   const pickup = { status: 'ready_for_pickup', fulfillment_mode: 'distributor_pickup', tracking_number: 'pickup-ref', carrier: 'manual' };
   const shipments = [{ tracking_number: 'pickup-ref', carrier: 'manual' }];
   assert.equal(orderConfirmation(pickup, [], shipments).label, 'Ready for pickup');
-  assert.equal(orderConfirmation(pickup, [], shipments).tracking, null);
-  assert.equal(orderConfirmation({ status: 'ready_to_ship', tracking_number: 'bare-number' }, [], [{ tracking_number: 'bare-number' }]).tracking, null);
+  assert.deepEqual(orderConfirmation(pickup, [], shipments).tracking, []);
+  assert.deepEqual(orderConfirmation({ status: 'ready_to_ship', tracking_number: 'bare-number' }, [], [{ tracking_number: 'bare-number' }]).tracking, []);
 });
 
 test('a hold overrides a paid indicator and unknown statuses stay neutral', () => {
