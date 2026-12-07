@@ -615,8 +615,11 @@ export function planAttioSync({
       ordersByCompanyRef.set(company.ref, list);
       if (order.customer_id || order.commerce_customer_id) {
         const ids = customerIdsByCompanyRef.get(company.ref) || new Set();
-        if (order.customer_id) ids.add(order.customer_id);
-        if (order.commerce_customer_id) ids.add(order.commerce_customer_id);
+        for (const cid of [order.customer_id, order.commerce_customer_id]) {
+          if (!cid) continue;
+          const owner = companyByCustomerId.get(cid);
+          if (!owner || owner.record_id === company.ref) ids.add(cid);
+        }
         customerIdsByCompanyRef.set(company.ref, ids);
       }
     }

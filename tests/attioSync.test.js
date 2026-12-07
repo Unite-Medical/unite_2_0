@@ -630,6 +630,35 @@ test('planAttioSync matches organization-linked admin orders via commerce_custom
   assert.equal(plan.orders_to_create[0].values.company.target_record_id, 'comp-9');
 });
 
+test('planAttioSync does not copy a commerce_customer_id owned by another Attio company', () => {
+  const plan = planAttioSync({
+    customers: [{ id: 'shop-1', organization_id: 'org-1', company: 'Clinic E', email: 'buyer@clinice.org' }],
+    portalOrders: [{
+      id: 'UM-draft-e',
+      commerce_order_id: 'draft-e',
+      customer_id: 'org-1',
+      commerce_customer_id: 'shop-1',
+      order_source: 'admin',
+      created_at: '2026-11-25T00:00:00Z',
+      total: 300,
+    }],
+    attioState: {
+      companies: [
+        { record_id: 'comp-org', name: 'Clinic E Org', domains: ['clinice.org'], unite_customer_ids: ['org-1'], order_count: 0, order_ids: [] },
+        { record_id: 'comp-shop', name: 'Clinic E Legacy', domains: [], unite_customer_ids: ['shop-1'], order_count: 2, order_ids: [] },
+      ],
+      people: [],
+      orders: [],
+      products: [],
+    },
+    now: new Date('2026-12-06T00:00:00Z'),
+  });
+
+  const orgUpdate = plan.companies_to_update.find(c => c.record_id === 'comp-org');
+  assert.ok(orgUpdate);
+  assert.equal(orgUpdate.patch.unite_customer_ids, undefined);
+});
+
 test('attio-sync cron handler enforces method, staging guard, auth, and config', async () => {
   const origEnv = { ...process.env };
   try {
