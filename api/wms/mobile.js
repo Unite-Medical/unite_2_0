@@ -11,6 +11,7 @@ import {
   whole,
   validDate,
   mobileProduct,
+  catalogCaseVariants,
   resolveSpatialBarcode,
   inventorySnapshot,
   planMobileCount,
@@ -96,6 +97,9 @@ export default async function handler(req, res) {
         ),
       );
       const ids = new Set(orders.map((o) => o.id));
+      const heldByLine = new Map((await rows(sql, "reservations"))
+        .filter(row => ids.has(row.order_id) && row.status === "held")
+        .map(row => [row.order_item_id, row]));
       return sendJson(res, 200, {
         ok: true,
         actor: {
@@ -104,7 +108,7 @@ export default async function handler(req, res) {
           role: session.role,
         },
         server_time: new Date().toISOString(),
-        products: data.products.map(mobileProduct),
+        products: [...data.products, ...catalogCaseVariants(data.products)].map(mobileProduct),
         warehouses: data.warehouses.map((r) => select(r, ["id", "name"])),
         bins: data.bins.map((r) =>
           select(r, [
@@ -175,16 +179,21 @@ export default async function handler(req, res) {
         ),
         order_items: (await rows(sql, "order_items"))
           .filter((r) => ids.has(r.order_id))
-          .map((r) =>
-            select(r, [
-              "id",
-              "order_id",
-              "sku",
-              "inventory_sku",
-              "qty",
-              "name",
-            ]),
-          ),
+          .map((r) => {
+            const held = heldByLine.get(r.id);
+            return {
+              ...select(r, [
+                "id",
+                "order_id",
+                "sku",
+                "inventory_sku",
+                "qty",
+                "name",
+              ]),
+              ...(held?.inventory_sku ? { inventory_sku: held.inventory_sku } : {}),
+              ...(held?.units_per_ordered_unit ? { units_per_ordered_unit: held.units_per_ordered_unit } : {}),
+            };
+          }),
       });
     }
     const raw = await readRawBody(req);
@@ -529,7 +538,8 @@ export default async function handler(req, res) {
           : "Count assigned.",
       };
     } else if (action === "receive") {
-      const product = (await rows(sql, "products")).find(
+      const products = await rows(sql, "products");
+      const product = [...products, ...catalogCaseVariants(products)].find(
           (p) => p.sku === body.sku,
         ),
         bin = await storedRow(sql, "bins", body.bin_id);

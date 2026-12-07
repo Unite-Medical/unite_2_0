@@ -40,7 +40,7 @@ export default async function handler(req, res) {
     ]));
     const movements = movementRows.map((row) => row.data)
       .filter((movement) => movement.ref_type === 'purchase_order' && poIds.has(movement.ref_id))
-      .map((movement) => pick(movement, ['id', 'occurred_at', 'product_sku', 'sku', 'warehouse_id', 'lot_id', 'qty_delta', 'reason', 'ref_type', 'ref_id', 'actor_id']));
+      .map((movement) => pick(movement, ['id', 'occurred_at', 'product_sku', 'sku', 'ordered_sku', 'ordered_qty', 'warehouse_id', 'lot_id', 'qty_delta', 'reason', 'ref_type', 'ref_id', 'actor_id']));
     logEvent('wms.workstation', 'served', { user_id: session.user_id, purchase_orders: purchaseOrders.length });
     return sendJson(res, 200, { purchase_orders: purchaseOrders, products, stock_movements: movements });
   } catch (error) {

@@ -1,8 +1,9 @@
 import { paymentReleaseGate } from './financialDecisions.js';
-import { orderApprovalGate } from './orderApproval.js';
+import { isDamonApprovedJacobeNet30, orderApprovalFingerprint, orderApprovalGate } from './orderApproval.js';
 import crypto from 'node:crypto';
 import { buildSettlementDrafts } from './distributorSettlement.js';
 import { buildCustomerIoOutbox } from './customerioOutbox.js';
+import { casePackForSku, hasUnreconciledCaseStock, hasVerifiedPackLot, isUniteStock, stockUnitForSku } from '../../src/lib/wms/stockUnits.js';
 
 function stableId(prefix, value) {
   return `${prefix}_${crypto.createHash('sha256').update(String(value)).digest('hex').slice(0, 20)}`;
@@ -118,28 +119,40 @@ export function planPaidOrderRelease({ order, items = [], inventory = [], lots =
       if (remaining > 0) return { ok: false, reason: 'owner_allocation_shortfall', sku: item.sku, shortfall: remaining };
       continue;
     }
+    const pack = casePackForSku(item.sku);
+    const unit = stockUnitForSku(item.sku);
+    const inventorySku = pack ? unit.sku : (item.inventory_sku || item.sku);
+    const factor = unit.unitsPerSaleUnit;
+    if (hasUnreconciledCaseStock(item.sku, inventory, lots)) {
+      return { ok: false, reason: 'case_stock_reconciliation_required', sku: item.sku };
+    }
+    remaining *= factor;
+    if (!Number.isSafeInteger(remaining)) return { ok: false, reason: 'invalid_order_line', sku: item.sku };
     const pools = workingInventory
-      .filter((row) => row.sku === (item.inventory_sku || item.sku) && (row.owner_type || 'unite') === 'unite')
+      .filter((row) => row.sku === inventorySku && isUniteStock(row))
       .sort((a, b) => String(a.warehouse_id).localeCompare(String(b.warehouse_id)));
     for (const pool of pools) {
       if (remaining <= 0) break;
-      const poolLots = lots.filter((lot) => lot.product_sku === (item.inventory_sku || item.sku) && lot.warehouse_id === pool.warehouse_id);
+      const poolLots = lots.filter((lot) => lot.product_sku === inventorySku && lot.warehouse_id === pool.warehouse_id && isUniteStock(lot));
       const heldLotQty = poolLots.filter((lot) => !lotUsable(lot, now)).reduce((sum, lot) => sum + number(lot.qty_remaining), 0);
-      const available = Math.max(0, number(pool.on_hand) - number(pool.reserved) - heldLotQty);
-      const allocated = Math.min(available, remaining);
+      const eligible = pack ? poolLots.filter(lot => lotUsable(lot, now) && hasVerifiedPackLot(lot))
+        .reduce((sum, lot) => sum + Math.max(0, number(lot.qty_remaining)), 0) : Infinity;
+      const available = Math.max(0, Math.min(number(pool.on_hand) - heldLotQty, eligible) - number(pool.reserved));
+      const allocated = Math.min(factor > 1 ? Math.floor(available / factor) * factor : available, remaining);
       if (allocated <= 0) continue;
       pool.reserved = number(pool.reserved) + allocated;
       plannedReservations.push({
         id: stableId('resv', `${order.id}:${item.id || item.sku}:${pool.id}`),
         order_id: order.id, order_item_id: item.id || null,
         customer_id: order.customer_id, sku: item.sku,
-        inventory_sku: item.inventory_sku || item.sku,
+        inventory_sku: inventorySku,
+        ...(pack ? { units_per_ordered_unit: factor, ordered_sku: item.sku } : {}),
         warehouse_id: pool.warehouse_id, inventory_id: pool.id,
         qty: allocated, status: 'held', held_at: occurredAt,
       });
       remaining -= allocated;
     }
-    if (remaining > 0) return { ok: false, reason: 'allocation_shortfall', sku: item.sku, shortfall: remaining };
+    if (remaining > 0) return { ok: false, reason: 'allocation_shortfall', sku: item.sku, shortfall: remaining / factor };
   }
 
   return {
@@ -274,6 +287,7 @@ export function planOrderHandoff({
       .filter((lot) => (lot.inventory_owner_type || lot.owner_type || 'unite') === 'unite'
         && !(lot.inventory_owner_org_id || lot.owner_org_id))
       .filter((lot) => lotUsable(lot, now))
+      .filter((lot) => !reservation.units_per_ordered_unit || hasVerifiedPackLot(lot))
       .sort((a, b) => {
         const ax = a.expiration_date || '9999-12-31';
         const bx = b.expiration_date || '9999-12-31';
@@ -288,7 +302,8 @@ export function planOrderHandoff({
       allocations.push({ lot_id: lot.id, lot_number: lot.lot_number, expiration_date: lot.expiration_date || null, qty: take, inventory_sku: inventorySku, ordered_sku: reservation.sku });
       movements.push({
         id: stableId('mov', `${order.id}:${reference}:${reservation.id}:${lot.id}`),
-        order_id: order.id, sku: reservation.sku, inventory_sku: inventorySku,
+        order_id: order.id, sku: reservation.units_per_ordered_unit > 1 ? inventorySku : reservation.sku, inventory_sku: inventorySku,
+        ...(reservation.units_per_ordered_unit > 1 ? { ordered_sku: reservation.sku } : {}),
         warehouse_id: reservation.warehouse_id, lot_id: lot.id,
         lot_number: lot.lot_number, expiration_date: lot.expiration_date || null,
         owner_type: 'unite', owner_org_id: null,
@@ -301,6 +316,10 @@ export function planOrderHandoff({
         id: stableId('lottrack', `${order.id}:${reservation.id}:${lot.id}`),
         lot_id: lot.id, lot_number: lot.lot_number,
         product_sku: inventorySku, ordered_sku: reservation.sku, order_id: order.id,
+        ...(casePackForSku(reservation.sku) ? {
+          units_per_ordered_unit: reservation.units_per_ordered_unit || 1,
+          order_item_id: reservation.order_item_id,
+        } : {}),
         customer_id: order.customer_id, qty: take,
         owner_type: 'unite', owner_org_id: null,
         expiration_date: lot.expiration_date || null,
@@ -346,7 +365,7 @@ async function rowsFor(sql, table, predicate = null) {
   return rows.map((row) => row.data);
 }
 
-export async function releasePaidOrder(sql, orderId, { actorId = 'payment_webhook', now = new Date() } = {}) {
+export async function releasePaidOrder(sql, orderId, { actorId = 'payment_webhook', now = new Date(), approvedStaffNet30 = false } = {}) {
   const [orders, items, inventory, lots, ownerLots, reservations] = await Promise.all([
     rowsFor(sql, 'orders', { id: orderId }),
     rowsFor(sql, 'order_items', { order_id: orderId }),
@@ -355,9 +374,31 @@ export async function releasePaidOrder(sql, orderId, { actorId = 'payment_webhoo
     rowsFor(sql, 'inventory_lots'),
     rowsFor(sql, 'reservations', { order_id: orderId }),
   ]);
-  const paymentGate=paymentReleaseGate(orders[0]); if(!paymentGate.ok)return paymentGate;
-  if(orders[0]?.shipment_plan?.length>1)return {ok:false,reason:'use_shipment_workspace'};
-  const plan = planPaidOrderRelease({ order: orders[0], items, inventory, lots, ownerLots, reservations, now });
+  const order = orders[0];
+  const paymentGate=paymentReleaseGate(order); if(!paymentGate.ok)return paymentGate;
+  if(order.shipment_plan?.length>1)return {ok:false,reason:'use_shipment_workspace'};
+  let releaseOrder = order;
+  let creditCustomer = null;
+  if (approvedStaffNet30) {
+    if (!isDamonApprovedJacobeNet30(order) || order.approval.fingerprint !== orderApprovalFingerprint(order)
+      || order.totals_verified !== true || order.payment_url
+      || !['payment_pending', 'inventory_reserved', 'ready_to_ship'].includes(order.status)) {
+      return { ok: false, reason: 'review_approved_net30_order' };
+    }
+    if (order.credit_hold || order.fulfillment_blocked || order.quality_hold || order.fulfillment_mode) {
+      return { ok: false, reason: 'other_order_holds_remain' };
+    }
+    if (order.status === 'payment_pending' && ['unpaid', 'pending', 'terms_approved'].includes(order.payment_status)) {
+      const customers = await sql`SELECT data FROM um_rows WHERE tbl='commerce_customers' AND id=${String(order.commerce_customer_id || '')} AND deleted=false`;
+      creditCustomer = customers[0]?.data;
+      if (creditCustomer?.terms !== 'net30' || creditCustomer.credit_status === 'suspended' || creditCustomer.credit_hold
+        || creditCustomer.credit_limit == null || !(Number(creditCustomer.credit_limit) >= Number(order.total))) {
+        return { ok: false, reason: 'net30_credit_review_required' };
+      }
+      releaseOrder = { ...order, payment_status: 'terms_approved', credit_released_at: order.credit_released_at || new Date(now).toISOString() };
+    }
+  }
+  const plan = planPaidOrderRelease({ order: releaseOrder, items, inventory, lots, ownerLots, reservations, now });
   if (!plan.ok || plan.idempotent) return plan;
   const nonce = crypto.randomBytes(16).toString('hex');
   plan.order.release_nonce = nonce;
@@ -385,10 +426,16 @@ export async function releasePaidOrder(sql, orderId, { actorId = 'payment_webhoo
     ...locks.map((id) => txn`SELECT pg_advisory_xact_lock(hashtext(${id}))`),
     txn`UPDATE um_rows SET data=${JSON.stringify(plan.order)}::jsonb,updated_at=now()
       WHERE tbl='orders' AND id=${orderId} AND deleted=false
-        AND (data->>'payment_status' IN ('paid','terms_approved')
+        AND (${Boolean(creditCustomer)} OR data->>'payment_status' IN ('paid','terms_approved')
           OR (data->>'payment_status'='not_required' AND data->>'distributor_flow'='blind_ship' AND COALESCE((data->>'total')::numeric,0)=0))
-        AND data=${JSON.stringify(orders[0])}::jsonb
-        AND COALESCE((data->>'fulfillment_revision')::int,0)=${number(orders[0]?.fulfillment_revision)}
+        AND data=${JSON.stringify(order)}::jsonb
+        AND COALESCE((data->>'fulfillment_revision')::int,0)=${number(order.fulfillment_revision)}
+        AND (${!creditCustomer} OR EXISTS (
+          SELECT 1 FROM um_rows customer
+          WHERE customer.tbl='commerce_customers' AND customer.id=${order.commerce_customer_id || ''}
+            AND customer.deleted=false AND customer.data=${JSON.stringify(creditCustomer ?? null)}::jsonb
+          FOR SHARE
+        ))
         AND NOT EXISTS (
           SELECT 1 FROM jsonb_to_recordset(${JSON.stringify(inventoryChecks)}::jsonb) AS expected(id text,on_hand numeric,reserved numeric)
           LEFT JOIN um_rows inv ON inv.tbl='inventory' AND inv.id=expected.id AND inv.deleted=false
@@ -412,6 +459,10 @@ export async function releasePaidOrder(sql, orderId, { actorId = 'payment_webhoo
     ...ownerLotIds.map((id) => txn`UPDATE um_rows SET data=${JSON.stringify(updatedOwnerLots.get(id))}::jsonb,updated_at=now()
       WHERE tbl='inventory_lots' AND id=${id} AND deleted=false
         AND EXISTS (SELECT 1 FROM um_rows o WHERE o.tbl='orders' AND o.id=${orderId} AND o.data->>'release_nonce'=${nonce})`),
+    ...(approvedStaffNet30 ? [txn`UPDATE um_rows SET data=data||'{"workflow_state":"ready"}'::jsonb,updated_at=now()
+      WHERE tbl='commerce_orders' AND id=${order.commerce_order_id || ''} AND deleted=false
+        AND data->>'operational_order_id'=${orderId} AND data->>'workflow_state'='waiting_payment'
+        AND EXISTS (SELECT 1 FROM um_rows o WHERE o.tbl='orders' AND o.id=${orderId} AND o.data->>'release_nonce'=${nonce})`] : []),
     txn`INSERT INTO um_rows (tbl,id,data,deleted,updated_at)
       SELECT 'audit_log',${audit.id},${JSON.stringify(audit)}::jsonb,false,now()
       WHERE EXISTS (SELECT 1 FROM um_rows o WHERE o.tbl='orders' AND o.id=${orderId} AND o.data->>'release_nonce'=${nonce})

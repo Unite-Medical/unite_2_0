@@ -133,8 +133,10 @@ export async function syncOrderAccounting(sql, orderId, {getContext = qboAccessC
  let invoice = job.invoice;
  let status = 'synced';
  let lastError = null;
+ let context;
+ let mapping;
  try {
-  const context = await getContext(sql);
+  context = await getContext(sql);
   const order = await get('orders', orderId);
   const customer = await get('commerce_customers', job.commerce_customer_id);
   const settings = await get('accounting_settings', 'qbo') || {};
@@ -142,7 +144,7 @@ export async function syncOrderAccounting(sql, orderId, {getContext = qboAccessC
    AND deleted=false ORDER BY length(id),id`;
   const items = itemRows.map(row => row.data);
   const sameRealm = record => record?.qbo_realm_id === context.realmId;
-  const mapping = {
+  mapping = {
    customer_id: sameRealm(customer) ? customer.qbo_customer_id : null,
    shipping_item_id: settings.realm_id === context.realmId ? settings.shipping_item_id : null,
    tax_code_id: settings.realm_id === context.realmId ? settings.tax_code_id : null,
@@ -187,6 +189,9 @@ export async function syncOrderAccounting(sql, orderId, {getContext = qboAccessC
   const patch = JSON.stringify({
    accounting_status: status, qbo_invoice_id: invoice.id, qbo_invoice_number: invoice.doc_number,
    qbo_invoice_url: invoice.url, ...(status === 'synced' ? {qbo_synced_at: updatedAt} : {}),
+   ...(status === 'synced' && context && mapping?.customer_id ? {
+    qbo_realm_id: context.realmId, qbo_environment: context.environment, qbo_customer_id: String(mapping.customer_id),
+   } : {}),
   });
   await sql`WITH finished AS (
    UPDATE um_rows SET data=${resultJson}::jsonb,updated_at=now() WHERE tbl='accounting_jobs'

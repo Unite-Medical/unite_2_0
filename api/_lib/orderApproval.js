@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { JACOBE_EMAIL } from './launchPolicy.js';
 export const DAMON_APPROVER_EMAIL = 'damon@unitemedical.net';
 export const ORDER_APPROVAL_THRESHOLD = 10000;
 const emailOf=(actor)=>String(actor?.email||'').trim().toLowerCase();
@@ -17,6 +18,15 @@ export function orderApprovalGate(order) {
   if (approval?.status!=='approved'||approval.approver_email!==DAMON_APPROVER_EMAIL||!approval.actor_id||!approval.reason||approval.fingerprint!==orderApprovalFingerprint(order)) return {ok:false,reason:'damon_approval_required'};
   return {ok:true};
 }
+
+export function isDamonApprovedJacobeNet30(order) {
+  return order?.order_source === 'admin'
+    && order.payment_method === 'net30'
+    && String(order.approval?.requested_by || '').trim().toLowerCase() === JACOBE_EMAIL
+    && order.approval.status === 'approved'
+    && order.approval.approver_email === DAMON_APPROVER_EMAIL;
+}
+
 export function planOrderApproval({order,actor,action,reason,now=new Date(),env=process.env}) {
   const highValue=Number(order?.total)>ORDER_APPROVAL_THRESHOLD;
   if(highValue?!(actor?.role==='admin'&&emailOf(actor)===DAMON_APPROVER_EMAIL):!isOrderApprover(actor,env))return {ok:false,reason:highValue?'damon_approval_authority_required':'order_approval_authority_required'};

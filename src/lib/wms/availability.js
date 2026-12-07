@@ -14,6 +14,7 @@
 
 import { db } from '../db.js';
 import { isLotSellable } from './lots.js';
+import { casePackForSku, hasUnreconciledCaseStock, hasVerifiedPackLot, isUniteStock, stockUnitForSku } from './stockUnits.js';
 
 function num(v) { return Number(v) || 0; }
 
@@ -22,30 +23,54 @@ function rows(sku, warehouse_id) {
   const where = { sku };
   if (warehouse_id) where.warehouse_id = warehouse_id;
   return db.list('inventory', { where })
-    .filter((row) => (row.inventory_owner_type || row.owner_type || 'unite') === 'unite'
-      && !(row.inventory_owner_org_id || row.owner_org_id));
+    .filter(isUniteStock);
+}
+
+function caseQuantity(sku, warehouseId, read) {
+  const unit = stockUnitForSku(sku);
+  const pools = rows(unit.sku, warehouseId);
+  const warehouses = new Set(pools.map(row => row.warehouse_id).filter(Boolean));
+  return [...warehouses].reduce((sum, id) => sum
+    + Math.floor(Math.max(0, read(unit.sku, id)) / unit.unitsPerSaleUnit), 0);
 }
 
 /** On-hand units for a sku (summed across warehouses unless one is given). */
 export function onHand(sku, warehouse_id = null) {
+  if (stockUnitForSku(sku).unitsPerSaleUnit > 1) return caseQuantity(sku, warehouse_id, onHand);
   return rows(sku, warehouse_id).reduce((a, r) => a + num(r.on_hand), 0);
 }
 
 /** Reserved (allocated) units for a sku. */
 export function reserved(sku, warehouse_id = null) {
+  if (stockUnitForSku(sku).unitsPerSaleUnit > 1) {
+    return onHand(sku, warehouse_id) - caseQuantity(sku, warehouse_id,
+      (packSku, id) => onHand(packSku, id) - reserved(packSku, id));
+  }
   return rows(sku, warehouse_id).reduce((a, r) => a + num(r.reserved), 0);
 }
 
 /** Available-to-promise = on_hand − reserved. */
 export function availableToPromise(sku, warehouse_id = null) {
+  const pack = casePackForSku(sku);
+  if (pack && hasUnreconciledCaseStock(sku, db.list('inventory'), db.list('lots'))) return 0;
+  if (stockUnitForSku(sku).unitsPerSaleUnit > 1) return caseQuantity(sku, warehouse_id, availableToPromise);
+  if (pack && !warehouse_id) {
+    const warehouses = new Set(rows(sku).map(row => row.warehouse_id));
+    return [...warehouses].reduce((total, id) => total + availableToPromise(sku, id), 0);
+  }
   const base = onHand(sku, warehouse_id) - reserved(sku, warehouse_id);
   const trackedLots = db.list('lots', { where: { product_sku: sku } })
     .filter((lot) => !warehouse_id || lot.warehouse_id === warehouse_id)
     .filter((lot) => (lot.inventory_owner_type || lot.owner_type || 'unite') === 'unite'
       && !(lot.inventory_owner_org_id || lot.owner_org_id));
-  if (!trackedLots.length) return base;
   const held = trackedLots.filter((lot) => !isLotSellable(lot))
     .reduce((sum, lot) => sum + num(lot.qty_remaining), 0);
+  if (pack) {
+    const eligible = trackedLots.filter(lot => isLotSellable(lot) && hasVerifiedPackLot(lot))
+      .reduce((sum, lot) => sum + Math.max(0, num(lot.qty_remaining)), 0);
+    return Math.max(0, Math.min(base - held, eligible - reserved(sku, warehouse_id)));
+  }
+  if (!trackedLots.length) return base;
   return Math.max(0, base - held);
 }
 
@@ -92,6 +117,13 @@ export function stockBySku() {
     cur.reserved += num(r.reserved);
     cur.available = cur.on_hand - cur.reserved;
     m.set(r.sku, cur);
+  }
+  for (const sku of [...m.keys()]) {
+    const pack = casePackForSku(sku);
+    if (!pack) continue;
+    for (const displaySku of [pack.packSku, pack.caseSku]) {
+      m.set(displaySku, { on_hand: onHand(displaySku), reserved: reserved(displaySku), available: availableToPromise(displaySku) });
+    }
   }
   return m;
 }
