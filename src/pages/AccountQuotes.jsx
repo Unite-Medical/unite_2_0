@@ -74,7 +74,7 @@ export function AccountQuotes() {
                             <Link to={`/q/${q.acceptance_token}`} style={{ color: D.plum, fontWeight: 600, textDecoration: 'none' }}>Accept</Link>
                           )}
                           {signingPath === 'email' && (
-                            <span style={{ maxWidth: 176, color: D.ink2, fontSize: 12, lineHeight: 1.4, whiteSpace: 'normal', textWrap: 'pretty' }}>Check your quote email for the secure signing link.</span>
+                            <span style={{ maxWidth: 176, color: D.ink2, fontSize: 12, lineHeight: 1.4, whiteSpace: 'normal', textWrap: 'pretty' }}>Check the quote email for the secure signing link.</span>
                           )}
                           <Link to={`/quotes/${q.id}/print`} style={{ color: D.ink2, textDecoration: 'none' }}>View</Link>
                         </div>
