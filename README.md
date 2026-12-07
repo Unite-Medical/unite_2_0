@@ -62,8 +62,8 @@ The importer:
 1. Maps Shopify product types onto the site's category vocabulary
    (Orthotics, Diagnostics, PPE, Surgical, Supplements).
 2. Copies all product images into `public/images/products/{handle}/`.
-3. Emits a single JS module (`src/data/realCatalog.js`) consumed by
-   `src/lib/seed.js`, `src/lib/imageMap.js`, and `src/data/index.js`.
+3. Emits a single JS module (`src/data/realCatalog.js`) used by the public
+   catalog generator, database seed, image map, and shortage matcher.
 
 After re-running the importer the in-browser DB will reseed automatically
 because `SCHEMA_VERSION` is bumped whenever shape changes.
