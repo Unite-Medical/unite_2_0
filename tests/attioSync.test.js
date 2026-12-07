@@ -406,6 +406,28 @@ test('planAttioSync deduplicates linked admin commerce and operational orders', 
   assert.equal(plan.companies_to_update[0].patch.lifetime_spend, 1000);
 });
 
+test('planAttioSync marks unreconciled historical Shopify orders as payment_review_needed', () => {
+  const plan = planAttioSync({
+    customers: [{ id: 'c1', company: 'Clinic B', email: 'buyer@clinicb.org' }],
+    orders: [{
+      id: 'hist-1',
+      number: '#3125',
+      customer_id: 'c1',
+      historical: true,
+      financial_status: 'paid',
+      fulfillment_status: 'fulfilled',
+      created_at: '2026-11-18T00:00:00Z',
+      total: 400,
+      currency: 'USD',
+      lines: [],
+    }],
+    attioState: { companies: [], people: [], orders: [], products: [] },
+    now: new Date('2026-12-06T00:00:00Z'),
+  });
+
+  assert.equal(plan.orders_to_create[0].values.financial_status, 'payment_review_needed');
+});
+
 test('attio-sync cron handler enforces method, staging guard, auth, and config', async () => {
   const origEnv = { ...process.env };
   try {

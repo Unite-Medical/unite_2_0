@@ -1,4 +1,5 @@
 import { companyKey, domain } from './prospectCrm.js';
+import { commercePaymentStatus } from '../../src/lib/commercePaymentStatus.js';
 
 const ATTIO_API = 'https://api.attio.com/v2';
 const GENERIC_DOMAINS = new Set([
@@ -48,7 +49,10 @@ function dateOnly(value) {
 }
 
 function mapFinancialStatus(order) {
-  const raw = String(order?.financial_status || order?.payment_status || '').toLowerCase();
+  const effective = order?.historical === true
+    ? commercePaymentStatus(order)
+    : (order?.financial_status || order?.payment_status || '');
+  const raw = String(effective).toLowerCase();
   if (VALID_FINANCIAL.has(raw)) return raw;
   if (raw === 'paid' || raw === 'settled') return 'paid';
   if (raw === 'unpaid' || raw === 'pending' || raw === 'terms_approved' || raw === 'open') return 'unpaid';
