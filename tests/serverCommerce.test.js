@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import {
   authorizeCommerceContext,
@@ -49,6 +50,13 @@ test('expired checkout retries preserve the original placement payload and hash'
   const retry = checkoutPlacementRequest({ ...refreshed, attempt: first, blocked: true });
   assert.deepEqual(retry, first);
   assert.equal(orderRequestHash(session, retry), orderRequestHash(session, first));
+});
+
+test('checkout presents a placement replay as resubmission, not a read-only status check', () => {
+  const checkout = readFileSync(new URL('../src/pages/Checkout.jsx', import.meta.url), 'utf8');
+  assert.match(checkout, /onClick=\{place\}[^\n]+placementAttempt\?'Resubmit order'/);
+  assert.match(checkout, /resend the same order/);
+  assert.match(checkout, /show it instead of creating a duplicate/);
 });
 
 test('authoritative pricing applies active contract and quantity rules without trusting browser price', () => {

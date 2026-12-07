@@ -31,7 +31,7 @@ export function Checkout(){
  const blocked=Boolean(issue)&&!placementAttempt;
  const blockingReason=issue==='expired'?'This review expired.':'Prices or order details changed after this review.';
  const actionNote=placementAttempt
-  ? 'We couldn’t confirm whether your order went through. Your details are locked while you check, so we can look up the original order.'
+  ? 'We couldn’t confirm whether your order went through. Your details are locked so you can resend the same order. If we find the original order, we’ll show it instead of creating a duplicate.'
   : blocked?`${blockingReason} Refresh your review before placing your order.`:'';
  const canReview=!reviewLocked&&address&&payment&&po.trim();
  useEffect(()=>{
@@ -67,7 +67,7 @@ export function Checkout(){
    if(expired)setRefreshIssue({review:current,reason:'expired'});
    return;
   }
-  setPending(placementAttempt?'check':'place');setError('');
+  setPending(placementAttempt?'resubmit':'place');setError('');
   try{
    const r=await placeCustomerOrder(payload);
    trackFunnel('order_created');cartStore.clear();
@@ -97,7 +97,7 @@ export function Checkout(){
  </section>
  <section className={selected?'ws-card':undefined}>
   {selected&&<>
-   <h2>3. {blocked?'Review your total':placementAttempt?'Order status':'Place your order'}</h2>
+   <h2>3. {blocked?'Review your total':placementAttempt?'Order submission':'Place your order'}</h2>
    <p>Shipping and handling: {fmt.money(selected.freight)} · Tax: {fmt.money(selected.tax)}{selected.card_surcharge>0&&<> · Card processing fee (3%): {fmt.money(selected.card_surcharge)}</>}</p>
    <p className="ws-count">{issue==='expired'?'Expired total: ':issue?'Previous total: ':''}{fmt.money(selected.total)}</p>
    {!blocked&&!placementAttempt&&selected.total>10000&&<p className="ws-note">This order will wait for Damon’s approval before payment setup and fulfillment.</p>}
@@ -106,7 +106,7 @@ export function Checkout(){
   <div role="alert">{selected&&error&&<div className="ws-error">{error} <Link to="/contact">Ask Unite for help</Link></div>}</div>
   {selected&&(blocked
    ? <button className="ws-button primary" disabled={!canReview} aria-describedby="checkout-action-note" onClick={review}>{pending==='review'?'Refreshing…':'Refresh review'}</button>
-   : <button className="ws-button primary" disabled={busy} aria-describedby={placementAttempt?'checkout-action-note':undefined} onClick={place}>{pending==='check'?'Checking…':pending==='place'?'Submitting…':placementAttempt?'Check order status':payment==='card'?'Place order and pay by card':'Place order'}</button>)}
+   : <button className="ws-button primary" disabled={busy} aria-describedby={placementAttempt?'checkout-action-note':undefined} onClick={place}>{pending==='resubmit'?'Resubmitting…':pending==='place'?'Submitting…':placementAttempt?'Resubmit order':payment==='card'?'Place order and pay by card':'Place order'}</button>)}
  </section>
  </>}</main></>;
 }
