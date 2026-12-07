@@ -199,64 +199,125 @@ export function normalizeAttioProduct(record) {
   };
 }
 
-export function detectCompanySplits(attioCompanies = [], attioPeople = [], customers = []) {
-  const byDomain = new Map();
-  for (const company of attioCompanies) {
-    for (const d of company.domains || []) {
-      const clean = businessDomain(d);
-      if (clean && !byDomain.has(clean)) byDomain.set(clean, company);
-    }
-  }
-  const customerById = new Map(customers.map(c => [String(c.id), c]));
+export function detectCompanySplits(attioCompanies = [], attioPeople = [], customers = [], attioOrders = []) {
+  const personById = new Map();
   const peopleByCompany = new Map();
   for (const person of attioPeople) {
+    if (!person) continue;
+    if (person.record_id) personById.set(person.record_id, person);
     if (!person.company_id) continue;
     const list = peopleByCompany.get(person.company_id) || [];
     list.push(person);
     peopleByCompany.set(person.company_id, list);
   }
 
+  const orderById = new Map();
+  const ordersByCompany = new Map();
+  for (const order of attioOrders) {
+    if (!order) continue;
+    if (order.record_id) orderById.set(order.record_id, order);
+    if (!order.company_id) continue;
+    const list = ordersByCompany.get(order.company_id) || [];
+    list.push(order);
+    ordersByCompany.set(order.company_id, list);
+  }
+
+  const companyOrderCount = company => Math.max(
+    Number(company.order_count || 0),
+    (company.order_ids || []).length,
+    (ordersByCompany.get(company.record_id) || []).length,
+  );
+
+  const companiesByDomain = new Map();
+  for (const company of attioCompanies) {
+    for (const d of company.domains || []) {
+      const clean = businessDomain(d);
+      if (!clean) continue;
+      const list = companiesByDomain.get(clean) || [];
+      if (!list.some(c => c.record_id === company.record_id)) list.push(company);
+      companiesByDomain.set(clean, list);
+    }
+  }
+  const byDomain = new Map();
+  for (const [clean, list] of companiesByDomain.entries()) {
+    list.sort((a, b) =>
+      companyOrderCount(b) - companyOrderCount(a)
+      || (b.unite_customer_ids || []).length - (a.unite_customer_ids || []).length
+      || String(a.record_id || '').localeCompare(String(b.record_id || '')),
+    );
+    byDomain.set(clean, list[0]);
+  }
+
+  const customerById = new Map(customers.map(c => [String(c.id), c]));
+  const sortedCompanies = [...attioCompanies].sort((a, b) =>
+    String(a.record_id || '').localeCompare(String(b.record_id || '')),
+  );
+
   const splits = [];
-  const seenPairs = new Set();
-  for (const source of attioCompanies) {
-    if ((source.domains || []).length > 0) continue;
-    const hasActivity = source.order_count > 0 || source.unite_customer_ids.length > 0 || source.order_ids.length > 0;
+  for (const source of sortedCompanies) {
+    if ((source.domains || []).some(d => Boolean(businessDomain(d)))) continue;
+    const sourceOrderCount = companyOrderCount(source);
+    const hasActivity = sourceOrderCount > 0 || (source.unite_customer_ids || []).length > 0;
     if (!hasActivity) continue;
 
     const emails = new Set();
-    for (const person of peopleByCompany.get(source.record_id) || []) {
-      for (const email of person.emails || []) emails.add(email);
+    const addPersonEmails = person => {
+      for (const email of person?.emails || []) {
+        const clean = String(email || '').trim().toLowerCase();
+        if (clean) emails.add(clean);
+      }
+    };
+    for (const person of peopleByCompany.get(source.record_id) || []) addPersonEmails(person);
+    for (const pid of source.team_ids || []) addPersonEmails(personById.get(pid));
+    for (const order of ordersByCompany.get(source.record_id) || []) {
+      if (order.buyer_id) addPersonEmails(personById.get(order.buyer_id));
+    }
+    for (const oid of source.order_ids || []) {
+      const order = orderById.get(oid);
+      if (order?.buyer_id) addPersonEmails(personById.get(order.buyer_id));
     }
     for (const cid of source.unite_customer_ids || []) {
       const cust = customerById.get(cid);
-      if (cust?.email) emails.add(String(cust.email).toLowerCase());
+      if (cust?.email) emails.add(String(cust.email).trim().toLowerCase());
     }
 
-    for (const email of emails) {
-      const d = businessDomain(email);
-      if (!d) continue;
+    const sortedEmails = [...emails].sort();
+    const businessDomains = [...new Set(sortedEmails.map(e => businessDomain(e)).filter(Boolean))].sort();
+    if (!businessDomains.length) continue;
+
+    const matchedTargets = new Map();
+    let hasUnmatchedDomain = false;
+    for (const d of businessDomains) {
       const target = byDomain.get(d);
-      if (!target || target.record_id === source.record_id) continue;
-      const pairKey = `${source.record_id}->${target.record_id}`;
-      if (seenPairs.has(pairKey)) continue;
-      seenPairs.add(pairKey);
-      splits.push({
-        source_record_id: source.record_id,
-        source_name: source.name,
-        source_unite_company_key: source.unite_company_key,
-        source_order_count: source.order_count || source.order_ids.length,
-        source_unite_customer_ids: [...source.unite_customer_ids],
-        target_record_id: target.record_id,
-        target_name: target.name,
-        target_domain: d,
-        target_order_count: target.order_count || target.order_ids.length,
-        target_account_health: target.account_health || '',
-        buyer_emails: [...emails].filter(e => businessDomain(e) === d),
-        recommended_action: 'merge_source_into_target',
-      });
+      if (!target || target.record_id === source.record_id) {
+        hasUnmatchedDomain = true;
+        break;
+      }
+      if (!matchedTargets.has(target.record_id)) matchedTargets.set(target.record_id, { target, domain: d });
     }
+    if (hasUnmatchedDomain || matchedTargets.size !== 1) continue;
+
+    const { target, domain: targetDomain } = [...matchedTargets.values()][0];
+    splits.push({
+      source_record_id: source.record_id,
+      source_name: source.name,
+      source_unite_company_key: source.unite_company_key,
+      source_order_count: sourceOrderCount,
+      source_unite_customer_ids: [...(source.unite_customer_ids || [])].sort(),
+      target_record_id: target.record_id,
+      target_name: target.name,
+      target_domain: targetDomain,
+      target_order_count: companyOrderCount(target),
+      target_account_health: target.account_health || '',
+      buyer_emails: sortedEmails.filter(e => businessDomains.includes(businessDomain(e))),
+      recommended_action: 'merge_source_into_target',
+    });
   }
-  return splits;
+
+  return splits.sort((a, b) =>
+    String(a.source_record_id).localeCompare(String(b.source_record_id))
+    || String(a.target_record_id).localeCompare(String(b.target_record_id)),
+  );
 }
 
 export function computeRollups(orders, now = new Date()) {
@@ -540,7 +601,7 @@ export function planAttioSync({
     normalizedOrders.push(norm);
   }
 
-  const companySplits = detectCompanySplits(attioCompanies, attioPeople, customers);
+  const companySplits = detectCompanySplits(attioCompanies, attioPeople, customers, attioOrders);
 
   const companiesToCreate = new Map();
   const peopleToCreate = new Map();
@@ -705,10 +766,10 @@ export function planAttioSync({
   };
 }
 
-async function attioRequest(path, { method = 'GET', body, fetcher = fetch, dryRun = false } = {}) {
+async function attioRequest(path, { method = 'GET', body, fetcher = fetch, dryRun = true } = {}) {
   if (!process.env.ATTIO_API_KEY) throw new Error('ATTIO_API_KEY is not configured.');
   const isRead = method === 'GET' || (method === 'POST' && path.endsWith('/records/query'));
-  if (dryRun && !isRead) {
+  if (!isRead && (dryRun || process.env.ATTIO_SYNC_ENABLED !== 'true')) {
     throw new Error(`Dry-run guard blocked mutating Attio request: ${method} ${path}`);
   }
   const response = await fetcher(ATTIO_API + path, {
@@ -760,12 +821,15 @@ async function loadTable(sql, table) {
 }
 
 export async function syncUniteToAttio(sql, {
-  dryRun = false,
+  dryRun = true,
   fetcher = fetch,
   limit = 100,
   companyAliases = {},
   now = new Date(),
 } = {}) {
+  const liveEnabled = process.env.ATTIO_SYNC_ENABLED === 'true';
+  const effectiveDryRun = dryRun !== false || !liveEnabled;
+
   const [customers, orders, portalOrders, orderItems, organizations, profiles, attioState] = await Promise.all([
     loadTable(sql, 'commerce_customers'),
     loadTable(sql, 'commerce_orders'),
@@ -781,10 +845,11 @@ export async function syncUniteToAttio(sql, {
     attioState, companyAliases, now,
   });
 
-  if (dryRun) {
+  if (effectiveDryRun) {
     return {
       ok: true,
       dry_run: true,
+      ...(!liveEnabled ? { dry_run_reason: 'ATTIO_SYNC_ENABLED_not_true' } : {}),
       counts: plan.counts,
       company_splits: plan.company_splits,
       sample_orders_to_create: plan.orders_to_create.slice(0, 20).map(o => ({
@@ -818,7 +883,7 @@ export async function syncUniteToAttio(sql, {
     if (budget <= 0) break;
     budget -= 1;
     try {
-      const res = await attioRequest('/objects/companies/records', { method: 'POST', body: { data: { values: item.values } }, fetcher });
+      const res = await attioRequest('/objects/companies/records', { method: 'POST', body: { data: { values: item.values } }, fetcher, dryRun: false });
       const id = res?.data?.id?.record_id || '';
       if (id) createdCompanyIds.set(`new:${item.key}`, id);
       applied.companies_created += 1;
@@ -836,7 +901,7 @@ export async function syncUniteToAttio(sql, {
         ? createdCompanyIds.get(item.company_ref)
         : item.company_ref;
       if (resolvedCompany) values.company = { target_object: 'companies', target_record_id: resolvedCompany };
-      const res = await attioRequest('/objects/people/records', { method: 'POST', body: { data: { values } }, fetcher });
+      const res = await attioRequest('/objects/people/records', { method: 'POST', body: { data: { values } }, fetcher, dryRun: false });
       const id = res?.data?.id?.record_id || '';
       if (id) createdPersonIds.set(`new_person:${item.key}`, id);
       applied.people_created += 1;
@@ -856,7 +921,7 @@ export async function syncUniteToAttio(sql, {
       if (item.buyer_ref?.startsWith('new_person:') && createdPersonIds.has(item.buyer_ref)) {
         values.buyer = { target_object: 'people', target_record_id: createdPersonIds.get(item.buyer_ref) };
       }
-      await attioRequest('/objects/orders/records', { method: 'POST', body: { data: { values } }, fetcher });
+      await attioRequest('/objects/orders/records', { method: 'POST', body: { data: { values } }, fetcher, dryRun: false });
       applied.orders_created += 1;
     } catch (err) {
       errors.push({ kind: 'order_create', unite_order_id: item.unite_order_id, error: err.message });
@@ -867,7 +932,7 @@ export async function syncUniteToAttio(sql, {
     if (budget <= 0) break;
     budget -= 1;
     try {
-      await attioRequest(`/objects/orders/records/${item.record_id}`, { method: 'PATCH', body: { data: { values: item.patch } }, fetcher });
+      await attioRequest(`/objects/orders/records/${item.record_id}`, { method: 'PATCH', body: { data: { values: item.patch } }, fetcher, dryRun: false });
       applied.orders_updated += 1;
     } catch (err) {
       errors.push({ kind: 'order_update', record_id: item.record_id, error: err.message });
@@ -878,7 +943,7 @@ export async function syncUniteToAttio(sql, {
     if (budget <= 0) break;
     budget -= 1;
     try {
-      await attioRequest(`/objects/companies/records/${item.record_id}`, { method: 'PATCH', body: { data: { values: item.patch } }, fetcher });
+      await attioRequest(`/objects/companies/records/${item.record_id}`, { method: 'PATCH', body: { data: { values: item.patch } }, fetcher, dryRun: false });
       applied.companies_updated += 1;
     } catch (err) {
       errors.push({ kind: 'company_update', record_id: item.record_id, error: err.message });

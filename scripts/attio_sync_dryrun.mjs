@@ -27,7 +27,7 @@ async function main() {
   const companies = attioState.companies.map(normalizeAttioCompany);
   const people = attioState.people.map(normalizeAttioPerson);
   const orders = attioState.orders.map(normalizeAttioOrder);
-  const splits = detectCompanySplits(companies, people, []);
+  const splits = detectCompanySplits(companies, people, [], orders);
   const ordersWithPo = orders.filter(o => Boolean(o.po_number)).length;
   const shopifyOrders = orders
     .filter(o => /^#\d+$/.test(o.order_number))

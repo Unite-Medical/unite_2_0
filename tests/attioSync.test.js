@@ -346,6 +346,178 @@ test('syncUniteToAttio in dryRun mode makes zero mutating HTTP requests', async 
   }
 });
 
+test('syncUniteToAttio defaults to dryRun and blocks writes when ATTIO_SYNC_ENABLED is not true', async () => {
+  const prevKey = process.env.ATTIO_API_KEY;
+  const prevEnabled = process.env.ATTIO_SYNC_ENABLED;
+  process.env.ATTIO_API_KEY = 'test-key';
+  const calls = [];
+  const fakeSql = async (strings, table) => {
+    if (table === 'commerce_customers') return [{ data: { id: 'c1', company: 'Test Org', email: 'buyer@testorg.com' } }];
+    if (table === 'commerce_orders') {
+      return [{
+        data: {
+          id: 'o99',
+          number: '#3200',
+          customer_id: 'c1',
+          created_at: '2026-11-20T00:00:00Z',
+          total: 250,
+          po_number: 'PO-555',
+          financial_status: 'paid',
+          fulfillment_status: 'fulfilled',
+          lines: [],
+        },
+      }];
+    }
+    return [];
+  };
+  const fakeFetcher = async (url, opts) => {
+    calls.push({ url, method: opts.method });
+    if (url.endsWith('/records/query')) return { ok: true, status: 200, json: async () => ({ data: [] }) };
+    return { ok: true, status: 200, json: async () => ({ data: { id: { record_id: 'new-1' } } }) };
+  };
+
+  try {
+    // 1. Omitting dryRun with ATTIO_SYNC_ENABLED unset stays read-only
+    delete process.env.ATTIO_SYNC_ENABLED;
+    let result = await syncUniteToAttio(fakeSql, { fetcher: fakeFetcher });
+    assert.equal(result.dry_run, true);
+    assert.equal(result.dry_run_reason, 'ATTIO_SYNC_ENABLED_not_true');
+    assert.ok(calls.every(c => c.url.endsWith('/records/query') && c.method === 'POST'));
+
+    // 2. Explicit dryRun: false with ATTIO_SYNC_ENABLED unset / 'false' / '1' stays read-only
+    for (const val of [undefined, 'false', '1']) {
+      calls.length = 0;
+      if (val === undefined) delete process.env.ATTIO_SYNC_ENABLED;
+      else process.env.ATTIO_SYNC_ENABLED = val;
+      result = await syncUniteToAttio(fakeSql, { dryRun: false, fetcher: fakeFetcher });
+      assert.equal(result.dry_run, true);
+      assert.equal(result.dry_run_reason, 'ATTIO_SYNC_ENABLED_not_true');
+      assert.ok(calls.every(c => c.url.endsWith('/records/query') && c.method === 'POST'));
+    }
+
+    // 3. Omitting dryRun even with ATTIO_SYNC_ENABLED='true' still defaults to dryRun: true
+    calls.length = 0;
+    process.env.ATTIO_SYNC_ENABLED = 'true';
+    result = await syncUniteToAttio(fakeSql, { fetcher: fakeFetcher });
+    assert.equal(result.dry_run, true);
+    assert.ok(calls.every(c => c.url.endsWith('/records/query') && c.method === 'POST'));
+
+    // 4. Explicit dryRun: false WITH ATTIO_SYNC_ENABLED='true' performs writes
+    calls.length = 0;
+    const writeFetcher = async (url, opts) => {
+      calls.push({ url, method: opts.method });
+      if (url.endsWith('/records/query')) return { ok: true, status: 200, json: async () => ({ data: [] }) };
+      return { ok: true, status: 200, json: async () => ({ data: { id: { record_id: 'created-1' } } }) };
+    };
+    result = await syncUniteToAttio(fakeSql, { dryRun: false, fetcher: writeFetcher });
+    assert.equal(result.dry_run, false);
+    assert.equal(result.ok, true);
+    assert.ok(calls.some(c => !c.url.endsWith('/records/query') && c.method === 'POST'));
+  } finally {
+    if (prevKey === undefined) delete process.env.ATTIO_API_KEY;
+    else process.env.ATTIO_API_KEY = prevKey;
+    if (prevEnabled === undefined) delete process.env.ATTIO_SYNC_ENABLED;
+    else process.env.ATTIO_SYNC_ENABLED = prevEnabled;
+  }
+});
+
+test('detectCompanySplits is order-independent on duplicate-domain targets, avoids multi-domain false positives, and detects order-only buyer links', () => {
+  // 1. Order-independent target selection when two companies share a domain
+  const dupTargetA = {
+    record_id: 'target-b',
+    name: 'Wellstar Main',
+    domains: ['wellstar.org'],
+    unite_company_key: '',
+    unite_customer_ids: ['cust-main'],
+    order_count: 5,
+    order_ids: [],
+    account_health: 'Active',
+  };
+  const dupTargetB = {
+    record_id: 'target-a',
+    name: 'Wellstar Empty Duplicate',
+    domains: ['wellstar.org'],
+    unite_company_key: '',
+    unite_customer_ids: [],
+    order_count: 0,
+    order_ids: [],
+    account_health: 'Never ordered',
+  };
+  const source = {
+    record_id: 'source-1',
+    name: 'Receiving Warehouse',
+    domains: [],
+    unite_company_key: 'receiving warehouse',
+    unite_customer_ids: ['7045113741478'],
+    order_count: 3,
+    order_ids: [],
+  };
+  const people = [{ record_id: 'p-1', company_id: 'source-1', emails: ['andre.derilus@wellstar.org'] }];
+
+  const forward = detectCompanySplits([dupTargetB, dupTargetA, source], people, []);
+  const reversed = detectCompanySplits([source, dupTargetA, dupTargetB], people, []);
+  assert.deepEqual(forward, reversed);
+  assert.equal(forward.length, 1);
+  assert.equal(forward[0].target_record_id, 'target-b');
+
+  // 2. No false-positive or conflicting merge flags on multi-domain / shared-contact companies
+  const multiSource = {
+    record_id: 'source-multi',
+    name: 'Shared Warehouse',
+    domains: [],
+    unite_company_key: 'shared warehouse',
+    unite_customer_ids: ['cust-multi'],
+    order_count: 2,
+    order_ids: [],
+  };
+  const otherTarget = {
+    record_id: 'target-other',
+    name: 'Other Health',
+    domains: ['otherhealth.org'],
+    unite_company_key: '',
+    unite_customer_ids: [],
+    order_count: 1,
+    order_ids: [],
+  };
+  const conflictPeople = [
+    { record_id: 'p-a', company_id: 'source-multi', emails: ['a@wellstar.org'] },
+    { record_id: 'p-b', company_id: 'source-multi', emails: ['b@otherhealth.org'] },
+  ];
+  assert.deepEqual(
+    detectCompanySplits([dupTargetA, otherTarget, multiSource], conflictPeople, []),
+    [],
+  );
+
+  // Also reject when one contact matches a target domain and another has an unmatched business domain
+  const mixedPeople = [
+    { record_id: 'p-a', company_id: 'source-multi', emails: ['a@wellstar.org'] },
+    { record_id: 'p-c', company_id: 'source-multi', emails: ['c@unmatched-distributor.com'] },
+  ];
+  assert.deepEqual(
+    detectCompanySplits([dupTargetA, multiSource], mixedPeople, []),
+    [],
+  );
+
+  // 3. Detects split when buyer link exists ONLY on attioOrders (person.company_id is empty)
+  const orderOnlySource = {
+    record_id: 'source-order-only',
+    name: 'Wellstar Dock 4',
+    domains: [],
+    unite_company_key: 'wellstar dock 4',
+    unite_customer_ids: [],
+    order_count: 0,
+    order_ids: [],
+  };
+  const unlinkedBuyer = { record_id: 'p-order-buyer', company_id: '', emails: ['dock@wellstar.org'] };
+  const attioOrders = [{ record_id: 'ord-1', company_id: 'source-order-only', buyer_id: 'p-order-buyer' }];
+  const orderSplits = detectCompanySplits([dupTargetA, orderOnlySource], [unlinkedBuyer], [], attioOrders);
+  assert.equal(orderSplits.length, 1);
+  assert.equal(orderSplits[0].source_record_id, 'source-order-only');
+  assert.equal(orderSplits[0].target_record_id, 'target-b');
+  assert.equal(orderSplits[0].source_order_count, 1);
+  assert.deepEqual(orderSplits[0].buyer_emails, ['dock@wellstar.org']);
+});
+
 test('computeRollups classifies health and lifecycle stages', () => {
   const active = computeRollups(
     [
