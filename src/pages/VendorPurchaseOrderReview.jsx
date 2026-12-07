@@ -128,7 +128,7 @@ export function VendorPurchaseOrderReview() {
   if (status === 'not_found' || !po) return <Shell><h1 style={title}>Purchase order link not found</h1><p style={{ color: D.ink2 }}>The link is invalid or has been revoked. Contact <a href="mailto:suppliers@unitemedical.net">suppliers@unitemedical.net</a>.</p></Shell>;
 
   const responded = po.vendor_response && po.vendor_response !== 'pending';
-  const dropShip = po.po_type === 'drop_ship';
+  const dropShip = po.po_type === 'drop_ship' || Boolean(po.tracking_requested);
   return (
     <Shell>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 20, flexWrap: 'wrap', alignItems: 'start' }}>
@@ -201,8 +201,13 @@ function DropShipPanel({ po, id, token, onSaved }) {
   }
   const slipUrl = `/api/vendor/purchase-orders/review?po_id=${encodeURIComponent(id)}&token=${encodeURIComponent(token)}&document=packing_slip`;
   return (
-    <section aria-label="Blind drop-ship instructions and tracking" style={{ marginTop: 24, display: 'grid', gap: 16 }}>
-      <div style={{ padding: 18, border: `2px solid ${D.plum}`, borderRadius: 10, background: D.card }}>
+    <section aria-label={po.destination === 'warehouse' ? 'Tracking' : 'Blind drop-ship instructions and tracking'} style={{ marginTop: 24, display: 'grid', gap: 16 }}>
+      {po.destination === 'warehouse' ? (
+        <div style={{ padding: 18, border: `2px solid ${D.plum}`, borderRadius: 10, background: D.card }}>
+          <h2 style={{ fontSize: 18, margin: '0 0 8px' }}>Ship to our warehouse</h2>
+          <p style={{ margin: 0, lineHeight: 1.6 }}>Ship to the Unite Medical warehouse address below and put the PO number on the packing list.</p>
+        </div>
+      ) : <div style={{ padding: 18, border: `2px solid ${D.plum}`, borderRadius: 10, background: D.card }}>
         <h2 style={{ fontSize: 18, margin: '0 0 8px' }}>Blind drop-ship order</h2>
         <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.6 }}>
           <li>Ship directly to the address below.</li>
@@ -210,7 +215,7 @@ function DropShipPanel({ po, id, token, onSaved }) {
           <li>Do not include your invoice, pricing, or company paperwork.</li>
         </ul>
         <a href={slipUrl} style={{ ...primary, display: 'inline-block', marginTop: 14, textDecoration: 'none' }}>Download packing slip (PDF)</a>
-      </div>
+      </div>}
       <form onSubmit={submit} style={{ padding: 20, border: `1px solid ${D.line}`, borderRadius: 10, background: D.card }}>
         <h2 style={{ fontSize: 18, margin: '0 0 4px' }}>Enter tracking</h2>
         <p style={{ margin: '0 0 14px', color: D.ink2, fontSize: 13 }}>Add each tracking number as it’s available, including the master tracking or PRO number for multi-box or freight shipments. Come back to this link to add more.</p>

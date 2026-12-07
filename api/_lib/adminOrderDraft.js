@@ -3,6 +3,7 @@ import {reviewedSalesShipping} from '../../src/lib/salesOrderShipping.js';
 import {calculateSalesLinePrice} from '../../src/lib/salesOrderPricing.js';
 import {resolveSchedulePrice} from './commerceWorkspace.js';
 import {canSetCustomerOrderPrice} from './orderPricingAuthority.js';
+import {planInStockAutoApproval} from './orderApproval.js';
 const amount=(value,name)=>{const n=Number(value);if(!Number.isFinite(n)||n<0||n>100000000)throw new Error('Enter a valid '+name+'.');return Math.round(n*100)/100;};
 const text=(value,max=2000)=>String(value||'').trim().slice(0,max);
 export function normalizeAdminDraft({input,customer,products=[],schedules=[],actor,existing=null,now=new Date(),allowPricingReview=false}){
@@ -48,7 +49,7 @@ export function draftSubmissionIssues(draft,customer){
  if(/^net/.test(draft.payment_method)&&(customer?.credit_limit==null||draft.total>Number(customer.credit_limit)))issues.push('Confirm a sufficient credit limit before using payment terms.');
  return issues;
 }
-export function planAdminOrderSubmission(draft,customer,actor,now=new Date()){
+export function planAdminOrderSubmission(draft,customer,actor,now=new Date(),{autoApprove=false,approvalPolicy,approvalReason='',shipmentPlan=null}={}){
  const issues=draftSubmissionIssues(draft,customer);if(issues.length)throw new Error(issues.join(' '));
  const id='UM-'+draft.id,at=now.toISOString(),terms=/^net/.test(draft.payment_method),customerId=customer.organization_id||customer.org_id||customer.id;
  const order={id,commerce_order_id:draft.id,source_order_number:'UM-'+draft.id.slice(0,8).toUpperCase(),customer_id:customerId,commerce_customer_id:customer.id,customer_name:customer.company||customer.name,contact_email:customer.email,contact_phone:customer.phone,order_source:'admin',status:'pending_approval',approval:{status:'pending',requested_by:actor.email||null,requested_by_name:actor.name||null,requested_at:at},payment_status:'unpaid',payment_method:draft.payment_method==='due_on_receipt'?'ach':draft.payment_method,payment_terms:draft.payment_terms,subtotal:draft.subtotal,freight:draft.shipping,shipping_cost:draft.shipping,tax:draft.tax,total:draft.total,currency:'USD',totals_verified:true,tax_basis:{source:customer.tax_exempt?'customer_exemption':'staff_review',note:draft.tax_note,reviewed_by:actor.user_id},tax_exempt:customer.tax_exempt===true,ship_to_address_id:'order-'+draft.id,shipping_address:draft.shipping_address,billing_address:draft.billing_address,ship_to:{...draft.shipping_address,state:draft.shipping_address.province},ship_method:null,shipping_description:draft.shipping_name,shipping_selection:{kind:draft.shipping_kind||'manual',source:'staff_review',note:draft.shipping_note||''},po_number:draft.po_number,fulfillment_mode:draft.fulfillment_mode==='vendor_drop_ship'?'vendor_drop_ship':null,notes:draft.notes,tags:draft.tags,fulfillment_revision:0,accounting_status:'awaiting_approval',credit_terms_requested:terms,created_at:at,placed_at:at,created_by:actor.user_id};
@@ -57,5 +58,12 @@ export function planAdminOrderSubmission(draft,customer,actor,now=new Date()){
  const job={id:'qbo-invoice-'+id,order_id:id,invoice_id:invoice.id,commerce_order_id:draft.id,source_order_number:'UM-'+draft.id.slice(0,8).toUpperCase(),customer_id:customerId,commerce_customer_id:customer.id,kind:'qbo_invoice',status:'awaiting_approval',attempts:0,created_at:at,updated_at:at};
  const source={...draft,draft:false,operational_order_id:id,number:'UM-'+draft.id.slice(0,8).toUpperCase(),workflow_state:'awaiting_approval',accounting_status:'awaiting_approval',submitted_at:at,events:[...draft.events,{id:crypto.randomUUID(),at,actor:actor.email,text:'Submitted for approval. Nothing goes to QuickBooks, payment or shipping until Damon or Ashley approves.'}]};
  const address={...draft.shipping_address,id:order.ship_to_address_id,org_id:customerId,customer_id:customerId,line1:draft.shipping_address.address1,line2:draft.shipping_address.address2,state:draft.shipping_address.province,created_at:at};
+ if(autoApprove){
+  order.status='payment_pending';order.accounting_status='queued';order.approval=planInStockAutoApproval(order,actor,{reason:approvalReason,policy:approvalPolicy,now});
+  if(shipmentPlan){order.shipment_plan=shipmentPlan;order.shipping_plan_revision=1;}
+  invoice.status='open';invoice.accounting_status='queued';job.status='queued';
+  source.workflow_state='waiting_payment';source.accounting_status='queued';
+  source.events[source.events.length-1].text=approvalReason||'Created. Every item is in warehouse stock, so it went straight to accounting, payment and the warehouse.';
+ }
  return {order,items,invoice,job,source,address};
 }
