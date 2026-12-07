@@ -29,9 +29,35 @@ import { qbo } from './qbo.js';
 import { API_BASE, env, fetchJson, realOrStub } from './_http.js';
 
 const STRIPE_BASE = 'https://api.stripe.com/v1';
+const LIVE_STRIPE_KEY_RE = /^(?:sk|rk)_live/i;
+
+function isTestRuntime() {
+  const proc = globalThis.process;
+  if (!proc) return false;
+  const procEnv = proc.env || {};
+  if (procEnv.NODE_ENV === 'test') return true;
+  if (procEnv.NODE_TEST_CONTEXT) return true;
+  if (procEnv.VITEST || procEnv.JEST_WORKER_ID) return true;
+  if (Array.isArray(proc.execArgv) && proc.execArgv.some((arg) => arg === '--test' || arg.startsWith('--test-'))) {
+    return true;
+  }
+  const entry = Array.isArray(proc.argv) ? proc.argv[1] || '' : '';
+  if (/\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(entry)) return true;
+  return false;
+}
+
+function assertNotLiveKeyUnderTest(key = env('STRIPE_SECRET_KEY')) {
+  if (isTestRuntime() && LIVE_STRIPE_KEY_RE.test(String(key || '').trim())) {
+    throw new Error(
+      'Refusing to use a live Stripe key (sk_live/rk_live) while running under test; mock Stripe or use a test key.'
+    );
+  }
+}
 
 function isConfigured() {
-  return Boolean(env('STRIPE_SECRET_KEY'));
+  const key = env('STRIPE_SECRET_KEY');
+  assertNotLiveKeyUnderTest(key);
+  return Boolean(key);
 }
 
 function viaBackendProxy() {
@@ -58,6 +84,8 @@ function encodeForm(obj, prefix = '') {
 }
 
 async function callStripe({ method = 'POST', path, body }) {
+  const key = env('STRIPE_SECRET_KEY');
+  assertNotLiveKeyUnderTest(key);
   if (viaBackendProxy()) {
     return fetchJson(`${API_BASE}/proxy/stripe${path}`, {
       method,
@@ -68,7 +96,7 @@ async function callStripe({ method = 'POST', path, body }) {
   return fetchJson(`${STRIPE_BASE}${path}`, {
     method,
     headers: {
-      Authorization: `Bearer ${env('STRIPE_SECRET_KEY')}`,
+      Authorization: `Bearer ${key}`,
       'Content-Type': 'application/x-www-form-urlencoded',
     },
     body: body ? encodeForm(body) : undefined,

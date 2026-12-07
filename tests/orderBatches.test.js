@@ -1,13 +1,76 @@
-import { test } from 'node:test';
+import { afterEach, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { db } from '../src/lib/db.js';
+import { stripe } from '../src/lib/external/stripe.js';
 import {
   planFulfillableBatch,
   nextSuborderId,
   createBackorderSuborder,
 } from '../src/lib/orderBatches.js';
 import { confirmShipmentHandoff, fulfillBackorders, runFulfillment } from '../src/lib/fulfillment.js';
+
+let stripeSeq = 0;
+
+beforeEach(() => {
+  mock.method(stripe, 'upsertCustomer', async ({ org }) => ({
+    id: `cus_mock_${org.id}`,
+    email: org.billing_email || null,
+    stub: true,
+  }));
+  mock.method(stripe, 'createInvoice', async ({ order_id, line_items = [], terms = 'net30' }) => {
+    const amount = line_items.reduce((sum, li) => sum + (li.unit_price * li.qty), 0);
+    return db.upsert('stripe_invoices', {
+      id: `sinv_${order_id}`,
+      order_id,
+      stripe_invoice_id: `in_mock_${++stripeSeq}`,
+      hosted_invoice_url: null,
+      amount,
+      balance: amount,
+      terms,
+      status: 'open',
+      due_date: new Date().toISOString().slice(0, 10),
+      issued_at: new Date().toISOString(),
+      stub: true,
+    });
+  });
+  mock.method(stripe, 'createPaymentIntent', async ({ amount, currency = 'usd', metadata = {} }) => {
+    const id = `pi_mock_${++stripeSeq}`;
+    return db.insert('stripe_payments', {
+      id,
+      stripe_pi_id: id,
+      amount,
+      currency,
+      metadata,
+      status: 'requires_payment_method',
+    });
+  });
+  mock.method(stripe, 'confirmPaymentIntent', async (stripe_pi_id) => {
+    const mirror = db.list('stripe_payments', { where: { stripe_pi_id } })[0];
+    if (mirror) db.update('stripe_payments', mirror.id, { status: 'succeeded', confirmed_at: new Date().toISOString() });
+    return { id: stripe_pi_id, status: 'succeeded', stub: true };
+  });
+  mock.method(stripe, 'createConnectedAccount', async ({ rep }) => ({
+    id: `acct_mock_${rep.id}`,
+    email: rep.email,
+    stub: true,
+  }));
+  mock.method(stripe, 'createAccountLink', async ({ stripe_account_id }) => ({
+    url: `https://connect.stripe.com/setup/e/mock/${stripe_account_id}`,
+    stub: true,
+  }));
+  mock.method(stripe, 'createTransfer', async ({ stripe_account_id, amount, currency = 'usd' }) => ({
+    id: `tr_mock_${++stripeSeq}`,
+    amount,
+    currency,
+    destination: stripe_account_id,
+    stub: true,
+  }));
+});
+
+afterEach(() => {
+  mock.restoreAll();
+});
 
 test('initial fulfillment charges only available quantities and current shipment freight', () => {
   const plan = planFulfillableBatch({
