@@ -941,6 +941,10 @@
       "schedule": "*/5 * * * *"
     },
     {
+      "path": "/api/internal/drop-ship-follow-up",
+      "schedule": "15 * * * *"
+    },
+    {
       "path": "/api/internal/attio-sync",
       "schedule": "0 * * * *"
     }
@@ -983,6 +987,14 @@
     },
     "api/qbo/receiving-import.js": {
       "maxDuration": 60
+    },
+    "api/admin/drop-ship.js": {
+      "maxDuration": 60,
+      "includeFiles": "node_modules/pdfkit/js/data/*"
+    },
+    "api/vendor/purchase-orders/review.js": {
+      "maxDuration": 60,
+      "includeFiles": "node_modules/pdfkit/js/data/*"
     },
     "api/internal/attio-sync.js": {
       "maxDuration": 60

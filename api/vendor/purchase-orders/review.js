@@ -1,16 +1,18 @@
 import crypto from 'node:crypto';
 import { neon } from '@neondatabase/serverless';
 import { logEvent, readRawBody, safeEqual, sendJson } from '../../_lib/http.js';
+import { hashVendorReviewToken } from '../../_lib/vendorPoLinks.js';
+import { isDropShipPo, packingSlipView, sanitizeDropShipPoForVendor } from '../../_lib/dropShip.js';
+import { renderPackingSlipPdf } from '../../_lib/dropShipPackingSlip.js';
+import { recordDropShipTracking } from '../../_lib/dropShipStore.js';
+
+export { hashVendorReviewToken };
 
 const ACTIONS = new Set(['acknowledge', 'request_changes', 'cannot_fulfill']);
 
-export function hashVendorReviewToken(token, poId, revision = 1) {
-  return crypto.createHash('sha256').update(`${poId}:${revision}:${token}`).digest('hex');
-}
-
 export function authorizeVendorPurchaseOrder(po, token) {
   const given = String(token || '');
-  if (!po || !given || po.status !== 'sent') return false;
+  if (!po || !given || !(po.status === 'sent' || (isDropShipPo(po) && po.status === 'shipped'))) return false;
   const revision = Number(po.vendor_review_revision || po.revision || 1);
   if (Number(po.revision || 1) !== revision) return false;
   if (po.vendor_review_token_hash) {
@@ -20,6 +22,7 @@ export function authorizeVendorPurchaseOrder(po, token) {
 }
 
 export function sanitizePurchaseOrderForVendor(po = {}) {
+  if (isDropShipPo(po)) return sanitizeDropShipPoForVendor(po);
   return {
     id: po.id,
     vendor_name: po.vendor_name || null,
@@ -91,6 +94,11 @@ function client() {
   return process.env.DATABASE_URL ? neon(process.env.DATABASE_URL) : null;
 }
 
+async function findRow(sql, table, id) {
+  const rows = await sql`SELECT data FROM um_rows WHERE tbl=${table} AND id=${String(id)} AND deleted=false LIMIT 1`;
+  return rows[0]?.data || null;
+}
+
 async function findPurchaseOrder(sql, poId) {
   const rows = await sql`
     SELECT data FROM um_rows
@@ -121,7 +129,24 @@ export default async function handler(req, res) {
     if (!authorizeVendorPurchaseOrder(po, token)) return sendJson(res, 404, { error: 'not_found' });
 
     if (req.method === 'GET') {
+      if (isDropShipPo(po) && req.query?.document === 'packing_slip') {
+        const order = po.order_id ? await findRow(sql, 'orders', po.order_id) : null;
+        const pdf = await renderPackingSlipPdf(packingSlipView(po, { order: order || {} }));
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `attachment; filename="packing-slip-${String(po.qbo?.doc_number || po.doc_number).replace(/[^\w-]/g, '')}.pdf"`);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        return res.end(pdf);
+      }
       return sendJson(res, 200, { purchase_order: sanitizePurchaseOrderForVendor(po) });
+    }
+
+    if (req.method === 'POST' && body.action === 'submit_tracking') {
+      if (!isDropShipPo(po)) return sendJson(res, 400, { error: 'invalid_action' });
+      const result = await recordDropShipTracking(sql, { poId, input: body, source: 'vendor' });
+      if (!result.ok) return sendJson(res, 400, { error: result.reason });
+      logEvent('vendor.po_review', 'tracking', { po_id: poId, duplicate: Boolean(result.duplicate) });
+      return sendJson(res, 200, { purchase_order: sanitizePurchaseOrderForVendor(result.purchase_order), duplicate: Boolean(result.duplicate) });
     }
 
     if (req.method === 'POST') {

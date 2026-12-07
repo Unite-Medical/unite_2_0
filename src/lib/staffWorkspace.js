@@ -10,10 +10,12 @@ export const STAFF_TEAMS = {
 };
 export function staffHome(role) { return STAFF_ROLES.includes(role) ? '/work' : role === 'distributor' ? '/distributor' : '/dashboard'; }
 const APPROVALS={label:'Waiting for approval',path:'/staff/order-approvals',id:'order-approvals'};
+const DROP_SHIP={label:'Drop-ship orders',path:'/staff/drop-ship',id:'drop-ship'};
 export function staffShortcuts(role, options) {
  const list=roleShortcuts(role, options),at=list.findIndex(i=>i.id==='orders');
- if(at>=0)return [...list.slice(0,at+1),{...APPROVALS,group:list[at].group},...list.slice(at+1)];
- return [list[0],{...APPROVALS,group:list[0].group},...list.slice(1)];
+ const extra=['admin','sales','sales_manager','finance'].includes(role)?[APPROVALS,DROP_SHIP]:[APPROVALS];
+ if(at>=0)return [...list.slice(0,at+1),...extra.map(i=>({...i,group:list[at].group})),...list.slice(at+1)];
+ return [list[0],...extra.map(i=>({...i,group:list[0].group})),...list.slice(1)];
 }
 function roleShortcuts(role, {inquiries=false,customerDirectory=false,welllink=true}={}) {
  const base=[{label:'Home',path:'/work',id:'work',group:'Your workspace'},...((((role==='admin'||role==='finance'||role?.startsWith('warehouse_'))&&welllink)||inquiries)?[{label:'WellLink',path:'/staff/welllink',id:'welllink',group:'Partner programs'}]:[]),...(['admin','finance','warehouse_operator','warehouse_manager'].includes(role)||inquiries?[{label:'Split shipments',path:'/staff/shipments',id:'shipments',group:'Daily work'}]:[])];

@@ -51,12 +51,13 @@ export function createOrderApprovalHandler({
   let warehouseRelease=null;
   let accounting=null;
   if(plan.wasPending&&approved){
-   if(isDamonApprovedJacobeNet30(plan.order)){
+   if(plan.order.fulfillment_mode==='vendor_drop_ship'&&!isDamonApprovedJacobeNet30(plan.order))warehouseRelease={status:'vendor_drop_ship'};
+   else if(isDamonApprovedJacobeNet30(plan.order)){
     try{
      const options={actorId:live.session.user_id,approvedStaffNet30:true};
      let release=await releaseOrder(sql,before.id,options);
      if(release.reason==='inventory_changed_retry')release=await releaseOrder(sql,before.id,options);
-     warehouseRelease=release.ok?{status:'released'}:{status:'needs_review',reason:release.reason};
+     warehouseRelease=release.ok?{status:release.vendor_drop_ship?'vendor_drop_ship':'released'}:{status:'needs_review',reason:release.reason};
     }catch{warehouseRelease={status:'needs_review',reason:'warehouse_release_unavailable'};}
    }
    try{accounting=await syncAccounting(sql,before.id);}catch{accounting={status:'retry_required'};}

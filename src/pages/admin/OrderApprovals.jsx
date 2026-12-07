@@ -75,7 +75,7 @@ export function OrderApprovals() {
         {warehouseRelease && (
           <p role="status" className="mb-4 rounded-lg border border-line bg-paper px-4 py-3 text-ink">
             <strong>{warehouseRelease.number} approved.</strong>{' '}
-            {warehouseRelease.status === 'released' ? 'Stock is reserved and the order is on Ready to ship.' : <>
+            {warehouseRelease.status === 'vendor_drop_ship' ? <>This order ships from the supplier. <Link className="font-medium text-brand" to={`/staff/drop-ship/${encodeURIComponent(warehouseRelease.id)}`}>Approve the drop-ship PO</Link></> : warehouseRelease.status === 'released' ? 'Stock is reserved and the order is on Ready to ship.' : <>
               {RELEASE_ERRORS[warehouseRelease.reason] || 'Warehouse release needs review.'}{' '}
               <Link className="font-medium text-brand" to={`/admin/order-operations?order=${encodeURIComponent(warehouseRelease.id)}`}>Open order operations</Link>
             </>}
