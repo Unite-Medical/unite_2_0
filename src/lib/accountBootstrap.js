@@ -3,7 +3,6 @@ import { auth } from './auth.js';
 import { db } from './db.js';
 
 const TABLE_MAP = {
-  addresses: 'addresses',
   payment_methods: 'account_payment_methods',
   orders: 'orders',
   order_items: 'order_items',
@@ -35,6 +34,7 @@ export function applyAccountBootstrap(data) {
   upsert('profiles', data.profile);
   upsert('organizations', data.organization);
   upsert('organization_users', data.membership);
+  if (data.addresses?.length) db.applyRemoteSnapshot({ addresses: data.addresses });
   for (const [key, table] of Object.entries(TABLE_MAP)) {
     for (const row of data[key] || []) upsert(table, row);
   }

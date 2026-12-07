@@ -22,8 +22,8 @@ export function checkoutReviewStorageKey(session){
 
 export function checkoutReviewFingerprint(address,payment,lines){
  if(!address||!payment||!lines.length)return null;
- const {id,line1,line2,city,state,zip,country}=address;
- return JSON.stringify([[id,line1,line2,city,state,zip,country],payment,lines.map(({sku,qty})=>[sku,qty])]);
+ const {id,line1,line2,city,state,zip,country,is_default,updated_at}=address;
+ return JSON.stringify([[id,line1,line2,city,state,zip,country,is_default,updated_at],payment,lines.map(({sku,qty})=>[sku,qty])]);
 }
 
 export function matchesCheckoutReview(review,fingerprint){
@@ -35,7 +35,7 @@ export function readCheckoutReview(key){
  try{
   const review=JSON.parse(sessionStorage.getItem(key));
   return typeof review?.reviewId==='string'&&review.reviewId&&typeof review.fingerprint==='string'
-   &&typeof review.addressId==='string'&&typeof review.payment==='string'?review:null;
+   &&(review.addressChoice===null||typeof review.addressChoice==='string')&&typeof review.payment==='string'?review:null;
  }catch{return null;}
 }
 

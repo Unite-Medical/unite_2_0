@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {neonConfig} from '@neondatabase/serverless';
 import estimate from '../api/orders/estimate.js';
 import {createSessionToken} from '../api/_lib/auth.js';
+import {estimateBinding} from '../api/_lib/checkoutEstimate.js';
+import {applyAccountBootstrap} from '../src/lib/accountBootstrap.js';
+import {db} from '../src/lib/db.js';
 import {checkoutReviewFingerprint,checkoutReviewStorageKey,matchesCheckoutReview,readCheckoutReview,requestCheckoutEstimate,writeCheckoutReview} from '../src/lib/checkoutReview.js';
 import {postWorkspace} from '../src/lib/workspaceRequest.js';
 
@@ -129,13 +132,13 @@ test('checkout review storage is scoped to buyer and org and invalidates changed
  const address={id:'destination',line1:'100 Demo Ave',zip:'02110'};
  const lines=[{sku:'a',qty:1},{sku:'b',qty:2}];
  const fingerprint=checkoutReviewFingerprint(address,'ach',lines);
- const review={reviewId:reviewId('1'),fingerprint,addressId:address.id,payment:'ach'};
+ const review={reviewId:reviewId('1'),fingerprint,addressChoice:null,payment:'ach'};
  const session={user_id:buyer,org_id:orgId};
  const key=checkoutReviewStorageKey(session);
  writeCheckoutReview(key,review);
  const restored=readCheckoutReview(key);
  assert.deepEqual(restored,review);
- assert.equal(matchesCheckoutReview(restored,checkoutReviewFingerprint({...address,updated_at:'new local timestamp'},'ach',lines)),true);
+ assert.equal(matchesCheckoutReview(restored,checkoutReviewFingerprint(address,'ach',lines)),true);
  assert.equal(readCheckoutReview(checkoutReviewStorageKey({...session,user_id:owner})),null);
  assert.equal(readCheckoutReview(checkoutReviewStorageKey({...session,org_id:otherOrg})),null);
  assert.equal(readCheckoutReview(checkoutReviewStorageKey(null)),null);
@@ -151,4 +154,21 @@ test('checkout review storage is scoped to buyer and org and invalidates changed
  }
  writeCheckoutReview(key,null);
  assert.equal(readCheckoutReview(key),null);
+});
+
+test('changing the default address invalidates an estimate binding and saved review',t=>{
+ const address={id:'test-address-revision',org_id:orgId,line1:'100 Demo Ave',zip:'02110',is_default:true,updated_at:past};
+ const updated={...address,is_default:false,updated_at:future};
+ const lines=[{sku:'a',qty:1,unit_price:15}];
+ const order={customer_id:orgId,payment_method:'ach'};
+ t.after(()=>db.remove('addresses',address.id));
+ applyAccountBootstrap({addresses:[address]});
+ const saved={reviewId:reviewId('1'),fingerprint:checkoutReviewFingerprint(db.get('addresses',address.id),'ach',lines)};
+ applyAccountBootstrap({addresses:[address]});
+ assert.equal(matchesCheckoutReview(saved,checkoutReviewFingerprint(db.get('addresses',address.id),'ach',lines)),true);
+ applyAccountBootstrap({addresses:[updated]});
+ assert.notEqual(estimateBinding({order,lines,address}),estimateBinding({order,lines,address:updated}));
+ assert.equal(db.get('addresses',address.id).updated_at,future);
+ assert.equal(matchesCheckoutReview(saved,checkoutReviewFingerprint(db.get('addresses',address.id),'ach',lines)),false);
+ assert.equal(matchesCheckoutReview(saved,checkoutReviewFingerprint({...updated,is_default:true},'ach',lines)),false);
 });
