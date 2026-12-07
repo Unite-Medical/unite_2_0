@@ -231,6 +231,8 @@ export function BugReporter() {
   const recognitionRef = useRef(null);
   const canvasRef = useRef(null);
   const drawingRef = useRef(false);
+  const screenshotRouteRef = useRef('');
+  const screenshotManualRef = useRef(false);
   const lastSessionKeyRef = useRef('');
   const sessionKey = session ? `${session.id || ''}:${session.email || ''}:${session.role || ''}` : '';
 
@@ -262,6 +264,8 @@ export function BugReporter() {
       setSeverity('P1');
       setScreenshot('');
       setRawScreenshot('');
+      screenshotRouteRef.current = '';
+      screenshotManualRef.current = false;
       setAnnotating(false);
       setElementTarget(null);
       setAiResult(null);
@@ -285,6 +289,8 @@ export function BugReporter() {
     setSeverity(category === 'feature' ? 'P2' : 'P1');
     setScreenshot('');
     setRawScreenshot('');
+    screenshotRouteRef.current = '';
+    screenshotManualRef.current = false;
     setAnnotating(false);
     setElementTarget(null);
     setAiResult(null);
@@ -337,7 +343,7 @@ export function BugReporter() {
     setTab('report');
     setError('');
     setAnnotating(false);
-    let shouldCapture = !screenshot;
+    let shouldCapture = !screenshot || (!screenshotManualRef.current && screenshotRouteRef.current !== pathname);
     if (result) {
       resetForm();
       shouldCapture = true;
@@ -347,6 +353,8 @@ export function BugReporter() {
       const snap = await capturePageScreenshot();
       setScreenshot(snap);
       setRawScreenshot(snap);
+      screenshotRouteRef.current = pathname;
+      screenshotManualRef.current = false;
       setCapturing(false);
     }
     setOpen(true);
@@ -521,7 +529,10 @@ export function BugReporter() {
     drawingRef.current = false;
     try {
       const out = canvasRef.current.toDataURL('image/jpeg', 0.68);
-      if (out.length <= MAX_SCREENSHOT_BYTES) setScreenshot(out);
+      if (out.length <= MAX_SCREENSHOT_BYTES) {
+        setScreenshot(out);
+        screenshotManualRef.current = true;
+      }
     } catch {
       // Ignore canvas export error.
     }
@@ -583,6 +594,7 @@ export function BugReporter() {
     if (dataUrl) {
       setScreenshot(dataUrl);
       setRawScreenshot(dataUrl);
+      screenshotManualRef.current = true;
       setAnnotating(false);
     }
   };
@@ -594,6 +606,7 @@ export function BugReporter() {
     if (dataUrl) {
       setScreenshot(dataUrl);
       setRawScreenshot(dataUrl);
+      screenshotManualRef.current = true;
       setAnnotating(false);
     } else {
       setError('Image could not be attached (try a smaller screenshot).');
