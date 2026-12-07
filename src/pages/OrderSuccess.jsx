@@ -35,7 +35,7 @@ export function OrderSuccess() {
   const loading = !order && bootstrapStatus === 'loading';
   const failed = !order && bootstrapStatus === 'error';
   const lookupOutcome = !order && !loading ? (failed ? 'Couldn’t load your order' : 'Order not found') : null;
-  const { label, tone, message, paymentUrl, needsContact, invoiceId, invoiceLabel, tracking = [], highlightTracking } =
+  const { label, tone, message, paymentUrl, paymentMessage, needsContact, invoiceId, invoiceLabel, tracking = [], highlightTracking } =
     order ? orderConfirmation(order, invoices, shipments) : {};
   const closed = tone === 'closed';
   const success = tone === 'success';
@@ -83,9 +83,10 @@ export function OrderSuccess() {
           {failed ? <a className="ws-button primary" href={contactHref}>{contactLabel}</a> : <Link className="ws-button primary" to="/dashboard">Open dashboard</Link>}
         </>}
         {highlightTracking && trackingCard}
+        {paymentMessage && <p id="order-payment-due" style={{ color: D.ink2 }}>{paymentMessage}</p>}
         {(paymentUrl || needsContact || invoiceId) && (
           <div className="ws-actions" style={{ gap: 16, fontSize: 14, marginTop: highlightTracking && trackingCard ? 16 : undefined }}>
-            {paymentUrl && <a href={paymentUrl} aria-describedby="order-next-step" className="ws-button primary" style={isMobile ? { width: '100%' } : undefined}>Pay for this order</a>}
+            {paymentUrl && <a href={paymentUrl} aria-describedby={paymentMessage ? 'order-payment-due' : 'order-next-step'} className="ws-button primary" style={isMobile ? { width: '100%' } : undefined}>Pay for this order</a>}
             {needsContact && <a href={contactHref} className="ws-button" aria-describedby="order-next-step">{contactLabel}</a>}
             {invoiceId && <Link to={`/invoices/${encodeURIComponent(invoiceId)}/print`} style={{ overflowWrap: 'anywhere' }}>{invoiceLabel}</Link>}
           </div>

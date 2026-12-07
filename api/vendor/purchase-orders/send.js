@@ -6,28 +6,13 @@ import { sendCustomerIoTransactional } from '../../_lib/customerio.js';
 import { readRawBody, sendJson } from '../../_lib/http.js';
 import { hashVendorReviewToken } from './review.js';
 import { QBO_RECEIVING_SOURCE } from '../../_lib/qboReceiving.js';
+import { encryptVendorToken, decryptVendorToken, publicAppOrigin } from '../../_lib/vendorPoLinks.js';
 
 function stableId(prefix, value) {
   return `${prefix}_${crypto.createHash('sha256').update(String(value)).digest('hex').slice(0, 20)}`;
 }
-function tokenKey() {
-  const secret = process.env.VENDOR_PO_TOKEN_SECRET || process.env.SESSION_SECRET;
-  if (!secret || secret.length < 24) throw new Error('vendor_po_token_secret_required');
-  return crypto.createHash('sha256').update(secret).digest();
-}
-function encryptToken(token) {
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', tokenKey(), iv);
-  const encrypted = Buffer.concat([cipher.update(token, 'utf8'), cipher.final()]);
-  return `${iv.toString('base64url')}.${cipher.getAuthTag().toString('base64url')}.${encrypted.toString('base64url')}`;
-}
-function decryptToken(value) {
-  const [iv, tag, encrypted] = String(value || '').split('.');
-  if (!iv || !tag || !encrypted) throw new Error('invalid_retry_token');
-  const decipher = crypto.createDecipheriv('aes-256-gcm', tokenKey(), Buffer.from(iv, 'base64url'));
-  decipher.setAuthTag(Buffer.from(tag, 'base64url'));
-  return Buffer.concat([decipher.update(Buffer.from(encrypted, 'base64url')), decipher.final()]).toString('utf8');
-}
+const encryptToken = encryptVendorToken;
+const decryptToken = decryptVendorToken;
 async function getRow(sql, table, id) {
   const rows = await sql`SELECT data FROM um_rows WHERE tbl=${table} AND id=${id} AND deleted=false LIMIT 1`;
   return rows[0]?.data || null;
@@ -40,6 +25,7 @@ async function linkedOrderApproval(sql,po){
 export function validateVendorPurchaseOrderDelivery(po, outbox) {
   if (!po) return { ok: false, reason: 'purchase_order_not_found' };
   if (po.source === QBO_RECEIVING_SOURCE) return { ok: false, reason: 'purchase_order_sent_from_quickbooks' };
+  if (po.po_type === 'drop_ship' || po.source === 'drop_ship') return { ok: false, reason: 'use_drop_ship_workspace' };
   if (po.status !== 'sent') return { ok: false, reason: 'purchase_order_not_sent' };
   if (Number(po.revision || 1) !== Number(outbox.po_revision || 0)) return { ok: false, reason: 'purchase_order_revision_changed' };
   if (!outbox.vendor_review_token_hash || po.vendor_review_token_hash !== outbox.vendor_review_token_hash) {
@@ -56,11 +42,6 @@ export function buildVendorPurchaseOrderReviewLink({ poId, token, origin } = {})
   if (base.protocol !== 'https:') throw new Error('https_origin_required');
   const root = base.origin;
   return `${root}/vendor/purchase-orders/${encodeURIComponent(poId)}?token=${encodeURIComponent(token)}`;
-}
-function publicAppOrigin() {
-  if (process.env.PUBLIC_APP_ORIGIN) return process.env.PUBLIC_APP_ORIGIN;
-  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
-  return 'https://unitemedical.net';
 }
 export async function retryVendorPurchaseOrderOutbox(sql, outbox, { claimed = false } = {}) {
   let current = outbox;
@@ -172,6 +153,7 @@ export default async function handler(req, res) {
     let po = await getRow(sql, 'purchase_orders', poId);
     if (!po) return sendJson(res, 404, { error: 'po_not_found' });
     if (po.source === QBO_RECEIVING_SOURCE) return sendJson(res, 409, { error: 'purchase_order_sent_from_quickbooks' });
+    if (po.po_type === 'drop_ship' || po.source === 'drop_ship') return sendJson(res, 409, { error: 'use_drop_ship_workspace' });
     const approval=await linkedOrderApproval(sql,po);if(!approval.ok)return sendJson(res,409,{error:approval.reason});
     const revision = Number(po.revision || 1);
     if (expectedRevision !== revision) return sendJson(res, 409, { error: 'purchase_order_revision_changed' });

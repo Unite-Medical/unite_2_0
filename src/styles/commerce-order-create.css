@@ -81,3 +81,12 @@
 .co-state-pills button.is-current{background:#1d5c4d;border-color:#1d5c4d;color:#fff;cursor:default;opacity:1}
 .co-state-pills button:hover:not(:disabled){border-color:#1d5c4d}
 @media(max-width:767px){.co-tracker{grid-template-columns:1fr 1fr;row-gap:8px}.co-tracker li+li::before{display:none}.co-state-pills button{min-height:44px}}
+.co-drop-ship-toggle{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line,#e2e2e6);border-radius:10px;cursor:pointer}.co-drop-ship-toggle input{margin-top:3px}.co-drop-ship-toggle span{display:grid;gap:2px}.co-drop-ship-toggle small{color:var(--ink-2,#5c5c63);font-size:12px;line-height:1.4}
+.co-stock-table{width:100%;border-collapse:collapse;margin:8px 0 12px}
+.co-stock-table th,.co-stock-table td{padding:6px 8px;border-bottom:1px solid var(--line,#e5e7eb);text-align:left}
+.co-stock-table th:not(:first-child),.co-stock-table td:not(:first-child){text-align:right}
+.co-choice{display:flex;gap:10px;align-items:flex-start;margin:8px 0}
+.co-choice span{display:flex;flex-direction:column;gap:2px}
+.co-choice small{color:var(--ink-2,#5b6470)}
+.co-choice-sub{margin:4px 0 8px 26px;padding:0;border:0;display:flex;flex-direction:column;gap:6px}
+.co-choice-sub legend{font-weight:600;margin-bottom:4px}

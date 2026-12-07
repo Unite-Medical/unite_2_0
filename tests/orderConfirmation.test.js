@@ -115,6 +115,38 @@ test('a delivered order gives valid parcel tracking priority over its invoice', 
   assert.deepEqual(details.tracking.map(({ number }) => number), ['parcel-1']);
 });
 
+test('shipped and delivered receipts keep tracking first and show payment only when due with a valid link', () => {
+  const invoice = { id: 'INV-order-1', status: 'open', balance: 50 };
+  const paymentUrl = 'https://example.test/pay';
+  for (const [status, label, message] of [
+    ['shipped', 'Shipped', 'Your order is on its way.'],
+    ['delivered', 'Delivered', 'Your order has been delivered.'],
+  ]) {
+    const order = { id: 'order-1', status, payment_status: 'unpaid' };
+    const shipments = [{ tracking_number: 'parcel-1', carrier: 'ups', status }];
+    const withLink = orderConfirmation(order, [{ ...invoice, payment_url: paymentUrl }], shipments);
+    assert.equal(withLink.label, label);
+    assert.equal(withLink.message, message);
+    assert.equal(withLink.highlightTracking, true);
+    assert.equal(withLink.tracking[0].number, 'parcel-1');
+    assert.equal(withLink.paymentUrl, paymentUrl);
+    assert.equal(withLink.paymentMessage, 'Payment is still due.');
+
+    for (const details of [
+      orderConfirmation(order, [invoice], shipments),
+      orderConfirmation(order, [{ ...invoice, payment_url: 'not-a-url' }], shipments),
+      orderConfirmation({ ...order, payment_status: 'paid' }, [{ ...invoice, payment_url: paymentUrl }], shipments),
+    ]) {
+      assert.equal(details.label, label);
+      assert.equal(details.message, message);
+      assert.equal(details.highlightTracking, true);
+      assert.deepEqual(details.tracking, withLink.tracking);
+      assert.equal(details.paymentUrl, undefined);
+      assert.equal(details.paymentMessage, undefined);
+    }
+  }
+});
+
 test('prefer the canonical order invoice over other invoices and skip drafts, voids, and freight bills', () => {
   const order = { id: 'order-1', status: 'payment_pending', payment_status: 'pending' };
   const invoices = [

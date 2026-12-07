@@ -15,6 +15,7 @@ export function orderApprovalGate(order) {
   if (order.approval?.status === 'pending') return {ok:false,reason:'order_approval_pending'};
   if (!(Number(order.total)>ORDER_APPROVAL_THRESHOLD)) return {ok:true};
   const approval=order.approval;
+  if (isInStockAutoApproval(order)) return {ok:true};
   if (approval?.status!=='approved'||approval.approver_email!==DAMON_APPROVER_EMAIL||!approval.actor_id||!approval.reason||approval.fingerprint!==orderApprovalFingerprint(order)) return {ok:false,reason:'damon_approval_required'};
   return {ok:true};
 }
@@ -29,12 +30,32 @@ export function publicOrderApproval(order) {
   };
 }
 
+// Jacobe's orders skip Damon/Ashley when every line is in warehouse stock at submission, when he
+// splits off the missing stock into a supplier PO, or when the whole order is a supplier drop-ship.
+// The supplier PO itself still needs Damon or Ashley.
+export const IN_STOCK_APPROVAL_POLICY='jacobe_in_stock';
+export const SPLIT_APPROVAL_POLICY='jacobe_split_shortage';
+export const SUPPLIER_PO_APPROVAL_POLICY='jacobe_supplier_po';
+const AUTO_APPROVAL_POLICIES=[IN_STOCK_APPROVAL_POLICY,SPLIT_APPROVAL_POLICY,SUPPLIER_PO_APPROVAL_POLICY];
+export function isInStockAutoApproval(order) {
+  const approval=order?.approval;
+  return order?.order_source==='admin'&&approval?.status==='approved'&&AUTO_APPROVAL_POLICIES.includes(approval.policy)
+    &&approval.approver_email===JACOBE_EMAIL&&String(approval.requested_by||'').trim().toLowerCase()===JACOBE_EMAIL
+    &&Boolean(approval.actor_id)&&approval.fingerprint===orderApprovalFingerprint(order);
+}
+export function planInStockAutoApproval(order,actor,{reason,policy=IN_STOCK_APPROVAL_POLICY,now=new Date()}={}) {
+  if(!AUTO_APPROVAL_POLICIES.includes(policy))throw new Error('Unknown approval policy.');
+  const at=now.toISOString();
+  return {requested_by:emailOf(actor)||null,requested_by_name:actor?.name||null,requested_at:at,status:'approved',policy,actor_id:actor?.user_id||null,
+    approver_email:emailOf(actor),approver_name:actor?.name||null,reason:reason||'Every item is in warehouse stock.',fingerprint:orderApprovalFingerprint(order),decided_at:at};
+}
+
 export function isDamonApprovedJacobeNet30(order) {
   return order?.order_source === 'admin'
     && order.payment_method === 'net30'
     && String(order.approval?.requested_by || '').trim().toLowerCase() === JACOBE_EMAIL
     && order.approval.status === 'approved'
-    && order.approval.approver_email === DAMON_APPROVER_EMAIL;
+    && (order.approval.approver_email === DAMON_APPROVER_EMAIL || isInStockAutoApproval(order));
 }
 
 export function planOrderApproval({order,actor,action,reason,now=new Date(),env=process.env}) {

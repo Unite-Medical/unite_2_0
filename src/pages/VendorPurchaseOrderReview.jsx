@@ -128,6 +128,7 @@ export function VendorPurchaseOrderReview() {
   if (status === 'not_found' || !po) return <Shell><h1 style={title}>Purchase order link not found</h1><p style={{ color: D.ink2 }}>The link is invalid or has been revoked. Contact <a href="mailto:suppliers@unitemedical.net">suppliers@unitemedical.net</a>.</p></Shell>;
 
   const responded = po.vendor_response && po.vendor_response !== 'pending';
+  const dropShip = po.po_type === 'drop_ship' || Boolean(po.tracking_requested);
   return (
     <Shell>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 20, flexWrap: 'wrap', alignItems: 'start' }}>
@@ -139,6 +140,8 @@ export function VendorPurchaseOrderReview() {
         <div style={{ padding: '7px 11px', border: `1px solid ${D.line}`, borderRadius: 6, fontFamily: D.mono, fontSize: 10 }}>{String(po.vendor_response || po.status).replaceAll('_', ' ').toUpperCase()}</div>
       </div>
 
+      {dropShip && <DropShipPanel po={po} id={id} token={token} onSaved={setPo} />}
+
       {po.ship_to&&<section aria-label="Receiving address and PO terms" style={{marginTop:24,padding:18,border:`1px solid ${D.line}`,borderRadius:8}}><h2 style={{fontSize:16}}>Deliver to</h2>{[po.ship_to.recipient,po.ship_to.company,po.ship_to.address1,po.ship_to.address2,[po.ship_to.city,po.ship_to.province,po.ship_to.zip].filter(Boolean).join(' '),po.ship_to.country].filter(Boolean).map((value,index)=><div key={index}>{value}</div>)}{po.reference&&<p>Supplier reference: {po.reference}</p>}{po.payment_terms&&<p>Payment terms: {po.payment_terms}</p>}{po.supplier_notes&&<p style={{whiteSpace:'pre-wrap'}}>Notes: {po.supplier_notes}</p>}</section>}
       <div style={{ marginTop: 28, border: `1px solid ${D.line}`, borderRadius: 10, overflow: 'hidden' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
@@ -148,7 +151,7 @@ export function VendorPurchaseOrderReview() {
         </table>
       </div>
 
-      {responded ? (
+      {dropShip && responded ? null : responded ? (
         <div style={{ marginTop: 24, padding: 18, borderRadius: 10, background: D.paperAlt }}>
           Response recorded: <strong>{String(po.vendor_response).replaceAll('_', ' ')}</strong>{po.vendor_response_note ? ` · ${po.vendor_response_note}` : ''}
         </div>
@@ -168,6 +171,72 @@ export function VendorPurchaseOrderReview() {
       <div style={{ marginTop: 24, fontSize: 12, color: D.ink3 }}>This page contains supplier-facing PO terms only. Reply questions to <a href="mailto:suppliers@unitemedical.net">suppliers@unitemedical.net</a>.</div>
       <Link to="/" style={{ display: 'inline-block', marginTop: 20, color: D.plum }}>unitemedical.net</Link>
     </Shell>
+  );
+}
+
+const CARRIERS = [['ups', 'UPS'], ['fedex', 'FedEx'], ['usps', 'USPS'], ['dhl', 'DHL'], ['freight', 'Freight / LTL'], ['other', 'Other carrier']];
+
+function DropShipPanel({ po, id, token, onSaved }) {
+  const [form, setForm] = useState({ responder: '', carrier: 'ups', carrier_name: '', tracking_number: '', kind: 'package', ship_date: new Date().toISOString().slice(0, 10) });
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState(null);
+  const set = (patch) => setForm((current) => ({ ...current, ...patch }));
+  const custom = ['freight', 'other'].includes(form.carrier);
+  async function submit(event) {
+    event.preventDefault();
+    setBusy(true);
+    setMessage(null);
+    try {
+      const response = await fetch('/api/vendor/purchase-orders/review', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ po_id: id, token, action: 'submit_tracking', ...form }) });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || 'We couldn’t save that tracking number. Try again.');
+      onSaved(body.purchase_order);
+      set({ tracking_number: '', kind: 'master' });
+      setMessage({ ok: true, text: body.duplicate ? 'We already have that tracking number.' : 'Thank you. Tracking saved.' });
+    } catch (error) {
+      setMessage({ ok: false, text: error.message });
+    } finally {
+      setBusy(false);
+    }
+  }
+  const slipUrl = `/api/vendor/purchase-orders/review?po_id=${encodeURIComponent(id)}&token=${encodeURIComponent(token)}&document=packing_slip`;
+  return (
+    <section aria-label={po.destination === 'warehouse' ? 'Tracking' : 'Blind drop-ship instructions and tracking'} style={{ marginTop: 24, display: 'grid', gap: 16 }}>
+      {po.destination === 'warehouse' ? (
+        <div style={{ padding: 18, border: `2px solid ${D.plum}`, borderRadius: 10, background: D.card }}>
+          <h2 style={{ fontSize: 18, margin: '0 0 8px' }}>Ship to our warehouse</h2>
+          <p style={{ margin: 0, lineHeight: 1.6 }}>Ship to the Unite Medical warehouse address below and put the PO number on the packing list.</p>
+        </div>
+      ) : <div style={{ padding: 18, border: `2px solid ${D.plum}`, borderRadius: 10, background: D.card }}>
+        <h2 style={{ fontSize: 18, margin: '0 0 8px' }}>Blind drop-ship order</h2>
+        <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.6 }}>
+          <li>Ship directly to the address below.</li>
+          <li>Put only the Unite Medical packing slip in the box.</li>
+          <li>Do not include your invoice, pricing, or company paperwork.</li>
+        </ul>
+        <a href={slipUrl} style={{ ...primary, display: 'inline-block', marginTop: 14, textDecoration: 'none' }}>Download packing slip (PDF)</a>
+      </div>}
+      <form onSubmit={submit} style={{ padding: 20, border: `1px solid ${D.line}`, borderRadius: 10, background: D.card }}>
+        <h2 style={{ fontSize: 18, margin: '0 0 4px' }}>Enter tracking</h2>
+        <p style={{ margin: '0 0 14px', color: D.ink2, fontSize: 13 }}>Add each tracking number as it’s available, including the master tracking or PRO number for multi-box or freight shipments. Come back to this link to add more.</p>
+        <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))' }}>
+          <label><span style={label}>YOUR NAME</span><input required value={form.responder} onChange={(e) => set({ responder: e.target.value })} style={input} /></label>
+          <label><span style={label}>CARRIER</span><select value={form.carrier} onChange={(e) => set({ carrier: e.target.value })} style={input}>{CARRIERS.map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label>
+          {custom && <label><span style={label}>CARRIER NAME</span><input required value={form.carrier_name} onChange={(e) => set({ carrier_name: e.target.value })} style={input} /></label>}
+          <label><span style={label}>TRACKING / PRO NUMBER</span><input required value={form.tracking_number} onChange={(e) => set({ tracking_number: e.target.value })} style={{ ...input, fontFamily: D.mono }} /></label>
+          <label><span style={label}>TYPE</span><select value={form.kind} onChange={(e) => set({ kind: e.target.value })} style={input}><option value="package">Package tracking</option><option value="master">Master tracking</option><option value="freight">Freight PRO / BOL</option></select></label>
+          <label><span style={label}>SHIP DATE</span><input type="date" value={form.ship_date} onChange={(e) => set({ ship_date: e.target.value })} style={input} /></label>
+        </div>
+        {message && <div role={message.ok ? 'status' : 'alert'} style={{ marginTop: 10, color: message.ok ? D.plum : '#a43127', fontSize: 13 }}>{message.text}</div>}
+        <button type="submit" disabled={busy} style={{ ...primary, marginTop: 14 }}>{busy ? 'Saving…' : 'Save tracking'}</button>
+        {po.shipments?.length > 0 && (
+          <div style={{ marginTop: 18 }}>
+            <span style={label}>TRACKING RECEIVED</span>
+            <ul style={{ margin: 0, paddingLeft: 18 }}>{po.shipments.map((s) => <li key={s.tracking_number} style={{ fontFamily: D.mono, fontSize: 13 }}>{s.carrier_label} · {s.tracking_number}{s.kind !== 'package' ? ` (${s.kind})` : ''}</li>)}</ul>
+          </div>
+        )}
+      </form>
+    </section>
   );
 }
 

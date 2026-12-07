@@ -15,11 +15,12 @@ export default async function handler(req,res){
   const rows=await sql`SELECT data FROM um_rows WHERE tbl='orders' AND id=${String(b.order_id||'')} AND deleted=false`;
   const order=rows[0]?.data,gate=orderApprovalGate(order);
   if(!gate.ok)return sendJson(res,409,{error:gate.reason});
-  if(['cancelled','refunded','shipped','delivered'].includes(order.status))return sendJson(res,409,{error:'order_already_closed'});
-  if(order.status==='payment_pending'&&isDamonApprovedJacobeNet30(order)&&!order.payment_url&&order.payment_status!=='paid'){
+  const dropShip=order.fulfillment_mode==='vendor_drop_ship';
+  if(['cancelled','refunded','delivered',...(dropShip?[]:['shipped'])].includes(order.status))return sendJson(res,409,{error:'order_already_closed'});
+  if((order.status==='payment_pending'||(dropShip&&order.status==='shipped'))&&isDamonApprovedJacobeNet30(order)&&!order.payment_url&&!['paid','terms_approved'].includes(order.payment_status)){
    const release=await releasePaidOrder(sql,order.id,{actorId:live.session.user_id,approvedStaffNet30:true});
    if(!release.ok)return sendJson(res,409,{error:release.reason});
-   return sendJson(res,200,{ok:true,message:'Stock reserved. The order is on Ready to ship.',order_id:order.id});
+   return sendJson(res,200,{ok:true,message:release.vendor_drop_ship?'Net 30 terms released. The supplier ships this order.':'Stock reserved. The order is on Ready to ship.',order_id:order.id});
   }
   if(order.payment_url||['paid','terms_approved'].includes(order.payment_status))return sendJson(res,200,{ok:true,message:'Payment is already set up. Continue in fulfillment.'});
   if(order.totals_verified!==true)return sendJson(res,409,{error:'review_delivered_price_before_payment'});

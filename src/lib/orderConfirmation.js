@@ -12,8 +12,18 @@ function nextSteps(order, paymentUrl) {
   if (status === 'refunded' || paymentStatus === 'refunded') return { label: 'Refunded', tone: 'closed', message: 'Your order was refunded.' };
   if (status === 'declined' || approvalStatus === 'rejected') return { label: 'Approval declined', tone: 'closed', message: 'This order wasn’t approved.' };
   if (CLOSED_ORDER.has(status)) return { label: 'Cancelled', tone: 'closed', message: 'This order was cancelled.' };
-  if (status === 'delivered') return { label: 'Delivered', tone: 'success', message: 'Your order has been delivered.', highlightTracking: true };
-  if (status === 'shipped' || status === 'in_transit') return { label: 'Shipped', tone: 'success', message: 'Your order is on its way.', highlightTracking: true };
+  if (['shipped', 'in_transit', 'delivered'].includes(status)) {
+    const delivered = status === 'delivered';
+    const paymentProtocol = URL.canParse(paymentUrl) ? new URL(paymentUrl).protocol : '';
+    const paymentDue = OPEN_PAYMENT.has(paymentStatus) && ['https:', 'http:'].includes(paymentProtocol);
+    return {
+      label: delivered ? 'Delivered' : 'Shipped',
+      tone: 'success',
+      message: delivered ? 'Your order has been delivered.' : 'Your order is on its way.',
+      highlightTracking: true,
+      ...(paymentDue && { paymentUrl, paymentMessage: 'Payment is still due.' }),
+    };
+  }
   if (order.approval_required || status === 'pending_approval' || approvalStatus === 'pending') {
     const approver = text(order.approval_approver_name);
     return {

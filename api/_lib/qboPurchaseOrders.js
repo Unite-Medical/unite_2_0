@@ -51,14 +51,16 @@ export function buildQboPo(draft, existing = null) {
 
 export function poTransferId(...parts) { return crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 40); }
 
-export async function qboPoRequest(context, entity, { query, body, requestId, fetchImpl = fetch } = {}) {
-  if (!['query', 'purchaseorder'].includes(entity) && !/^purchaseorder\/\d+$/.test(entity)) throw new Error('invalid_qbo_route');
+export async function qboPoRequest(context, entity, { query, body, requestId, params = {}, method = null, fetchImpl = fetch } = {}) {
+  if (!['query', 'purchaseorder', 'vendor', 'item'].includes(entity) && !/^purchaseorder\/\d+(\/send)?$/.test(entity)) throw new Error('invalid_qbo_route');
   const url = new URL(`https://${context.environment === 'production' ? '' : 'sandbox-'}quickbooks.api.intuit.com/v3/company/${encodeURIComponent(context.realmId)}/${entity}`);
   url.searchParams.set('minorversion', '75');
   if (query) url.searchParams.set('query', query);
   if (requestId) url.searchParams.set('requestid', requestId);
-  const response = await fetchImpl(url, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(20000),
-    headers: { Authorization: `Bearer ${context.accessToken}`, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
+  const verb = method || (body ? 'POST' : 'GET');
+  const response = await fetchImpl(url, { method: verb, signal: AbortSignal.timeout(20000),
+    headers: { Authorization: `Bearer ${context.accessToken}`, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : verb === 'POST' ? { 'Content-Type': 'application/octet-stream' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}) });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok || payload.Fault) {
