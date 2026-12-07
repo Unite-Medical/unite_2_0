@@ -15,6 +15,7 @@ import {
 import { createBugReportHandler } from '../api/bugs/report.js';
 import { createBugListHandler } from '../api/bugs/list.js';
 import { createBugEnrichHandler } from '../api/bugs/enrich.js';
+import { createBugTranscribeHandler } from '../api/bugs/transcribe.js';
 import { createIntercomWebhookHandler } from '../api/intercom/webhook.js';
 import {
   capturePageContext,
@@ -638,4 +639,44 @@ test('bugCapture records network telemetry and extracts page context entity refs
   assert.equal(ctx.entity_ref, 'order:ORD-9001');
   assert.deepEqual(ctx.query_keys, ['tab', 'secret']);
   assert.equal(ctx.heading, 'Order ORD-9001');
+});
+
+test('POST /api/bugs/transcribe enforces staff auth and transcribes voice memos via Whisper', async () => {
+  let calledUrl = '';
+  const handler = createBugTranscribeHandler({
+    createSql: () => null,
+    getSession: (req) => (req.headers['x-role'] === 'customer'
+      ? { email: 'buyer@hospital.org', role: 'customer' }
+      : { email: 'damon@unitemedical.net', role: 'admin' }),
+    env: { OPENAI_API_KEY: 'sk-test' },
+    fetchImpl: async (url) => {
+      calledUrl = url;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ text: 'The export CSV button on orders is not downloading.' }),
+      };
+    },
+  });
+
+  const denied = mockRes();
+  await handler(mockReq({ headers: { 'x-role': 'customer' }, body: { audio_base64: 'AAAA', mime_type: 'audio/webm' } }), denied);
+  assert.equal(denied.statusCode, 403);
+
+  const badMime = mockRes();
+  await handler(mockReq({ body: { audio_base64: 'AAAA', mime_type: 'application/pdf' } }), badMime);
+  assert.equal(badMime.statusCode, 400);
+
+  const okRes = mockRes();
+  await handler(mockReq({
+    body: {
+      audio_base64: 'data:audio/webm;base64,UklGRiQAAABXQVZF',
+      mime_type: 'audio/webm;codecs=opus',
+    },
+  }), okRes);
+  assert.equal(okRes.statusCode, 200);
+  const parsed = JSON.parse(okRes.body);
+  assert.equal(parsed.ok, true);
+  assert.match(parsed.text, /export CSV button/);
+  assert.equal(calledUrl, 'https://api.openai.com/v1/audio/transcriptions');
 });
