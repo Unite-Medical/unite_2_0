@@ -458,6 +458,51 @@ test('planAttioSync resolves portal order buyers by email instead of shared orga
   assert.equal(plan.orders_to_create[0].buyer_ref, 'new_person:bob@mercy.org');
 });
 
+test('planAttioSync removes deleted product links and clears line_summary when all lines are removed', () => {
+  const plan = planAttioSync({
+    customers: [{ id: 'c1', company: 'Clinic C', email: 'buyer@clinicc.org' }],
+    orders: [{
+      id: 'o-rem',
+      number: '#3130',
+      customer_id: 'c1',
+      created_at: '2026-11-15T00:00:00Z',
+      total: 0,
+      financial_status: 'unpaid',
+      fulfillment_status: 'restocked',
+      lines: [{ sku: 'AM150', name: 'Mask', quantity: 2, unit_price: 50, removed: true }],
+    }],
+    attioState: {
+      companies: [{ record_id: 'comp-c', name: 'Clinic C', domains: ['clinicc.org'], unite_customer_ids: ['c1'], order_count: 1, order_ids: ['ord-rem'] }],
+      people: [{ record_id: 'per-c', name: 'Buyer', emails: ['buyer@clinicc.org'], company_id: 'comp-c', unite_customer_id: 'c1' }],
+      orders: [{
+        record_id: 'ord-rem',
+        name: 'Order #3130',
+        unite_order_id: 'o-rem',
+        order_number: '#3130',
+        placed_at: '2026-11-15',
+        total: 100,
+        shipping: 0,
+        tax: 0,
+        financial_status: 'unpaid',
+        fulfillment_status: 'unfulfilled',
+        sales_channel: 'Shopify store',
+        item_count: 2,
+        line_summary: '2 × Mask (AM150) @ $50.00',
+        company_id: 'comp-c',
+        buyer_id: 'per-c',
+        product_ids: ['prod-1'],
+      }],
+      products: [{ record_id: 'prod-1', sku: 'AM150', name: 'Mask' }],
+    },
+    now: new Date('2026-12-06T00:00:00Z'),
+  });
+
+  assert.equal(plan.counts.orders_to_update, 1);
+  assert.equal(plan.orders_to_update[0].patch.item_count, 0);
+  assert.equal(plan.orders_to_update[0].patch.line_summary, '');
+  assert.deepEqual(plan.orders_to_update[0].patch.products, []);
+});
+
 test('attio-sync cron handler enforces method, staging guard, auth, and config', async () => {
   const origEnv = { ...process.env };
   try {

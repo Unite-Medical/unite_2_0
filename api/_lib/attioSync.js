@@ -398,7 +398,7 @@ function buildOrderAttioValues(order, companyId, buyerId, productIds) {
 
 function diffOrderValues(existing, planned, companyId, buyerId, productIds) {
   const patch = {};
-  const scalarFields = ['order_number', 'placed_at', 'total', 'shipping', 'tax', 'financial_status', 'fulfillment_status', 'sales_channel', 'payment_method', 'po_number', 'item_count', 'line_summary'];
+  const scalarFields = ['order_number', 'placed_at', 'total', 'shipping', 'tax', 'financial_status', 'fulfillment_status', 'sales_channel', 'payment_method', 'po_number', 'item_count'];
   for (const field of scalarFields) {
     const nextVal = planned[field];
     if (nextVal === undefined || nextVal === '') continue;
@@ -406,6 +406,9 @@ function diffOrderValues(existing, planned, companyId, buyerId, productIds) {
     if (typeof nextVal === 'number' ? round2(prevVal) !== round2(nextVal) : String(prevVal || '') !== String(nextVal)) {
       patch[field] = nextVal;
     }
+  }
+  if (String(existing.line_summary || '') !== String(planned.line_summary || '')) {
+    patch.line_summary = planned.line_summary || '';
   }
   if (planned.subtotal != null && (existing.subtotal == null || round2(existing.subtotal) !== round2(planned.subtotal))) {
     patch.subtotal = planned.subtotal;
@@ -416,12 +419,10 @@ function diffOrderValues(existing, planned, companyId, buyerId, productIds) {
   if (buyerId && existing.buyer_id !== buyerId) {
     patch.buyer = { target_object: 'people', target_record_id: buyerId };
   }
-  if (productIds.length) {
-    const prevSet = new Set(existing.product_ids || []);
-    if (productIds.some(id => !prevSet.has(id))) {
-      patch.products = [...new Set([...(existing.product_ids || []), ...productIds])]
-        .map(id => ({ target_object: 'products', target_record_id: id }));
-    }
+  const prevProducts = [...new Set(existing.product_ids || [])].sort();
+  const nextProducts = [...new Set(productIds)].sort();
+  if (prevProducts.join(',') !== nextProducts.join(',')) {
+    patch.products = nextProducts.map(id => ({ target_object: 'products', target_record_id: id }));
   }
   return patch;
 }
