@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import {buildCustomerIoOutbox} from './customerioOutbox.js';
-import {sendCustomerIoTransactional} from './customerio.js';
+import {customerIoConfigured, sendTransactionalEmail} from './transactionalEmail.js';
 import {buildOrderShippedEvent, resolveOrderIntercomRecipient, trackIntercomEvent} from './intercomEvents.js';
 import {qboAccessContext} from './qboTokens.js';
 import {qboPoRequest} from './qboPurchaseOrders.js';
@@ -89,7 +89,7 @@ export async function emailVendorTrackingLink(sql, po, {reminder = false, actorI
   const {link, po: current} = await vendorLink(sql, po);
   const message = vendorTrackingEmail({po: current, link, reminder});
   const count = Number(current.vendor_email_count || 0) + 1;
-  const result = await sendCustomerIoTransactional({
+  const result = await sendTransactionalEmail({
     to: current.vendor_email, transactional_message_id: 'supplier_purchase_order', from: SUPPLIER_FROM, ...message,
     message_data: {purchase_order_id: current.id, purchase_order_number: current.qbo?.doc_number || current.doc_number, drop_ship: true},
     idempotency_key: `drop_ship_vendor:${current.id}:${count}`,
@@ -151,22 +151,28 @@ export async function recordDropShipTracking(sql, {poId, input, source, actorId 
       sql`SELECT data FROM um_rows WHERE tbl='organizations' AND deleted=false`.then((rows) => rows.map((row) => row.data)),
       sql`SELECT data FROM um_rows WHERE tbl='account_notification_recipients' AND deleted=false`.then((rows) => rows.map((row) => row.data)).catch(() => []),
     ]);
-    const notices = buildDropShipCustomerNotices({order: plan.order, entry: plan.entry, organizations, notificationRecipients, now}).map((notice) => buildCustomerIoOutbox(notice.args));
+    const notices = plan.inbound || !plan.order_changed ? [] : buildDropShipCustomerNotices({order: plan.order, entry: plan.entry, organizations, notificationRecipients, now}).map((notice) => buildCustomerIoOutbox(notice.args));
     const at = plan.entry.reported_at;
-    const orderPatch = plan.order_changed ? {status: 'shipped', fulfillment_status: 'fulfilled', tracking_number: plan.order.tracking_number, carrier: plan.order.carrier, shipped_at: plan.order.shipped_at, drop_ship_po_id: po.id, updated_at: at} : {drop_ship_po_id: po.id, updated_at: at};
+    const poLink = po.shipment_id ? {shortage_po_id: po.id} : {drop_ship_po_id: po.id};
+    const shippedFields = ['status', 'fulfillment_status', 'tracking_number', 'carrier', 'shipped_at', ...(po.shipment_id ? ['shipment_plan'] : [])];
+    const orderPatch = plan.order_changed ? {...Object.fromEntries(shippedFields.filter((k) => plan.order[k] !== undefined).map((k) => [k, plan.order[k]])), ...poLink, updated_at: at} : {...poLink, updated_at: at};
     const auditRow = {id: `drop_ship.tracking-${plan.entry.id}`, kind: 'drop_ship.tracking_recorded', ref_id: po.id, order_id: order.id, actor_id: actorId, payload: {source, carrier: plan.entry.carrier_label, tracking_number: plan.entry.tracking_number, kind: plan.entry.kind, customer_notices: notices.length}, created_at: at};
-    const task = notices.length ? null : {id: `task_tracking_${order.id}`, kind: 'tracking_recipient_required', subject: `Send drop-ship tracking to the customer · ${order.source_order_number || order.id}`, owner_email: 'ops@unitemedical.net', status: 'open', ref_type: 'order', ref_id: order.id, payload: {tracking_number: plan.entry.tracking_number, carrier: plan.entry.carrier_label}, created_at: at};
+    const task = notices.length || plan.inbound || !plan.order_changed ? null : {id: `task_tracking_${order.id}`, kind: 'tracking_recipient_required', subject: `Send drop-ship tracking to the customer · ${order.source_order_number || order.id}`, owner_email: 'ops@unitemedical.net', status: 'open', ref_type: 'order', ref_id: order.id, payload: {tracking_number: plan.entry.tracking_number, carrier: plan.entry.carrier_label}, created_at: at};
     const results = await sql.transaction((tx) => [
-      tx`UPDATE um_rows SET data=${json(plan.purchase_order)}::jsonb, updated_at=now() WHERE tbl='purchase_orders' AND id=${po.id} AND deleted=false AND data=${json(po)}::jsonb RETURNING id`,
+      // A split order's shipment plan is rewritten whole, so only save if the warehouse leg didn't change it meanwhile.
+      po.shipment_id && plan.order_changed
+        ? tx`UPDATE um_rows SET data=${json(plan.purchase_order)}::jsonb, updated_at=now() WHERE tbl='purchase_orders' AND id=${po.id} AND deleted=false AND data=${json(po)}::jsonb AND EXISTS (SELECT 1 FROM um_rows WHERE tbl='orders' AND id=${order.id} AND deleted=false AND data->'shipment_plan' IS NOT DISTINCT FROM ${json(order.shipment_plan ?? null)}::jsonb AND data->>'status' IS NOT DISTINCT FROM ${order.status ?? null}) RETURNING id`
+        : tx`UPDATE um_rows SET data=${json(plan.purchase_order)}::jsonb, updated_at=now() WHERE tbl='purchase_orders' AND id=${po.id} AND deleted=false AND data=${json(po)}::jsonb RETURNING id`,
       tx`UPDATE um_rows SET data=data || ${json(orderPatch)}::jsonb, updated_at=now() WHERE tbl='orders' AND id=${order.id} AND deleted=false AND EXISTS (SELECT 1 FROM um_rows WHERE tbl='purchase_orders' AND id=${po.id} AND data->'shipments' @> ${json([{id: plan.entry.id}])}::jsonb) RETURNING id`,
-      tx`INSERT INTO um_rows(tbl,id,data,deleted,updated_at) SELECT 'shipments',${plan.shipment.id},${json(plan.shipment)}::jsonb,false,now() WHERE EXISTS (SELECT 1 FROM um_rows WHERE tbl='purchase_orders' AND id=${po.id} AND data->'shipments' @> ${json([{id: plan.entry.id}])}::jsonb) ON CONFLICT(tbl,id) DO NOTHING`,
-      ...(plan.order_changed && order.commerce_order_id ? [tx`UPDATE um_rows SET data=data || ${json({fulfillment_status: 'fulfilled', tracking_number: plan.entry.tracking_number, shipped_at: at, updated_at: at})}::jsonb, updated_at=now() WHERE tbl='commerce_orders' AND id=${order.commerce_order_id} AND deleted=false AND EXISTS (SELECT 1 FROM um_rows WHERE tbl='purchase_orders' AND id=${po.id} AND data->'shipments' @> ${json([{id: plan.entry.id}])}::jsonb)`] : []),
+      ...(plan.shipment ? [tx`INSERT INTO um_rows(tbl,id,data,deleted,updated_at) SELECT 'shipments',${plan.shipment.id},${json(plan.shipment)}::jsonb,false,now() WHERE EXISTS (SELECT 1 FROM um_rows WHERE tbl='purchase_orders' AND id=${po.id} AND data->'shipments' @> ${json([{id: plan.entry.id}])}::jsonb) ON CONFLICT(tbl,id) DO NOTHING`] : []),
+      ...(plan.order_changed && plan.order.status === 'shipped' && order.commerce_order_id ? [tx`UPDATE um_rows SET data=data || ${json({fulfillment_status: 'fulfilled', tracking_number: plan.entry.tracking_number, shipped_at: at, updated_at: at})}::jsonb, updated_at=now() WHERE tbl='commerce_orders' AND id=${order.commerce_order_id} AND deleted=false AND EXISTS (SELECT 1 FROM um_rows WHERE tbl='purchase_orders' AND id=${po.id} AND data->'shipments' @> ${json([{id: plan.entry.id}])}::jsonb)`] : []),
       ...notices.map((row) => tx`INSERT INTO um_rows(tbl,id,data,deleted,updated_at) SELECT 'customerio_outbox',${row.id},${json(row)}::jsonb,false,now() WHERE EXISTS (SELECT 1 FROM um_rows WHERE tbl='purchase_orders' AND id=${po.id} AND data->'shipments' @> ${json([{id: plan.entry.id}])}::jsonb) ON CONFLICT(tbl,id) DO NOTHING`),
       ...(task ? [tx`INSERT INTO um_rows(tbl,id,data,deleted,updated_at) SELECT 'tasks',${task.id},${json(task)}::jsonb,false,now() WHERE EXISTS (SELECT 1 FROM um_rows WHERE tbl='purchase_orders' AND id=${po.id} AND data->'shipments' @> ${json([{id: plan.entry.id}])}::jsonb) ON CONFLICT(tbl,id) DO NOTHING`] : []),
       tx`INSERT INTO um_rows(tbl,id,data,deleted,updated_at) SELECT 'audit_log',${auditRow.id},${json(auditRow)}::jsonb,false,now() WHERE EXISTS (SELECT 1 FROM um_rows WHERE tbl='purchase_orders' AND id=${po.id} AND data->'shipments' @> ${json([{id: plan.entry.id}])}::jsonb) ON CONFLICT(tbl,id) DO NOTHING`,
     ]);
     if (!results[0]?.length) continue;
-    if (plan.first) {
+    if (notices.length && !customerIoConfigured()) await sendQueuedNoticesDirect(sql, notices);
+    if (plan.first && plan.order_changed) {
       try {
         const recipient = await resolveOrderIntercomRecipient(sql, plan.order);
         const event = recipient && buildOrderShippedEvent({order: plan.order, shipment: plan.shipment, ...recipient, createdAt: at});
@@ -176,4 +182,15 @@ export async function recordDropShipTracking(sql, {poId, input, source, actorId 
     return {...plan, customer_notices: notices.length};
   }
   return {ok: false, reason: 'This purchase order changed. Try again.'};
+}
+
+// Without Customer.io the outbox never drains, so send these notices now and mark them sent.
+async function sendQueuedNoticesDirect(sql, notices) {
+  for (const row of notices) {
+    const result = await sendTransactionalEmail({to: row.to_address, from: row.from_address, subject: row.subject, body: row.body, idempotency_key: row.idempotency_key});
+    if (!result.ok) continue;
+    const at = new Date().toISOString();
+    await sql`UPDATE um_rows SET data=data || ${json({status: 'sent', provider: result.provider, provider_message_id: result.provider_message_id || null, attempts: 1, last_attempt_at: at, next_retry_at: null, updated_at: at})}::jsonb, updated_at=now()
+      WHERE tbl='customerio_outbox' AND id=${row.id} AND data->>'status'='queued'`.catch(() => null);
+  }
 }

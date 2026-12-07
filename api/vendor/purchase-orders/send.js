@@ -25,7 +25,7 @@ async function linkedOrderApproval(sql,po){
 export function validateVendorPurchaseOrderDelivery(po, outbox) {
   if (!po) return { ok: false, reason: 'purchase_order_not_found' };
   if (po.source === QBO_RECEIVING_SOURCE) return { ok: false, reason: 'purchase_order_sent_from_quickbooks' };
-  if (po.po_type === 'drop_ship') return { ok: false, reason: 'use_drop_ship_workspace' };
+  if (po.po_type === 'drop_ship' || po.source === 'drop_ship') return { ok: false, reason: 'use_drop_ship_workspace' };
   if (po.status !== 'sent') return { ok: false, reason: 'purchase_order_not_sent' };
   if (Number(po.revision || 1) !== Number(outbox.po_revision || 0)) return { ok: false, reason: 'purchase_order_revision_changed' };
   if (!outbox.vendor_review_token_hash || po.vendor_review_token_hash !== outbox.vendor_review_token_hash) {
@@ -153,7 +153,7 @@ export default async function handler(req, res) {
     let po = await getRow(sql, 'purchase_orders', poId);
     if (!po) return sendJson(res, 404, { error: 'po_not_found' });
     if (po.source === QBO_RECEIVING_SOURCE) return sendJson(res, 409, { error: 'purchase_order_sent_from_quickbooks' });
-    if (po.po_type === 'drop_ship') return sendJson(res, 409, { error: 'use_drop_ship_workspace' });
+    if (po.po_type === 'drop_ship' || po.source === 'drop_ship') return sendJson(res, 409, { error: 'use_drop_ship_workspace' });
     const approval=await linkedOrderApproval(sql,po);if(!approval.ok)return sendJson(res,409,{error:approval.reason});
     const revision = Number(po.revision || 1);
     if (expectedRevision !== revision) return sendJson(res, 409, { error: 'purchase_order_revision_changed' });

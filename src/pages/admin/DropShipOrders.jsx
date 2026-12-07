@@ -70,7 +70,7 @@ function DropShipList() {
               <Card className="p-4 hover:border-brand">
                 <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
                   <div>
-                    <div className="flex flex-wrap items-center gap-2"><span className="font-display text-base font-semibold text-ink">{r.number}</span><Badge tone={r.stage === 'shipped' ? 'good' : r.delivery_error ? 'warn' : 'neutral'} dot>{r.delivery_error ? 'Needs attention' : STAGE_LABEL[r.stage]}</Badge></div>
+                    <div className="flex flex-wrap items-center gap-2"><span className="font-display text-base font-semibold text-ink">{r.number}</span><Badge tone={r.stage === 'shipped' ? 'good' : r.delivery_error ? 'warn' : 'neutral'} dot>{r.delivery_error ? 'Needs attention' : STAGE_LABEL[r.stage]}</Badge>{r.shortage && <Badge tone="neutral">{r.shortage.destination === 'warehouse' ? 'Split · missing stock to warehouse' : 'Split · missing stock to customer'}</Badge>}</div>
                     <div className="mt-1 font-medium text-ink">{r.customer_name}</div>
                     <div className="mt-1 text-ink-2">{r.vendor_name ? `Supplier: ${r.vendor_name}` : 'No supplier yet'}{r.po_number ? ` · PO ${r.po_number}` : ''}{r.approved_by_name ? ` · approved by ${r.approved_by_name}` : ''}</div>
                     {r.tracking.length > 0 && <div className="mt-1 font-mono text-xs text-ink-2">{r.tracking.join(', ')}</div>}
@@ -135,7 +135,9 @@ function DropShipDetail({ orderId }) {
   if (!data || !form) return <Frame><p className="text-ink-2">Loading…</p></Frame>;
   const { order, items, purchase_order: po, can_approve: canApprove } = data;
   const editable = !po || ['draft', 'cancelled'].includes(po.status);
-  const enabled = order.fulfillment_mode === 'vendor_drop_ship';
+  const shortage = data.shortage;
+  const toWarehouse = shortage?.destination === 'warehouse';
+  const enabled = order.fulfillment_mode === 'vendor_drop_ship' || Boolean(shortage);
   return (
     <Frame>
       <Link to="/staff/drop-ship" className="text-brand">← Drop-ship orders</Link>
@@ -156,17 +158,18 @@ function DropShipDetail({ orderId }) {
         </Card>
       ) : (
         <div className="grid gap-4">
+          {shortage && <Card className="p-4"><p className="m-0"><strong>Split order.</strong> The warehouse ships the in-stock items. This PO buys only the missing stock ({shortage.items.map((i) => `${i.qty} × ${i.sku}`).join(', ')}) and the supplier ships it {toWarehouse ? 'to the warehouse. Darren receives it, then it ships to the customer from stock.' : 'straight to the customer.'}</p></Card>}
           {po && !editable && <StatusCard po={po} orderId={orderId} canApprove={canApprove} carriers={data.carriers} busy={busy} run={run} />}
           {po?.status === 'draft' && <ApprovalCard po={po} order={order} canApprove={canApprove} issues={issues} busy={busy} run={run} setError={setError} />}
           <CustomerPoCard po={po} orderId={orderId} busy={busy} run={run} setError={setError} />
           <SupplierCard data={data} form={form} setForm={setForm} editable={editable} />
           <ItemsCard items={items} form={form} setForm={setForm} editable={editable} suggestion={data.suggestions.find((s) => s.vendor_id === form.vendor_id)} />
-          <ShipToCard form={form} setForm={setForm} editable={editable} order={order} />
-          <PackingSlipCard po={po} form={form} setForm={setForm} editable={editable} orderId={orderId} items={items} order={order} />
+          {toWarehouse ? <Section title="Ship to"><p className="m-0 text-ink-2">Unite Medical warehouse (receiving).</p></Section> : <ShipToCard form={form} setForm={setForm} editable={editable} order={order} />}
+          {!toWarehouse && <PackingSlipCard po={po} form={form} setForm={setForm} editable={editable} orderId={orderId} items={items} order={order} />}
           {editable && (
             <div className="flex flex-wrap gap-2">
               <Button variant="primary" disabled={!!busy} onClick={() => run('save', { action: 'save_draft', ...form }, 'Saved. Damon and Ashley can now approve it.')}>{busy === 'save' ? 'Saving…' : po?.status === 'draft' ? 'Save changes' : 'Save and send for approval'}</Button>
-              {(!po || po.status === 'cancelled') && <Button disabled={!!busy} onClick={() => run('disable', { action: 'disable' }, 'Switched back to warehouse fulfillment.')}>Ship from the warehouse instead</Button>}
+              {(!po || po.status === 'cancelled') && !shortage && <Button disabled={!!busy} onClick={() => run('disable', { action: 'disable' }, 'Switched back to warehouse fulfillment.')}>Ship from the warehouse instead</Button>}
               {po?.status === 'draft' && <Button variant="ghost" className="text-warn" disabled={!!busy} onClick={() => run('cancel', { action: 'cancel' }, 'Drop-ship PO cancelled.')}>Cancel PO</Button>}
             </div>
           )}

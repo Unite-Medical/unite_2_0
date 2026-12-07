@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { neon } from '@neondatabase/serverless';
 import { logEvent, readRawBody, safeEqual, sendJson } from '../../_lib/http.js';
 import { hashVendorReviewToken } from '../../_lib/vendorPoLinks.js';
-import { isDropShipPo, packingSlipView, sanitizeDropShipPoForVendor } from '../../_lib/dropShip.js';
+import { isDropShipPo, isOrderSupplierPo, packingSlipView, sanitizeDropShipPoForVendor } from '../../_lib/dropShip.js';
 import { renderPackingSlipPdf } from '../../_lib/dropShipPackingSlip.js';
 import { recordDropShipTracking } from '../../_lib/dropShipStore.js';
 
@@ -22,7 +22,7 @@ export function authorizeVendorPurchaseOrder(po, token) {
 }
 
 export function sanitizePurchaseOrderForVendor(po = {}) {
-  if (isDropShipPo(po)) return sanitizeDropShipPoForVendor(po);
+  if (isOrderSupplierPo(po)) return sanitizeDropShipPoForVendor(po);
   return {
     id: po.id,
     vendor_name: po.vendor_name || null,
@@ -142,7 +142,7 @@ export default async function handler(req, res) {
     }
 
     if (req.method === 'POST' && body.action === 'submit_tracking') {
-      if (!isDropShipPo(po)) return sendJson(res, 400, { error: 'invalid_action' });
+      if (!isOrderSupplierPo(po)) return sendJson(res, 400, { error: 'invalid_action' });
       const result = await recordDropShipTracking(sql, { poId, input: body, source: 'vendor' });
       if (!result.ok) return sendJson(res, 400, { error: result.reason });
       logEvent('vendor.po_review', 'tracking', { po_id: poId, duplicate: Boolean(result.duplicate) });

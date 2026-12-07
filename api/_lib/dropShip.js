@@ -25,6 +25,28 @@ export function isDropShipOrder(order) { return order?.fulfillment_mode === DROP
 export function isDropShipPo(po) { return po?.po_type === DROP_SHIP_PO_TYPE; }
 export function dropShipPoId(orderId) { return 'po_ds_' + crypto.createHash('sha256').update(String(orderId)).digest('hex').slice(0, 20); }
 export function dropShipDocNumber(orderId) { return 'DS-' + crypto.createHash('sha256').update(String(orderId)).digest('hex').slice(0, 8).toUpperCase(); }
+
+// Shortage POs cover only the out-of-stock part of a split order. The supplier ships it to the
+// warehouse (Darren receives it) or straight to the customer.
+export const SHORTAGE_SCOPE = 'shortage';
+export const SHORTAGE_SHIPMENT_ID = 'backorder';
+export const SHORTAGE_PO_TYPE = 'backorder';
+export const SHORTAGE_DESTINATIONS = ['warehouse', 'customer'];
+export const WAREHOUSE_ID = 'wh_unite';
+export const WAREHOUSE_SHIP_TO = {recipient: 'Receiving', company: 'Unite Medical', address1: '1487 Trae Lane', address2: '', city: 'Lithia Springs', province: 'GA', zip: '30122', country: 'US', phone: ''};
+export function shortagePoId(orderId) { return dropShipPoId(`${orderId}:${SHORTAGE_SHIPMENT_ID}`); }
+export function isOrderSupplierPo(po) { return po?.source === 'drop_ship' || isDropShipPo(po); }
+export function isWarehouseShortagePo(po) { return po?.po_type === SHORTAGE_PO_TYPE && po?.destination === 'warehouse'; }
+export function shortageShipment(order) { return (order?.shipment_plan || []).find((s) => s.id === SHORTAGE_SHIPMENT_ID && s.supply) || null; }
+// The order lines the shortage PO covers, with the quantity still to buy.
+export function shortageItems(order, items = []) {
+  const shipment = shortageShipment(order);
+  if (!shipment) return [];
+  return shipment.items.map((part) => {
+    const item = items.find((i) => (i.sku || i.inventory_sku) === part.sku);
+    return item ? {...item, qty: part.qty, quantity: part.qty} : null;
+  }).filter(Boolean);
+}
 export function canApproveDropShip(actor, env = process.env) { return isOrderApprover(actor, env); }
 
 export function normalizeAddress(value = {}) {
@@ -149,7 +171,7 @@ export function packingSlipView(po, {order = {}, now = new Date()} = {}) {
   };
 }
 
-export function normalizeDropShipDraft({input = {}, order, items = [], vendor = null, existing = null, actor, now = new Date()} = {}) {
+export function normalizeDropShipDraft({input = {}, order, items = [], vendor = null, existing = null, actor, shortage = null, now = new Date()} = {}) {
   if (!order) throw new DropShipError('Order not found.', 404);
   if (existing && existing.status !== 'draft') throw new DropShipError('This drop-ship PO was already approved or sent. Cancel it before making changes.', 409);
   const at = iso(now);
@@ -166,15 +188,19 @@ export function normalizeDropShipDraft({input = {}, order, items = [], vendor = 
   if (inputLines.some((line) => line.order_item_id && !byId.has(line.order_item_id))) throw new DropShipError('An item no longer matches this order. Reload and try again.', 409);
   const complete = lines.length > 0 && lines.every((line) => line.cost != null);
   const total = complete ? cents(lines.reduce((sum, line) => sum + cents(line.qty * line.cost), 0)) : null;
-  const shipTo = normalizeAddress(input.ship_to || existing?.ship_to || orderShipTo(order));
+  const toWarehouse = shortage?.supply?.destination === 'warehouse';
+  const shipTo = toWarehouse ? normalizeAddress(WAREHOUSE_SHIP_TO) : normalizeAddress(input.ship_to || existing?.ship_to || orderShipTo(order));
   const expected = text(input.expected_ship_date, 10);
   if (expected && !/^\d{4}-\d{2}-\d{2}$/.test(expected)) throw new DropShipError('Enter the expected ship date as YYYY-MM-DD.');
-  const id = existing?.id || dropShipPoId(order.id);
+  const id = existing?.id || (shortage ? shortagePoId(order.id) : dropShipPoId(order.id));
+  const docKey = shortage ? `${order.id}:${SHORTAGE_SHIPMENT_ID}` : order.id;
   return {
     ...(existing || {}),
-    id, source: 'drop_ship', po_type: DROP_SHIP_PO_TYPE, status: 'draft',
+    id, source: 'drop_ship', po_type: toWarehouse ? SHORTAGE_PO_TYPE : DROP_SHIP_PO_TYPE, status: 'draft',
+    ...(shortage ? {scope: SHORTAGE_SCOPE, shipment_id: shortage.id, destination: shortage.supply.destination} : {}),
+    ...(toWarehouse ? {warehouse_id: WAREHOUSE_ID} : {}),
     revision: Number(existing?.revision || 0) + 1,
-    doc_number: existing?.doc_number || dropShipDocNumber(order.id),
+    doc_number: existing?.doc_number || (toWarehouse ? dropShipDocNumber(docKey).replace(/^DS-/, 'BO-') : dropShipDocNumber(docKey)),
     order_id: order.id, order_number: order.source_order_number || order.id,
     customer_id: order.customer_id || null, customer_name: order.customer_name || '', customer_po_number: order.po_number || '',
     vendor_id: vendor?.id || null, vendor_name: vendor?.name || '', vendor_email: text(vendor?.contact_email || vendor?.email, 254).toLowerCase(),
@@ -184,7 +210,9 @@ export function normalizeDropShipDraft({input = {}, order, items = [], vendor = 
     currency: 'USD', payment_terms: text(input.payment_terms, 120), vendor_notes: text(input.vendor_notes, 2000),
     expected_ship_date: expected || null,
     packing_slip: normalizePackingSlip(input.packing_slip || existing?.packing_slip || {}, defaultPackingSlip(order, items)),
-    vendor_delivery_instructions: 'Blind drop-ship. Ship directly to the address on this PO. Include only the Unite Medical packing slip. Do not include your invoice, pricing, or company paperwork in the box.',
+    vendor_delivery_instructions: toWarehouse
+      ? 'Ship to the Unite Medical warehouse at the address on this PO. Put the PO number on the packing list.'
+      : 'Blind drop-ship. Ship directly to the address on this PO. Include only the Unite Medical packing slip. Do not include your invoice, pricing, or company paperwork in the box.',
     created_by: existing?.created_by || actor?.user_id || null, created_at: existing?.created_at || at,
     updated_by: actor?.user_id || null, updated_at: at,
   };
@@ -202,7 +230,8 @@ export function dropShipIssues(po, {vendor = null, order = null} = {}) {
     if (line.cost == null) issues.push(`${line.sku || line.name}: enter the cost of goods.`);
     if (!(line.qty > 0)) issues.push(`${line.sku || line.name}: quantity must be at least 1.`);
   }
-  if (order && !isDropShipOrder(order)) issues.push('Mark the customer order as drop-ship.');
+  if (order && !po.shipment_id && !isDropShipOrder(order)) issues.push('Mark the customer order as drop-ship.');
+  if (order && po.shipment_id && !shortageShipment(order)) issues.push('The split shipment for the missing stock was removed. Cancel this PO.');
   return [...new Set(issues)];
 }
 
@@ -271,8 +300,9 @@ export function validateTrackingInput(input = {}) {
 
 // Records a tracking number on the PO. The first one marks the customer's order shipped.
 export function planDropShipTracking({po, order, input, source = 'vendor', actorId = null, now = new Date()} = {}) {
-  if (!isDropShipPo(po)) return {ok: false, reason: 'Drop-ship purchase order not found.'};
-  if (!['sent', 'shipped'].includes(po.status)) return {ok: false, reason: 'This purchase order has not been sent to the supplier yet.'};
+  if (!isOrderSupplierPo(po)) return {ok: false, reason: 'Drop-ship purchase order not found.'};
+  const inbound = isWarehouseShortagePo(po);
+  if (!(inbound ? ['sent', 'partial'] : ['sent', 'shipped']).includes(po.status)) return {ok: false, reason: inbound && po.status === 'received' ? 'The warehouse already received this purchase order.' : 'This purchase order has not been sent to the supplier yet.'};
   if (!order) return {ok: false, reason: 'The customer order was not found.'};
   if (['cancelled', 'canceled', 'refunded'].includes(order.status)) return {ok: false, reason: 'The customer order was cancelled.'};
   const valid = validateTrackingInput(input);
@@ -288,10 +318,21 @@ export function planDropShipTracking({po, order, input, source = 'vendor', actor
     ship_date: valid.ship_date, reported_by: valid.reporter, reported_by_user: actorId, source, note: valid.note, reported_at: at,
   };
   const first = !(po.shipments || []).length;
+  if (inbound) {
+    // Inbound to the warehouse: Darren receives it and the later shipment goes out from stock as usual.
+    return {ok: true, duplicate: false, first, inbound: true, purchase_order: {...po, shipments: [...(po.shipments || []), entry], updated_at: at}, order, order_changed: false, shipment: null, entry};
+  }
   const purchaseOrder = {...po, status: 'shipped', shipments: [...(po.shipments || []), entry], shipped_at: po.shipped_at || at, updated_at: at};
-  const nextOrder = first && !CLOSED_ORDER.has(order.status)
-    ? {...order, status: 'shipped', fulfillment_status: 'fulfilled', tracking_number: entry.tracking_number, carrier: entry.carrier_label, shipped_at: at, drop_ship_po_id: po.id}
-    : order;
+  let nextOrder = order;
+  if (first && !CLOSED_ORDER.has(order.status)) {
+    if (po.shipment_id) {
+      const plan = (order.shipment_plan || []).map((s) => (s.id === po.shipment_id ? {...s, status: 'shipped', carrier: entry.carrier_label, tracking_number: entry.tracking_number, shipped_at: at, drop_ship_po_id: po.id} : s));
+      const allShipped = plan.every((s) => ['shipped', 'cancelled'].includes(s.status));
+      nextOrder = {...order, shipment_plan: plan, ...(allShipped ? {status: 'shipped', fulfillment_status: 'fulfilled', shipped_at: at} : {}), tracking_number: order.tracking_number || entry.tracking_number, carrier: order.carrier || entry.carrier_label};
+    } else {
+      nextOrder = {...order, status: 'shipped', fulfillment_status: 'fulfilled', tracking_number: entry.tracking_number, carrier: entry.carrier_label, shipped_at: at, drop_ship_po_id: po.id};
+    }
+  }
   const shipment = {
     id: 'shp_' + po.id.replace(/^po_/, '') + '_' + entry.id.slice(4), order_id: order.id, mode: DROP_SHIP_MODE, provider: 'supplier_reported',
     status: 'shipped', carrier: entry.carrier_label, tracking_number: entry.tracking_number, tracking_url: entry.tracking_url,
@@ -336,7 +377,7 @@ export function buildDropShipCustomerNotices({order, entry, organizations = [], 
 
 export function sanitizeDropShipPoForVendor(po = {}) {
   return {
-    id: po.id, po_type: DROP_SHIP_PO_TYPE, vendor_name: po.vendor_name || null,
+    id: po.id, po_type: isWarehouseShortagePo(po) ? SHORTAGE_PO_TYPE : DROP_SHIP_PO_TYPE, destination: isWarehouseShortagePo(po) ? 'warehouse' : 'customer', vendor_name: po.vendor_name || null,
     doc_number: (po.delivery === 'external_quickbooks' ? po.qbo?.doc_number : null) || po.qbo?.doc_number || po.doc_number || null,
     status: po.status, revision: po.revision || 1,
     ship_to: po.ship_to ? Object.fromEntries(ADDRESS_KEYS.map((key) => [key, String(po.ship_to[key] || '')])) : null,
@@ -348,7 +389,7 @@ export function sanitizeDropShipPoForVendor(po = {}) {
     vendor_response: po.vendor_response || 'pending', vendor_response_note: po.vendor_response_note || null, vendor_responded_at: po.vendor_responded_at || null,
     sent_at: po.sent_at || null,
     shipments: (po.shipments || []).map((s) => ({carrier_label: s.carrier_label, tracking_number: s.tracking_number, kind: s.kind, ship_date: s.ship_date, reported_at: s.reported_at})),
-    packing_slip_available: true, tracking_requested: true,
+    packing_slip_available: !isWarehouseShortagePo(po), tracking_requested: true,
   };
 }
 
@@ -371,8 +412,10 @@ export function buildQboDropShipPo(po, {vendorQboId, itemIds = {}, txnDate} = {}
     DocNumber: String(po.doc_number).slice(0, 20), TxnDate: txnDate, VendorRef: {value: String(vendorQboId)}, CurrencyRef: {value: 'USD'},
     ...(po.vendor_email ? {POEmail: {Address: po.vendor_email}} : {}),
     ShipAddr: {...Object.fromEntries(lines.slice(0, 4).map((value, index) => [`Line${index + 1}`, value])), City: a.city, CountrySubDivisionCode: a.province, PostalCode: a.zip, Country: a.country},
-    Memo: `BLIND DROP-SHIP: ship directly to the address above. Include only the Unite Medical packing slip from the tracking link we emailed you. No invoice, pricing or supplier paperwork in the box.${po.vendor_notes ? ' ' + po.vendor_notes : ''}`.slice(0, 4000),
-    PrivateNote: `Unite drop-ship for order ${po.order_number} (${po.id}).`.slice(0, 4000),
+    Memo: (isWarehouseShortagePo(po)
+      ? `Ship to the Unite Medical warehouse above. Enter tracking at the link we emailed you.${po.vendor_notes ? ' ' + po.vendor_notes : ''}`
+      : `BLIND DROP-SHIP: ship directly to the address above. Include only the Unite Medical packing slip from the tracking link we emailed you. No invoice, pricing or supplier paperwork in the box.${po.vendor_notes ? ' ' + po.vendor_notes : ''}`).slice(0, 4000),
+    PrivateNote: `Unite ${po.shipment_id ? 'backorder' : 'drop-ship'} for order ${po.order_number} (${po.id}).`.slice(0, 4000),
     Line: (po.line_items || []).map((line) => ({
       Amount: cents(line.qty * line.cost), Description: `${line.name}${line.supplier_sku ? ` (supplier SKU ${line.supplier_sku})` : ''}`.slice(0, 4000),
       DetailType: 'ItemBasedExpenseLineDetail', ItemBasedExpenseLineDetail: {ItemRef: {value: String(itemIds[line.sku])}, Qty: line.qty, UnitPrice: line.cost},
@@ -402,6 +445,17 @@ export function dropShipFollowUp(po, now = new Date()) {
 
 export function vendorTrackingEmail({po, link, reminder = false}) {
   const number = po.qbo?.doc_number || po.doc_number;
+  if (isWarehouseShortagePo(po)) {
+    return {
+      subject: reminder ? `Reminder: tracking needed for Unite Medical PO ${number}` : `Unite Medical PO ${number}: tracking`,
+      body: [
+        reminder ? `We haven’t received tracking for purchase order ${number} yet.` : `Unite Medical has issued purchase order ${number}${po.delivery === 'quickbooks' ? ' (sent separately from QuickBooks)' : ''}.`,
+        '', 'Ship it to our warehouse at the address on the purchase order.', '',
+        'When it ships, enter the carrier and tracking number (or PRO/BOL for freight) here:', link, '',
+        'You can also reply to this email with the tracking number.', '', 'Thank you,', 'Unite Medical Purchasing',
+      ].join('\n'),
+    };
+  }
   const subject = reminder ? `Reminder: tracking needed for Unite Medical PO ${number}` : `Unite Medical PO ${number}: blind drop-ship and tracking`;
   const body = [
     reminder ? `We haven’t received tracking for purchase order ${number} yet.` : `Unite Medical has issued purchase order ${number}${po.delivery === 'quickbooks' ? ' (sent separately from QuickBooks)' : ''}.`,
