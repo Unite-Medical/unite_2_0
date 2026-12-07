@@ -7,6 +7,7 @@ import {
   buildAuthoritativeOrderDraft,
 } from '../api/_lib/commerce.js';
 import { orderRequestHash } from '../api/orders/place.js';
+import { checkoutPlacementRequest } from '../src/lib/checkoutReview.js';
 
 const session = { user_id: 'usr_buyer', role: 'customer', org_id: 'org_customer', email: 'buyer@customer.test' };
 const profile = { email:'buyer@customer.test', id: 'usr_buyer', role: 'customer', org_id: 'org_customer', status: 'active' };
@@ -32,6 +33,22 @@ test('order idempotency hash is line-order independent and rejects changed inten
   const changed = orderRequestHash(session, { ...request, lines: [{ sku: 'B', qty: 3 }, { sku: 'A', qty: 1 }] });
   assert.equal(first, reordered);
   assert.notEqual(first, changed);
+});
+
+test('expired checkout retries preserve the original placement payload and hash', () => {
+  const args = {
+    request: { po_number: 'PO-1', lines: [{ sku: 'A', qty: 1 }] },
+    idempotencyKey: 'original-order-key',
+    estimate: { id: 'old-estimate' },
+    selected: { id: 'old-option', service: 'ground' },
+  };
+  const first = checkoutPlacementRequest(args);
+  assert.equal(checkoutPlacementRequest({ ...args, blocked: true }), null);
+  const refreshed = { ...args, estimate: { id: 'new-estimate' }, selected: { ...args.selected, id: 'new-option' } };
+  assert.notEqual(orderRequestHash(session, checkoutPlacementRequest(refreshed)), orderRequestHash(session, first));
+  const retry = checkoutPlacementRequest({ ...refreshed, attempt: first, blocked: true });
+  assert.deepEqual(retry, first);
+  assert.equal(orderRequestHash(session, retry), orderRequestHash(session, first));
 });
 
 test('authoritative pricing applies active contract and quantity rules without trusting browser price', () => {
