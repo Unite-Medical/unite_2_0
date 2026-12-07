@@ -23,6 +23,8 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 
 import { ScrollToTop } from './components/layout/ScrollToTop.jsx';
 import { IntercomMessenger } from './components/layout/IntercomMessenger.jsx';
+import { BugReporter } from './components/layout/BugReporter.jsx';
+import { AppErrorBoundary } from './components/layout/AppErrorBoundary.jsx';
 import { PageLoader } from './components/layout/PageLoader.jsx';
 import { DLoader } from './pages/design/DLoader.jsx';
 import { useStartupReady } from './lib/startup.js';
@@ -161,10 +163,12 @@ export default function App() {
     <BrowserRouter>
       <AnalyticsPageTracker />
       <IntercomMessenger />
+      <BugReporter />
       {import.meta.env.VITE_UNITE_ENVIRONMENT==='staging'&&<div className="um-staging-banner">Staging environment <span aria-hidden="true">·</span> <a href="/admin/testing">Damon’s checklist and feedback</a></div>}
       <a href="#main" className="um-skip-link">Skip to content</a>
       <ScrollToTop />
       <Bootstrap />
+      <AppErrorBoundary>
       <Suspense fallback={<PageLoader />}>
         <Routes>
           <Route path="/" element={<Suspense fallback={<DLoader />}><HomeD /></Suspense>} />
@@ -361,6 +365,7 @@ export default function App() {
           <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>
+      </AppErrorBoundary>
     </BrowserRouter>
   );
 }
