@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import {
   bugFingerprint,
   buildBugRecord,
+  enrichBugWithLLM,
   formatBugMarkdown,
   normalizeSeverity,
   scrubPath,
@@ -13,11 +14,15 @@ import {
 } from '../api/_lib/bugReport.js';
 import { createBugReportHandler } from '../api/bugs/report.js';
 import { createBugListHandler } from '../api/bugs/list.js';
+import { createBugEnrichHandler } from '../api/bugs/enrich.js';
 import { createIntercomWebhookHandler } from '../api/intercom/webhook.js';
 import {
+  capturePageContext,
   getRecentClientErrors,
+  getRecentNetworkEvents,
   installAutoBugCapture,
   recordClientError,
+  recordNetworkEvent,
   reportAutoError,
   resetClientErrorState,
 } from '../src/lib/bugCapture.js';
@@ -496,4 +501,141 @@ test('buildBugRecord and formatBugMarkdown support staff feature requests', () =
   const md = formatBugMarkdown(record);
   assert.match(md, /\*\*Source:\*\* Staff feature request/);
   assert.match(md, /Allow staff to download filtered orders as CSV/);
+});
+
+test('buildBugRecord and formatBugMarkdown include rich telemetry, element target, and AI enrichment', () => {
+  const record = buildBugRecord(
+    {
+      kind: 'manual',
+      category: 'bug',
+      severity: 'P1',
+      title: 'Export CSV button fails on filtered Orders',
+      description: 'Clicked export and nothing downloaded',
+      expected: 'CSV file downloads with filtered rows',
+      tags: ['Button didn’t work', 'Wrong data'],
+      route: '/admin/orders/ORD-1042',
+      page_context: { heading: 'Orders', entity_ref: 'order:ORD-1042', query_keys: ['status'] },
+      element_target: { tag: 'button', selector: 'button.export-csv', text: 'Export CSV', rect: { x: 20, y: 40, width: 110, height: 32 } },
+      recent_network: [{ method: 'POST', path: '/api/orders/export', status: 500, duration_ms: 412 }],
+      ai_enrichment: {
+        summary: 'Export CSV action returns HTTP 500 on order detail view.',
+        affected_area: 'Admin Orders',
+        suggested_severity: 'P1',
+        expected: 'CSV downloads immediately',
+        actual: 'Button triggers 500 error and no file downloads',
+        repro_steps: ['Open /admin/orders/ORD-1042', 'Click Export CSV'],
+        follow_up_answers: [{ question: 'Does it affect all orders?', answer: 'Yes, all filtered orders' }],
+      },
+    },
+    { email: 'damon@unitemedical.net', name: 'Damon', role: 'admin' },
+  );
+  assert.equal(record.tags.length, 2);
+  assert.equal(record.recent_network.length, 1);
+  assert.equal(record.element_target.selector, 'button.export-csv');
+  const md = formatBugMarkdown(record);
+  assert.match(md, /### AI summary/);
+  assert.match(md, /### Expected vs\. Actual/);
+  assert.match(md, /### Steps to reproduce/);
+  assert.match(md, /### Clarifying details/);
+  assert.match(md, /### Highlighted UI element/);
+  assert.match(md, /### Recent API calls/);
+  assert.match(md, /POST \/api\/orders\/export/);
+});
+
+test('enrichBugWithLLM and POST /api/bugs/enrich return structured spec and similar open reports', async () => {
+  const skipped = await enrichBugWithLLM({ note: 'Broken button' }, { env: {} });
+  assert.equal(skipped.ok, false);
+  assert.equal(skipped.skipped, true);
+
+  let sentPayload = null;
+  const mockOpenAiFetch = async (_url, init) => {
+    sentPayload = JSON.parse(init.body);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              title: 'Export CSV button unresponsive on Admin Orders',
+              summary: 'Staff clicked Export CSV on /admin/orders and received no download.',
+              affected_area: 'Admin Orders',
+              suggested_severity: 'P1',
+              expected: 'Filtered orders download as CSV',
+              actual: 'Nothing happens after click',
+              repro_steps: ['Navigate to /admin/orders', 'Click Export CSV'],
+              acceptance_criteria: [],
+              follow_up_questions: [{ id: 'q1', question: 'Does this happen on all filters?', quick_options: ['Yes, always', 'Only date filter'] }],
+            }),
+          },
+        }],
+      }),
+    };
+  };
+
+  const fakeSql = async () => ([
+    {
+      id: 'open-1',
+      data: {
+        title: 'Orders CSV export broken',
+        description: 'Export CSV button fails on orders page',
+        route: '/admin/orders',
+        category: 'bug',
+        severity: 'P1',
+        status: 'open',
+        linear_issue_identifier: 'UNI-42',
+        linear_issue_url: 'https://linear.app/unite/UNI-42',
+      },
+    },
+  ]);
+
+  const handler = createBugEnrichHandler({
+    createSql: () => fakeSql,
+    authorize: async (req) => {
+      if (req.headers['x-role'] === 'customer') return { ok: false, reason: 'forbidden' };
+      return { ok: true, session: { email: 'damon@unitemedical.net', role: 'admin' } };
+    },
+    env: { OPENAI_API_KEY: 'sk-test' },
+    fetchImpl: mockOpenAiFetch,
+  });
+
+  const denied = mockRes();
+  await handler(mockReq({ headers: { 'x-role': 'customer' }, body: { note: 'hi' } }), denied);
+  assert.equal(denied.statusCode, 403);
+
+  const okRes = mockRes();
+  await handler(mockReq({
+    body: {
+      category: 'bug',
+      route: '/admin/orders',
+      note: 'Export CSV button does nothing on orders',
+      screenshot: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+    },
+  }), okRes);
+  assert.equal(okRes.statusCode, 200);
+  const body = JSON.parse(okRes.body);
+  assert.equal(body.llm_ok, true);
+  assert.equal(body.enriched.affected_area, 'Admin Orders');
+  assert.equal(body.enriched.follow_up_questions.length, 1);
+  assert.equal(body.similar_reports.length, 1);
+  assert.equal(body.similar_reports[0].linear_issue_identifier, 'UNI-42');
+  assert.equal(sentPayload.messages[1].content.length, 2);
+});
+
+test('bugCapture records network telemetry and extracts page context entity refs', () => {
+  resetClientErrorState();
+  recordNetworkEvent({ method: 'GET', path: '/api/orders?token=secret', status: 200, durationMs: 88.4 });
+  recordNetworkEvent({ method: 'POST', path: '/api/bugs/report', status: 200, durationMs: 12 });
+  const events = getRecentNetworkEvents();
+  assert.equal(events.length, 1);
+  assert.equal(events[0].path, '/api/orders');
+  assert.equal(events[0].duration_ms, 88);
+
+  const ctx = capturePageContext(
+    { location: { pathname: '/admin/orders/ORD-9001', search: '?tab=open&secret=123' }, devicePixelRatio: 2 },
+    { title: 'Orders · Unite', querySelector: () => ({ textContent: 'Order ORD-9001' }) },
+  );
+  assert.equal(ctx.entity_ref, 'order:ORD-9001');
+  assert.deepEqual(ctx.query_keys, ['tab', 'secret']);
+  assert.equal(ctx.heading, 'Order ORD-9001');
 });

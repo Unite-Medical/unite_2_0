@@ -1,14 +1,32 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Bug, Camera, CheckCircle2, ImagePlus, Mic, MicOff, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  Bug,
+  Camera,
+  CheckCircle2,
+  Crosshair,
+  ImagePlus,
+  Mic,
+  MicOff,
+  Pencil,
+  RefreshCw,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+  Wand2,
+  X,
+} from 'lucide-react';
 import { auth } from '../../lib/auth.js';
 import { STAFF_ROLES } from '../../lib/staffWorkspace.js';
 import {
+  capturePageContext,
+  describeElementTarget,
+  enrichBugReport,
   fetchMyBugReports,
   getRecentBreadcrumbs,
   getRecentClientErrors,
-  installAutoBugCapture,
-  recordBreadcrumb,
+  getRecentNetworkEvents,
   resetClientErrorState,
   submitBugReport,
 } from '../../lib/bugCapture.js';
@@ -28,6 +46,22 @@ const FEATURE_PRIORITY = [
   { id: 'P1', label: 'Need soon', hint: 'High team impact' },
   { id: 'P2', label: 'Nice to have', hint: 'Helpful upgrade' },
   { id: 'P3', label: 'Someday', hint: 'Low priority idea' },
+];
+
+const BUG_CHIPS = [
+  'Wrong data',
+  'Button didn’t work',
+  'Slow / stuck',
+  'Visual glitch',
+  'Access / permission',
+];
+
+const FEATURE_CHIPS = [
+  'Save clicks',
+  'New column / filter',
+  'Export / report',
+  'Alert / notification',
+  'Automation',
 ];
 
 function deriveTitle(text) {
@@ -75,7 +109,10 @@ async function capturePageScreenshot() {
         } : undefined,
         filter: (node) => {
           if (!(node instanceof Element)) return true;
-          return !node.classList.contains('um-bug-fab') && !node.classList.contains('um-bug-backdrop');
+          return !node.classList.contains('um-bug-fab')
+            && !node.classList.contains('um-bug-backdrop')
+            && !node.classList.contains('um-bug-picker-bar')
+            && !node.classList.contains('um-bug-picker-box');
         },
       });
       if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/') && dataUrl.length <= MAX_SCREENSHOT_BYTES) {
@@ -88,6 +125,41 @@ async function capturePageScreenshot() {
   } catch {
     return '';
   }
+}
+
+function drawHighlightOnScreenshot(dataUrl, rect) {
+  return new Promise((resolve) => {
+    if (!dataUrl || !rect || !rect.width || !rect.height) return resolve(dataUrl || '');
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        const viewW = Math.min(window.innerWidth || 1280, 1440);
+        const viewH = Math.min(window.innerHeight || 800, 900);
+        const sx = img.width / Math.max(1, viewW);
+        const sy = img.height / Math.max(1, viewH);
+        const x = Math.max(2, Math.round(rect.x * sx));
+        const y = Math.max(2, Math.round(rect.y * sy));
+        const w = Math.max(12, Math.round(rect.width * sx));
+        const h = Math.max(12, Math.round(rect.height * sy));
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = Math.max(3, Math.round(3 * sx));
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.12)';
+        ctx.fillRect(x, y, w, h);
+        ctx.strokeRect(x, y, w, h);
+        const out = canvas.toDataURL('image/jpeg', 0.68);
+        resolve(out.length <= MAX_SCREENSHOT_BYTES ? out : dataUrl);
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
 }
 
 function compressFileToDataUrl(file) {
@@ -129,22 +201,37 @@ export function BugReporter() {
   const [tab, setTab] = useState('report');
   const [category, setCategory] = useState('bug');
   const [note, setNote] = useState('');
+  const [expected, setExpected] = useState('');
+  const [tags, setTags] = useState([]);
   const [severity, setSeverity] = useState('P1');
   const [screenshot, setScreenshot] = useState('');
+  const [rawScreenshot, setRawScreenshot] = useState('');
   const [capturing, setCapturing] = useState(false);
+  const [annotating, setAnnotating] = useState(false);
+  const [pickingElement, setPickingElement] = useState(false);
+  const [hoverRect, setHoverRect] = useState(null);
+  const [elementTarget, setElementTarget] = useState(null);
   const [listening, setListening] = useState(false);
+  const [enriching, setEnriching] = useState(false);
+  const [aiResult, setAiResult] = useState(null);
+  const [similarReports, setSimilarReports] = useState([]);
+  const [editableTitle, setEditableTitle] = useState('');
+  const [followUpAnswers, setFollowUpAnswers] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
-  const [myReports, setMyReports] = useState([]);
+  const [reports, setReports] = useState([]);
   const [loadingReports, setLoadingReports] = useState(false);
-
+  const [reportsError, setReportsError] = useState('');
   const panelRef = useRef(null);
-  const fabRef = useRef(null);
+  const triggerRef = useRef(null);
+  const noteRef = useRef(null);
   const fileInputRef = useRef(null);
   const recognitionRef = useRef(null);
+  const canvasRef = useRef(null);
+  const drawingRef = useRef(false);
+  const lastSessionKeyRef = useRef('');
   const sessionKey = session ? `${session.id || ''}:${session.email || ''}:${session.role || ''}` : '';
-  const prevSessionKey = useRef(sessionKey);
 
   const isStaff = Boolean(session && STAFF_ROLES.includes(session.role));
   const isStaffRoute = STAFF_ROUTE_RE.test(pathname || '');
@@ -152,163 +239,273 @@ export function BugReporter() {
   const speechSupported = typeof window !== 'undefined' && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
 
   useEffect(() => {
-    return installAutoBugCapture();
-  }, []);
-
-  useEffect(() => {
-    if (pathname) {
-      recordBreadcrumb({ type: 'navigate', label: `Opened ${pathname}`, path: pathname });
+    if (lastSessionKeyRef.current && lastSessionKeyRef.current !== sessionKey) {
+      resetClientErrorState();
+      setReports([]);
+      setResult(null);
+      setError('');
+      setOpen(false);
+      setPickingElement(false);
     }
-  }, [pathname]);
+    lastSessionKeyRef.current = sessionKey;
+  }, [sessionKey]);
 
   const stopVoice = () => {
-    if (recognitionRef.current) {
-      try { recognitionRef.current.stop(); } catch { /* ignore */ }
-      recognitionRef.current = null;
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // Ignore stop errors.
     }
+    recognitionRef.current = null;
     setListening(false);
   };
 
-  const loadMyReports = async () => {
-    setLoadingReports(true);
-    try {
-      const items = await fetchMyBugReports();
-      setMyReports(items);
-    } catch {
-      // Keep previous list if offline/unavailable.
-    } finally {
-      setLoadingReports(false);
-    }
-  };
-
-  const openReporter = async () => {
-    setTab('report');
-    setError('');
-    setCapturing(true);
-    const snapped = await capturePageScreenshot();
-    setCapturing(false);
-    setScreenshot((prev) => prev || snapped);
-    setOpen(true);
-    loadMyReports();
-  };
-
-  const openReporterRef = useRef(openReporter);
-  useEffect(() => {
-    openReporterRef.current = openReporter;
-  });
-
-  useEffect(() => {
-    if (prevSessionKey.current !== sessionKey) {
-      prevSessionKey.current = sessionKey;
-      if (recognitionRef.current) {
-        try { recognitionRef.current.stop(); } catch { /* ignore */ }
-        recognitionRef.current = null;
-      }
-      setListening(false);
-      setOpen(false);
-      setTab('report');
-      setCategory('bug');
-      setNote('');
-      setSeverity('P1');
-      setScreenshot('');
-      setSubmitting(false);
-      setError('');
-      setResult(null);
-      setMyReports([]);
-      resetClientErrorState();
-    }
-  }, [sessionKey]);
-
-  useEffect(() => {
-    if (!showWidget) return undefined;
-    const onKeyDown = (event) => {
-      if (event.altKey && event.shiftKey && String(event.key).toLowerCase() === 'b') {
-        event.preventDefault();
-        if (open) {
-          if (recognitionRef.current) {
-            try { recognitionRef.current.stop(); } catch { /* ignore */ }
-            recognitionRef.current = null;
-          }
-          setListening(false);
-          setOpen(false);
-          requestAnimationFrame(() => fabRef.current?.focus());
-        } else {
-          openReporterRef.current?.();
-        }
-      }
-      if (event.key === 'Escape' && open) {
-        event.preventDefault();
-        if (recognitionRef.current) {
-          try { recognitionRef.current.stop(); } catch { /* ignore */ }
-          recognitionRef.current = null;
-        }
-        setListening(false);
-        setOpen(false);
-        requestAnimationFrame(() => fabRef.current?.focus());
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showWidget, open]);
-
-  useEffect(() => {
-    if (!open || !panelRef.current) return undefined;
-    const panel = panelRef.current;
-    if (!panel.contains(document.activeElement)) {
-      const initial = panel.querySelector('textarea, input, button');
-      initial?.focus();
-    }
-    const onTrapKeyDown = (event) => {
-      if (event.key !== 'Tab') return;
-      const focusables = Array.from(panel.querySelectorAll(FOCUSABLE_SELECTOR));
-      if (!focusables.length) return;
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      if (event.shiftKey && (document.activeElement === first || !panel.contains(document.activeElement))) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && (document.activeElement === last || !panel.contains(document.activeElement))) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-    panel.addEventListener('keydown', onTrapKeyDown);
-    return () => panel.removeEventListener('keydown', onTrapKeyDown);
-  }, [open, result, tab]);
-
-  useEffect(() => () => {
-    if (recognitionRef.current) {
-      try { recognitionRef.current.stop(); } catch { /* ignore */ }
-      recognitionRef.current = null;
-    }
-  }, []);
-
-  if (!showWidget) return null;
-
-  const recentErrorCount = getRecentClientErrors().length;
-  const breadcrumbCount = getRecentBreadcrumbs().length;
-
   const resetForm = () => {
     stopVoice();
-    setCategory('bug');
     setNote('');
-    setSeverity('P1');
+    setExpected('');
+    setTags([]);
+    setSeverity(category === 'feature' ? 'P2' : 'P1');
     setScreenshot('');
+    setRawScreenshot('');
+    setAnnotating(false);
+    setElementTarget(null);
+    setAiResult(null);
+    setSimilarReports([]);
+    setEditableTitle('');
+    setFollowUpAnswers({});
     setError('');
     setResult(null);
   };
 
   const selectCategory = (next) => {
     setCategory(next);
+    setTags([]);
     setSeverity(next === 'feature' ? 'P2' : 'P1');
+    setAiResult(null);
+    setSimilarReports([]);
+    setEditableTitle('');
+    setFollowUpAnswers({});
     setError('');
+    setResult(null);
   };
 
-  const close = () => {
+  const toggleTag = (label) => {
+    setTags((prev) => (prev.includes(label) ? prev.filter((item) => item !== label) : [...prev, label].slice(0, 4)));
+  };
+
+  const loadReports = async () => {
+    setLoadingReports(true);
+    setReportsError('');
+    try {
+      const items = await fetchMyBugReports();
+      setReports(items);
+    } catch (err) {
+      setReportsError(err?.message || 'Could not load your reports');
+    } finally {
+      setLoadingReports(false);
+    }
+  };
+
+  const openWidget = async () => {
+    setTab('report');
+    setError('');
+    setResult(null);
+    setAnnotating(false);
+    setCapturing(true);
+    const snap = await capturePageScreenshot();
+    setScreenshot(snap);
+    setRawScreenshot(snap);
+    setCapturing(false);
+    setOpen(true);
+  };
+
+  const closeWidget = () => {
     stopVoice();
+    setAnnotating(false);
+    setPickingElement(false);
     setOpen(false);
-    if (result) resetForm();
-    requestAnimationFrame(() => fabRef.current?.focus());
+  };
+
+  useEffect(() => {
+    if (!showWidget) return undefined;
+    const onKeyDown = (event) => {
+      if (event.altKey && event.shiftKey && event.key.toLowerCase() === 'b') {
+        event.preventDefault();
+        if (open) {
+          closeWidget();
+        } else {
+          openWidget();
+        }
+      } else if (event.key === 'Escape' && pickingElement) {
+        event.preventDefault();
+        setPickingElement(false);
+        setHoverRect(null);
+        setOpen(true);
+      } else if (event.key === 'Escape' && open) {
+        closeWidget();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showWidget, open, pickingElement]);
+
+  // Element picker mode
+  useEffect(() => {
+    if (!pickingElement) return undefined;
+    const onMove = (event) => {
+      const el = document.elementFromPoint(event.clientX, event.clientY);
+      if (!el || el.closest('.um-bug-picker-bar, .um-bug-picker-box, .um-bug-fab')) {
+        setHoverRect(null);
+        return;
+      }
+      const rect = el.getBoundingClientRect();
+      setHoverRect({
+        top: rect.top,
+        left: rect.left,
+        width: rect.width,
+        height: rect.height,
+      });
+    };
+    const onClick = async (event) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest('.um-bug-picker-bar')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const info = describeElementTarget(target);
+      setPickingElement(false);
+      setHoverRect(null);
+      if (info) {
+        setElementTarget(info);
+        setCapturing(true);
+        const snap = await capturePageScreenshot();
+        const highlighted = snap ? await drawHighlightOnScreenshot(snap, info.rect) : '';
+        setRawScreenshot(snap);
+        setScreenshot(highlighted || snap);
+        setCapturing(false);
+      }
+      setOpen(true);
+    };
+    document.addEventListener('mousemove', onMove, true);
+    document.addEventListener('click', onClick, true);
+    return () => {
+      document.removeEventListener('mousemove', onMove, true);
+      document.removeEventListener('click', onClick, true);
+    };
+  }, [pickingElement]);
+
+  // Load image into annotation canvas whenever annotating starts
+  useEffect(() => {
+    if (!annotating || !screenshot || !canvasRef.current) return;
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext('2d');
+    const img = new Image();
+    img.onload = () => {
+      canvas.width = img.width;
+      canvas.height = img.height;
+      ctx.drawImage(img, 0, 0);
+    };
+    img.src = screenshot;
+  }, [annotating]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const panel = panelRef.current;
+    const triggerEl = triggerRef.current;
+    if (tab === 'report') {
+      noteRef.current?.focus();
+    } else {
+      panel?.focus();
+    }
+    const onKeyDown = (event) => {
+      if (event.key !== 'Tab' || !panel) return;
+      const focusables = [...panel.querySelectorAll(FOCUSABLE_SELECTOR)];
+      if (!focusables.length) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      if (!pickingElement) triggerEl?.focus();
+    };
+  }, [open, tab]);
+
+  const startElementPicker = () => {
+    stopVoice();
+    setAnnotating(false);
+    setOpen(false);
+    setPickingElement(true);
+  };
+
+  const canvasCoords = (event) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return { x: 0, y: 0 };
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / Math.max(1, rect.width);
+    const scaleY = canvas.height / Math.max(1, rect.height);
+    return {
+      x: (event.clientX - rect.left) * scaleX,
+      y: (event.clientY - rect.top) * scaleY,
+    };
+  };
+
+  const onCanvasPointerDown = (event) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    canvas.setPointerCapture?.(event.pointerId);
+    drawingRef.current = true;
+    const ctx = canvas.getContext('2d');
+    const { x, y } = canvasCoords(event);
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = Math.max(3, Math.round(canvas.width / 220));
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+  };
+
+  const onCanvasPointerMove = (event) => {
+    if (!drawingRef.current || !canvasRef.current) return;
+    const ctx = canvasRef.current.getContext('2d');
+    const { x, y } = canvasCoords(event);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+  };
+
+  const onCanvasPointerUp = () => {
+    if (!drawingRef.current || !canvasRef.current) return;
+    drawingRef.current = false;
+    try {
+      const out = canvasRef.current.toDataURL('image/jpeg', 0.68);
+      if (out.length <= MAX_SCREENSHOT_BYTES) setScreenshot(out);
+    } catch {
+      // Ignore canvas export error.
+    }
+  };
+
+  const clearAnnotations = () => {
+    if (!rawScreenshot) return;
+    setScreenshot(rawScreenshot);
+    if (annotating && canvasRef.current) {
+      const img = new Image();
+      img.onload = () => {
+        const ctx = canvasRef.current?.getContext('2d');
+        if (ctx && canvasRef.current) {
+          canvasRef.current.width = img.width;
+          canvasRef.current.height = img.height;
+          ctx.drawImage(img, 0, 0);
+        }
+      };
+      img.src = rawScreenshot;
+    }
   };
 
   const toggleVoice = () => {
@@ -318,103 +515,214 @@ export function BugReporter() {
       return;
     }
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const recognition = new SpeechRec();
+    recognition.lang = 'en-US';
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognition.onresult = (event) => {
+      const transcript = event?.results?.[0]?.[0]?.transcript || '';
+      if (transcript) {
+        setNote((prev) => (prev.trim() ? `${prev.trim()} ${transcript.trim()}` : transcript.trim()));
+      }
+    };
+    recognition.onerror = () => setListening(false);
+    recognition.onend = () => setListening(false);
+    recognitionRef.current = recognition;
+    setListening(true);
     try {
-      const rec = new SpeechRec();
-      rec.lang = 'en-US';
-      rec.interimResults = false;
-      rec.continuous = false;
-      rec.onresult = (event) => {
-        const transcript = Array.from(event.results || [])
-          .map((r) => r[0]?.transcript || '')
-          .join(' ')
-          .trim();
-        if (transcript) {
-          setNote((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript));
-        }
-      };
-      rec.onerror = () => stopVoice();
-      rec.onend = () => stopVoice();
-      recognitionRef.current = rec;
-      setListening(true);
-      rec.start();
+      recognition.start();
     } catch {
-      stopVoice();
+      setListening(false);
     }
   };
 
   const handlePaste = async (event) => {
-    const items = Array.from(event.clipboardData?.items || []);
-    const imgItem = items.find((item) => item.type?.startsWith('image/'));
-    if (!imgItem) return;
-    const file = imgItem.getAsFile();
+    const items = [...(event.clipboardData?.items || [])];
+    const imageItem = items.find((item) => item.type?.startsWith('image/'));
+    if (!imageItem) return;
+    const file = imageItem.getAsFile();
     if (!file) return;
+    event.preventDefault();
     const dataUrl = await compressFileToDataUrl(file);
-    if (dataUrl) setScreenshot(dataUrl);
+    if (dataUrl) {
+      setScreenshot(dataUrl);
+      setRawScreenshot(dataUrl);
+      setAnnotating(false);
+    }
   };
 
   const handleFileChange = async (event) => {
     const file = event.target.files?.[0];
-    event.target.value = '';
     if (!file) return;
     const dataUrl = await compressFileToDataUrl(file);
-    if (dataUrl) setScreenshot(dataUrl);
-    else setError('Image must be a PNG, JPG, or WebP under 350 KB after compression.');
+    if (dataUrl) {
+      setScreenshot(dataUrl);
+      setRawScreenshot(dataUrl);
+      setAnnotating(false);
+    } else {
+      setError('Image could not be attached (try a smaller screenshot).');
+    }
+    event.target.value = '';
   };
 
-  const retakeScreenshot = async () => {
+  const handleRetake = async () => {
     setOpen(false);
-    setScreenshot('');
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    const snapped = await capturePageScreenshot();
-    setScreenshot(snapped);
+    setAnnotating(false);
+    setCapturing(true);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    const snap = await capturePageScreenshot();
+    setRawScreenshot(snap);
+    setScreenshot(elementTarget?.rect && snap ? await drawHighlightOnScreenshot(snap, elementTarget.rect) : snap);
+    setCapturing(false);
     setOpen(true);
   };
 
-  const onSubmit = async (event) => {
-    event.preventDefault();
-    stopVoice();
-    if (!note.trim() && !screenshot) {
+  const handleEnrich = async () => {
+    const text = note.trim();
+    if (!text && !screenshot) {
       setError(category === 'feature'
-        ? 'Describe the feature or improvement you want in one quick sentence.'
-        : 'Tell us what went wrong in one quick sentence.');
+        ? 'Describe the feature idea or attach a screenshot first.'
+        : 'Tell us what went wrong or attach a screenshot first.');
       return;
     }
+    stopVoice();
+    setEnriching(true);
+    setError('');
+    try {
+      const res = await enrichBugReport({
+        category,
+        severity,
+        note: text,
+        expected: expected.trim(),
+        tags,
+        route: pathname,
+        ...(elementTarget ? { element_target: elementTarget } : {}),
+        ...(screenshot ? { screenshot } : {}),
+      });
+      setSimilarReports(Array.isArray(res?.similar_reports) ? res.similar_reports : []);
+      if (res?.llm_ok && res?.enriched) {
+        setAiResult(res.enriched);
+        setEditableTitle(res.enriched.title || deriveTitle(text));
+        setFollowUpAnswers({});
+      } else {
+        setError('AI polish unavailable right now — you can submit directly below.');
+      }
+    } catch (err) {
+      setError(err?.message || 'AI polish unavailable — you can submit directly below.');
+    } finally {
+      setEnriching(false);
+    }
+  };
+
+  const submitFinal = async (event) => {
+    if (event) event.preventDefault();
+    const text = note.trim();
+    if (!text && !screenshot) {
+      setError(category === 'feature'
+        ? 'Describe the feature idea or attach a screenshot first.'
+        : 'Tell us what went wrong or attach a screenshot first.');
+      return;
+    }
+    stopVoice();
     setSubmitting(true);
     setError('');
     try {
-      const text = note.trim();
+      const answeredFollowUps = (aiResult?.follow_up_questions || [])
+        .map((q) => ({
+          question: q.question,
+          answer: String(followUpAnswers[q.id] || '').trim(),
+        }))
+        .filter((qa) => qa.answer);
+
+      const aiPayload = aiResult ? {
+        summary: aiResult.summary,
+        affected_area: aiResult.affected_area,
+        suggested_severity: aiResult.suggested_severity,
+        expected: aiResult.expected,
+        actual: aiResult.actual,
+        repro_steps: aiResult.repro_steps,
+        acceptance_criteria: aiResult.acceptance_criteria,
+        follow_up_answers: answeredFollowUps,
+      } : undefined;
+
+      const finalTitle = (editableTitle || aiResult?.title || '').trim()
+        || deriveTitle(text || (category === 'feature' ? `Feature idea on ${pathname}` : `Screenshot report on ${pathname}`));
+
       const data = await submitBugReport({
         kind: 'manual',
         category,
         severity,
-        title: deriveTitle(text || (category === 'feature' ? `Feature idea on ${pathname}` : `Screenshot report on ${pathname}`)),
+        title: finalTitle,
         description: text,
+        ...(expected.trim() ? { expected: expected.trim() } : {}),
+        ...(tags.length ? { tags } : {}),
+        ...(elementTarget ? { element_target: elementTarget } : {}),
+        ...(aiPayload ? { ai_enrichment: aiPayload } : {}),
         route: pathname,
         ...(screenshot ? { screenshot } : {}),
       });
       setResult(data);
-      loadMyReports();
     } catch (err) {
-      setError(err?.message || 'Could not send report right now.');
+      setError(err?.message || 'Could not submit right now.');
     } finally {
       setSubmitting(false);
     }
   };
 
+  if (!showWidget) return null;
+
+  const recentErrorCount = getRecentClientErrors().length;
+  const breadcrumbCount = getRecentBreadcrumbs().length;
+  const networkCount = getRecentNetworkEvents().length;
+  const pageCtx = capturePageContext();
+  const isFeature = category === 'feature';
+  const priorityOptions = isFeature ? FEATURE_PRIORITY : URGENCY;
+  const chipOptions = isFeature ? FEATURE_CHIPS : BUG_CHIPS;
+
   return (
     <>
-      {!open && (
+      {pickingElement && (
+        <>
+          <div className="um-bug-picker-bar" role="status">
+            <Crosshair size={14} aria-hidden="true" />
+            <span>Click the element on the page to pinpoint it (Esc to cancel)</span>
+            <button
+              type="button"
+              onClick={() => {
+                setPickingElement(false);
+                setHoverRect(null);
+                setOpen(true);
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+          {hoverRect && (
+            <div
+              className="um-bug-picker-box"
+              style={{
+                top: `${hoverRect.top}px`,
+                left: `${hoverRect.left}px`,
+                width: `${hoverRect.width}px`,
+                height: `${hoverRect.height}px`,
+              }}
+            />
+          )}
+        </>
+      )}
+
+      {!pickingElement && (
         <button
-          ref={fabRef}
+          ref={triggerRef}
           type="button"
           className="um-bug-fab"
-          onClick={openReporter}
+          onClick={openWidget}
           disabled={capturing}
-          aria-label="Report a bug or request a feature"
           title="Report a bug or request a feature (Alt+Shift+B)"
+          aria-label="Report a bug or request a feature"
         >
           <Bug size={15} aria-hidden="true" />
-          <span>{capturing ? 'Snapping...' : 'Bug / Feature'}</span>
+          <span>{capturing ? 'Capturing…' : 'Bug / Feature'}</span>
         </button>
       )}
 
@@ -423,69 +731,75 @@ export function BugReporter() {
           className="um-bug-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-labelledby="um-bug-title"
-          onClick={(event) => { if (event.target === event.currentTarget) close(); }}
+          aria-label={isFeature ? 'Request a feature' : 'Report a bug'}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closeWidget();
+          }}
         >
-          <div className="um-bug-panel" ref={panelRef}>
+          <div className="um-bug-panel" ref={panelRef} tabIndex={-1} onPaste={handlePaste}>
             <div className="um-bug-head">
-              <strong id="um-bug-title">
-                {category === 'feature' ? <Sparkles size={16} aria-hidden="true" /> : <Bug size={16} aria-hidden="true" />}
-                {category === 'feature' ? 'Request a feature' : 'Report a bug'}
+              <strong>
+                {isFeature ? <Sparkles size={15} aria-hidden="true" /> : <Bug size={15} aria-hidden="true" />}
+                {isFeature ? 'Request a feature' : 'Report a bug'}
               </strong>
-              <div className="um-bug-tabs" role="tablist" aria-label="Bug reporter sections">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === 'report'}
-                  className={`um-bug-tab ${tab === 'report' ? 'active' : ''}`}
-                  onClick={() => setTab('report')}
-                >
-                  New
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === 'mine'}
-                  className={`um-bug-tab ${tab === 'mine' ? 'active' : ''}`}
-                  onClick={() => { setTab('mine'); loadMyReports(); }}
-                >
-                  My reports{myReports.length > 0 ? ` (${myReports.length})` : ''}
-                </button>
-              </div>
-              <button type="button" className="um-bug-close" onClick={close} aria-label="Close bug reporter">
-                <X size={16} aria-hidden="true" />
+              <button type="button" className="um-bug-close" onClick={closeWidget} aria-label="Close">
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="um-bug-tabs" role="tablist" aria-label="Feedback tabs">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'report'}
+                className={tab === 'report' ? 'active' : ''}
+                onClick={() => setTab('report')}
+              >
+                New
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'mine'}
+                className={tab === 'mine' ? 'active' : ''}
+                onClick={() => {
+                  setTab('mine');
+                  loadReports();
+                }}
+              >
+                My reports{reports.length ? ` (${reports.length})` : ''}
               </button>
             </div>
 
             {tab === 'mine' ? (
-              <div className="um-bug-mine">
-                <div className="um-bug-mine-bar">
-                  <span>Your recent reports</span>
-                  <button type="button" className="um-bug-mini" onClick={loadMyReports} disabled={loadingReports}>
-                    <RefreshCw size={12} aria-hidden="true" />
-                    {loadingReports ? 'Refreshing...' : 'Refresh'}
+              <div className="um-bug-list-wrap">
+                <div className="um-bug-list-head">
+                  <span>Your recent submissions</span>
+                  <button type="button" className="um-bug-icon-btn" onClick={loadReports} disabled={loadingReports} title="Refresh">
+                    <RefreshCw size={13} />
                   </button>
                 </div>
-                {myReports.length === 0 ? (
-                  <p className="um-bug-empty">
-                    {loadingReports ? 'Loading your reports...' : 'No bugs reported yet. When you send one, live status updates appear right here.'}
-                  </p>
-                ) : (
+                {loadingReports && <div className="um-bug-empty">Loading your reports…</div>}
+                {!loadingReports && reportsError && <div className="um-bug-error">{reportsError}</div>}
+                {!loadingReports && !reportsError && reports.length === 0 && (
+                  <div className="um-bug-empty">No reports yet. Submit a bug or feature idea and track its status right here.</div>
+                )}
+                {!loadingReports && reports.length > 0 && (
                   <ul className="um-bug-list">
-                    {myReports.map((item) => {
+                    {reports.map((item) => {
                       const badge = friendlyStatus(item);
                       return (
                         <li key={item.id} className="um-bug-item">
                           <div className="um-bug-item-top">
-                            <div className="um-bug-item-pills">
-                              <span className={`um-bug-pill ${badge.tone}`}>{badge.label}</span>
+                            <span className="um-bug-item-title">{item.title}</span>
+                            <span className="um-bug-item-pills">
                               {item.category === 'feature' && <span className="um-bug-pill feature">Feature</span>}
-                            </div>
-                            <span className="um-bug-item-time">{relativeTime(item.status_updated_at || item.created_at)}</span>
+                              <span className={`um-bug-pill ${badge.tone}`}>{badge.label}</span>
+                            </span>
                           </div>
-                          <div className="um-bug-item-title">{item.title}</div>
                           <div className="um-bug-item-meta">
-                            <code>{item.route || '/'}</code>
+                            <span>{item.route}</span>
+                            <span>{relativeTime(item.created_at)}</span>
                             {item.linear_issue_url && (
                               <a href={item.linear_issue_url} target="_blank" rel="noreferrer">
                                 {item.linear_issue_identifier || 'Linear'}
@@ -500,36 +814,45 @@ export function BugReporter() {
               </div>
             ) : result ? (
               <div className="um-bug-done">
-                <div className="um-bug-done-icon"><CheckCircle2 size={28} aria-hidden="true" /></div>
-                <h3>{category === 'feature' ? 'Feature requested' : 'Bug reported'}</h3>
+                <CheckCircle2 size={24} className="um-bug-done-icon" />
+                <strong>{isFeature ? 'Got it — Devin is on your idea' : 'Got it — Devin is on it'}</strong>
                 <p>
-                  Sent to engineering ({result.linear_issue_identifier || result.id?.slice(0, 8)}).
-                  {result.devin_triggered ? (category === 'feature' ? ' Devin has started building it.' : ' Devin has started investigating.') : ''}
+                  {result.linear_issue_identifier ? `${result.linear_issue_identifier} filed` : 'Saved'}
+                  {result.devin_triggered ? ' · Devin will build & test it on staging.' : ' · Logged for triage.'}
                 </p>
-                {result.linear_issue_url && (
-                  <a
-                    className="um-bug-link"
-                    href={result.linear_issue_url}
-                    target="_blank"
-                    rel="noreferrer"
+                <div className="um-bug-done-links">
+                  {result.linear_issue_url && (
+                    <a href={result.linear_issue_url} target="_blank" rel="noreferrer">
+                      View in Linear ({result.linear_issue_identifier || 'Issue'})
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    className="um-bug-link-btn"
+                    onClick={() => {
+                      setTab('mine');
+                      loadReports();
+                    }}
                   >
-                    View in Linear ({result.linear_issue_identifier || 'issue'})
-                  </a>
-                )}
-                <div className="um-bug-actions">
-                  <button type="button" className="um-bug-btn" onClick={() => { resetForm(); setTab('mine'); }}>
                     Track in My reports
                   </button>
-                  <button type="button" className="um-bug-btn primary" onClick={close}>Done</button>
+                </div>
+                <div className="um-bug-actions">
+                  <button type="button" className="um-bug-btn" onClick={resetForm}>
+                    Submit another
+                  </button>
+                  <button type="button" className="um-bug-btn primary" onClick={closeWidget}>
+                    Done
+                  </button>
                 </div>
               </div>
             ) : (
-              <form className="um-bug-form" onSubmit={onSubmit}>
+              <form className="um-bug-form" onSubmit={submitFinal}>
                 <div className="um-bug-mode-switch" role="group" aria-label="Submission type">
                   <button
                     type="button"
-                    className={`um-bug-mode-btn ${category === 'bug' ? 'active' : ''}`}
-                    aria-pressed={category === 'bug'}
+                    className={`um-bug-mode-btn ${!isFeature ? 'active' : ''}`}
+                    aria-pressed={!isFeature}
                     onClick={() => selectCategory('bug')}
                   >
                     <Bug size={13} aria-hidden="true" />
@@ -537,8 +860,8 @@ export function BugReporter() {
                   </button>
                   <button
                     type="button"
-                    className={`um-bug-mode-btn ${category === 'feature' ? 'active' : ''}`}
-                    aria-pressed={category === 'feature'}
+                    className={`um-bug-mode-btn ${isFeature ? 'active' : ''}`}
+                    aria-pressed={isFeature}
                     onClick={() => selectCategory('feature')}
                   >
                     <Sparkles size={13} aria-hidden="true" />
@@ -546,100 +869,302 @@ export function BugReporter() {
                   </button>
                 </div>
 
+                <div className="um-bug-chips" role="group" aria-label="Quick context tags">
+                  {chipOptions.map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      className={`um-bug-chip ${tags.includes(chip) ? 'active' : ''}`}
+                      aria-pressed={tags.includes(chip)}
+                      onClick={() => toggleTag(chip)}
+                    >
+                      {chip}
+                    </button>
+                  ))}
+                </div>
+
                 <div className="um-bug-field">
                   <div className="um-bug-label-row">
                     <label htmlFor="um-bug-note">
-                      {category === 'feature' ? 'What should we add or improve?' : 'What went wrong?'}
+                      {isFeature ? 'What would you like Unite to do?' : 'What went wrong?'}
                     </label>
                     {speechSupported && (
                       <button
                         type="button"
-                        className={`um-bug-mini ${listening ? 'recording' : ''}`}
+                        className={`um-bug-mic ${listening ? 'active' : ''}`}
                         onClick={toggleVoice}
-                        aria-pressed={listening}
+                        title={listening ? 'Stop voice input' : 'Dictate by voice'}
                       >
-                        {listening ? <MicOff size={12} aria-hidden="true" /> : <Mic size={12} aria-hidden="true" />}
-                        {listening ? 'Stop voice' : 'Voice'}
+                        {listening ? <MicOff size={13} /> : <Mic size={13} />}
+                        {listening ? 'Listening…' : 'Speak'}
                       </button>
                     )}
                   </div>
                   <textarea
                     id="um-bug-note"
-                    placeholder={category === 'feature'
-                      ? 'Describe the feature — e.g. Add a CSV export button on the Orders page. (Paste a mockup or screenshot too)'
-                      : "One sentence is enough — e.g. Clicking Save on a PO doesn't do anything. (Paste any screenshot here too)"}
+                    ref={noteRef}
+                    rows={3}
                     value={note}
                     onChange={(event) => setNote(event.target.value)}
-                    onPaste={handlePaste}
-                    autoFocus
-                    maxLength={6000}
+                    placeholder={isFeature
+                      ? 'Plain English is fine — e.g. "Add a CSV export button on the Orders table"'
+                      : 'Just describe it in plain English — paste a screenshot anytime (Ctrl/Cmd+V)'}
+                    maxLength={2500}
                   />
                 </div>
 
                 <div className="um-bug-field">
-                  <label>{category === 'feature' ? 'Priority' : 'How urgent is this?'}</label>
-                  <div className="um-bug-severities three" role="group" aria-label={category === 'feature' ? 'Priority' : 'Urgency'}>
-                    {(category === 'feature' ? FEATURE_PRIORITY : URGENCY).map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className="um-bug-sev"
-                        aria-pressed={severity === item.id}
-                        onClick={() => setSeverity(item.id)}
-                      >
-                        {item.label}
-                        <small>{item.hint}</small>
-                      </button>
-                    ))}
-                  </div>
+                  <input
+                    id="um-bug-expected"
+                    type="text"
+                    value={expected}
+                    onChange={(event) => setExpected(event.target.value)}
+                    placeholder={isFeature
+                      ? 'Optional: who needs this or how will it help?'
+                      : 'Optional: what did you expect to happen instead?'}
+                    maxLength={500}
+                    aria-label={isFeature ? 'Expected benefit' : 'Expected behavior'}
+                  />
+                </div>
+
+                <div className="um-bug-urgency" role="radiogroup" aria-label={isFeature ? 'How soon do you need it?' : 'How urgent is this?'}>
+                  {priorityOptions.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={severity === item.id}
+                      className={`um-bug-urg-btn ${severity === item.id ? 'active' : ''} ${item.id.toLowerCase()}`}
+                      onClick={() => setSeverity(item.id)}
+                    >
+                      <strong>{item.label}</strong>
+                      <span>{item.hint}</span>
+                    </button>
+                  ))}
                 </div>
 
                 <div className="um-bug-shot">
-                  <div className="um-bug-label-row">
-                    <span>Screenshot</span>
+                  <div className="um-bug-shot-head">
+                    <span>Screenshot &amp; element</span>
                     <div className="um-bug-shot-tools">
-                      <button type="button" className="um-bug-mini" onClick={retakeScreenshot}>
-                        <Camera size={12} aria-hidden="true" />
-                        Retake
-                      </button>
-                      <button type="button" className="um-bug-mini" onClick={() => fileInputRef.current?.click()}>
-                        <ImagePlus size={12} aria-hidden="true" />
-                        Attach
+                      <button type="button" onClick={startElementPicker} title="Click an element on the page to pinpoint it">
+                        <Crosshair size={12} /> Point at it
                       </button>
                       {screenshot && (
-                        <button type="button" className="um-bug-mini" onClick={() => setScreenshot('')} aria-label="Remove screenshot">
-                          <Trash2 size={12} aria-hidden="true" />
+                        <button
+                          type="button"
+                          className={annotating ? 'active-tool' : ''}
+                          onClick={() => setAnnotating((v) => !v)}
+                          title="Draw red highlight on screenshot"
+                        >
+                          <Pencil size={12} /> {annotating ? 'Done drawing' : 'Draw'}
                         </button>
                       )}
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        className="um-bug-hidden-input"
-                        onChange={handleFileChange}
-                      />
+                      {annotating && rawScreenshot && (
+                        <button type="button" onClick={clearAnnotations} title="Clear drawings">
+                          <RotateCcw size={12} /> Clear
+                        </button>
+                      )}
+                      <button type="button" onClick={handleRetake} title="Retake page screenshot">
+                        <Camera size={12} /> Retake
+                      </button>
+                      <button type="button" onClick={() => fileInputRef.current?.click()} title="Attach an image">
+                        <ImagePlus size={12} /> Attach
+                      </button>
+                      {screenshot && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setScreenshot('');
+                            setRawScreenshot('');
+                            setAnnotating(false);
+                          }}
+                          title="Remove screenshot"
+                          aria-label="Remove screenshot"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      )}
                     </div>
                   </div>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    hidden
+                    onChange={handleFileChange}
+                  />
+                  {elementTarget && (
+                    <div className="um-bug-pinned">
+                      <Crosshair size={12} aria-hidden="true" />
+                      <span>
+                        Pinned: <code>{elementTarget.selector}</code>
+                        {elementTarget.text ? ` “${elementTarget.text.slice(0, 42)}”` : ''}
+                      </span>
+                      <button type="button" onClick={() => setElementTarget(null)} aria-label="Clear pinned element">
+                        <X size={12} />
+                      </button>
+                    </div>
+                  )}
                   {screenshot ? (
-                    <img className="um-bug-shot-img" src={screenshot} alt="Captured screen preview" />
+                    annotating ? (
+                      <div className="um-bug-canvas-wrap">
+                        <canvas
+                          ref={canvasRef}
+                          className="um-bug-canvas"
+                          onPointerDown={onCanvasPointerDown}
+                          onPointerMove={onCanvasPointerMove}
+                          onPointerUp={onCanvasPointerUp}
+                          onPointerLeave={onCanvasPointerUp}
+                        />
+                        <span className="um-bug-canvas-hint">Draw with mouse or finger to circle the issue</span>
+                      </div>
+                    ) : (
+                      <img src={screenshot} alt="Captured screen preview" className="um-bug-shot-img" />
+                    )
                   ) : (
-                    <div className="um-bug-shot-empty">Paste an image or click Retake / Attach (optional).</div>
+                    <div className="um-bug-shot-empty">Paste a screenshot (Ctrl/Cmd+V), click Point at it, or Attach.</div>
                   )}
                 </div>
 
+                {similarReports.length > 0 && (
+                  <div className="um-bug-dups" role="status">
+                    <div className="um-bug-dups-head">
+                      <AlertTriangle size={13} aria-hidden="true" />
+                      <strong>Similar open report{similarReports.length > 1 ? 's' : ''}</strong>
+                    </div>
+                    <ul>
+                      {similarReports.map((item) => (
+                        <li key={item.id}>
+                          <span>{item.title}</span>
+                          {item.linear_issue_url && (
+                            <a href={item.linear_issue_url} target="_blank" rel="noreferrer">
+                              {item.linear_issue_identifier || 'View'}
+                            </a>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {aiResult && (
+                  <div className="um-bug-ai-card">
+                    <div className="um-bug-ai-head">
+                      <strong><Wand2 size={13} aria-hidden="true" /> AI-structured spec for Devin</strong>
+                      {aiResult.affected_area && <span className="um-bug-ai-area">{aiResult.affected_area}</span>}
+                    </div>
+                    <div className="um-bug-field">
+                      <label htmlFor="um-bug-ai-title">Title (editable)</label>
+                      <input
+                        id="um-bug-ai-title"
+                        type="text"
+                        value={editableTitle}
+                        onChange={(event) => setEditableTitle(event.target.value)}
+                        maxLength={140}
+                      />
+                    </div>
+                    {aiResult.summary && <p className="um-bug-ai-summary">{aiResult.summary}</p>}
+                    {aiResult.suggested_severity && aiResult.suggested_severity !== severity && (
+                      <div className="um-bug-ai-sev">
+                        <span>AI suggests <strong>{aiResult.suggested_severity}</strong></span>
+                        <button type="button" onClick={() => setSeverity(aiResult.suggested_severity)}>
+                          Apply {aiResult.suggested_severity}
+                        </button>
+                      </div>
+                    )}
+                    {aiResult.repro_steps?.length > 0 && (
+                      <div className="um-bug-ai-list">
+                        <span>Repro steps</span>
+                        <ol>
+                          {aiResult.repro_steps.map((step, i) => <li key={i}>{step}</li>)}
+                        </ol>
+                      </div>
+                    )}
+                    {aiResult.acceptance_criteria?.length > 0 && (
+                      <div className="um-bug-ai-list">
+                        <span>Acceptance criteria</span>
+                        <ul>
+                          {aiResult.acceptance_criteria.map((item, i) => <li key={i}>{item}</li>)}
+                        </ul>
+                      </div>
+                    )}
+                    {aiResult.follow_up_questions?.length > 0 && (
+                      <div className="um-bug-followups">
+                        <span>Quick optional clarify (tap or skip)</span>
+                        {aiResult.follow_up_questions.map((q) => (
+                          <div key={q.id} className="um-bug-fq">
+                            <p>{q.question}</p>
+                            {q.quick_options?.length > 0 && (
+                              <div className="um-bug-fq-opts">
+                                {q.quick_options.map((opt) => (
+                                  <button
+                                    key={opt}
+                                    type="button"
+                                    className={followUpAnswers[q.id] === opt ? 'active' : ''}
+                                    onClick={() => setFollowUpAnswers((prev) => ({
+                                      ...prev,
+                                      [q.id]: prev[q.id] === opt ? '' : opt,
+                                    }))}
+                                  >
+                                    {opt}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                            <input
+                              type="text"
+                              value={followUpAnswers[q.id] || ''}
+                              onChange={(event) => setFollowUpAnswers((prev) => ({ ...prev, [q.id]: event.target.value }))}
+                              placeholder="Or type a short answer…"
+                              maxLength={240}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div className="um-bug-context">
-                  Auto-attached: <code>{pathname}</code> · role <code>{session.role}</code>
-                  {breadcrumbCount > 0 ? ` · last ${breadcrumbCount} steps` : ''}
-                  {recentErrorCount > 0 ? ` · ${recentErrorCount} recent error${recentErrorCount === 1 ? '' : 's'}` : ''}.
+                  <span>Auto-attached:</span>
+                  <span>{pathname}</span>
+                  {pageCtx.entity_ref && <span>· {pageCtx.entity_ref}</span>}
+                  <span>· {breadcrumbCount} click{breadcrumbCount === 1 ? '' : 's'}</span>
+                  <span>· {networkCount} API call{networkCount === 1 ? '' : 's'}</span>
+                  {recentErrorCount > 0 && (
+                    <span>· {recentErrorCount} error{recentErrorCount === 1 ? '' : 's'}</span>
+                  )}
                 </div>
 
-                {error && <div className="um-bug-error" role="alert">{error}</div>}
+                {error && <div className="um-bug-error">{error}</div>}
 
                 <div className="um-bug-actions">
-                  <button type="button" className="um-bug-btn" onClick={close}>Cancel</button>
-                  <button type="submit" className="um-bug-btn primary" disabled={submitting}>
-                    {submitting ? 'Sending...' : (category === 'feature' ? 'Send feature idea' : 'Send bug')}
-                  </button>
+                  {!aiResult ? (
+                    <>
+                      <button
+                        type="button"
+                        className="um-bug-btn"
+                        onClick={handleEnrich}
+                        disabled={enriching || submitting}
+                      >
+                        <Wand2 size={13} aria-hidden="true" />
+                        {enriching ? 'Analyzing…' : 'Polish with AI'}
+                      </button>
+                      <button type="submit" className="um-bug-btn primary" disabled={submitting || enriching}>
+                        {submitting ? 'Sending…' : (isFeature ? 'Send feature' : 'Send bug')}
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button type="button" className="um-bug-btn" onClick={handleEnrich} disabled={enriching || submitting}>
+                        {enriching ? 'Refreshing…' : 'Re-analyze'}
+                      </button>
+                      <button type="submit" className="um-bug-btn primary" disabled={submitting || enriching}>
+                        {submitting ? 'Sending…' : 'Send to Devin'}
+                      </button>
+                    </>
+                  )}
                 </div>
               </form>
             )}
