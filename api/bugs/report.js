@@ -43,11 +43,21 @@ async function uploadScreenshotIfConfigured(dataUrl, id, { env, putBlob }) {
   try {
     const uploader = putBlob || (await import('@vercel/blob')).put;
     const blob = await uploader(`bug-reports/${id}.${ext}`, buf, {
-      access: 'public',
+      access: 'private',
       contentType: `image/${match[1]}`,
+      addRandomSuffix: false,
       token: env.BLOB_READ_WRITE_TOKEN,
     });
-    return typeof blob?.url === 'string' && blob.url.startsWith('https://') ? blob.url : null;
+    const pathname = blob?.pathname || `bug-reports/${id}.${ext}`;
+    const baseUrl = env.APP_BASE_URL
+      || ((env.UNITE_ENVIRONMENT || env.VERCEL_ENV) === 'production'
+        ? 'https://www.unitemedical.net'
+        : 'https://staging.unitemedical.net');
+    return {
+      pathname,
+      contentType: `image/${match[1]}`,
+      url: `${baseUrl.replace(/\/$/, '')}/api/bugs/report?screenshot=${encodeURIComponent(id)}`,
+    };
   } catch {
     return null;
   }
@@ -58,6 +68,7 @@ export function createBugReportHandler({
   authorize = authorizeLiveRequest,
   getSession = sessionFromRequest,
   putBlob = null,
+  getBlob = null,
   env = process.env,
   fetchImpl = fetch,
   now = () => new Date(),
@@ -88,6 +99,31 @@ export function createBugReportHandler({
         session = getSession(req);
         if (!session) return sendJson(res, 401, { error: 'sign_in_required' });
         if (!STAFF_BUG_ROLES.includes(session.role)) return sendJson(res, 403, { error: 'forbidden' });
+      }
+      const urlObj = new URL(req.url || '/api/bugs/report', 'https://staging.unitemedical.net');
+      const screenshotId = urlObj.searchParams.get('screenshot');
+      if (screenshotId) {
+        if (!sql || !env?.BLOB_READ_WRITE_TOKEN) return sendJson(res, 404, { error: 'screenshot_not_found' });
+        const rows = await sql`
+          SELECT data FROM um_rows
+          WHERE tbl = 'bug_reports' AND id = ${screenshotId} AND deleted = false
+          LIMIT 1
+        `;
+        const pathname = rows?.[0]?.data?.screenshot_pathname;
+        if (!pathname) return sendJson(res, 404, { error: 'screenshot_not_found' });
+        try {
+          const getter = getBlob || (await import('@vercel/blob')).get;
+          const result = await getter(pathname, { access: 'private', token: env.BLOB_READ_WRITE_TOKEN });
+          if (!result?.stream) return sendJson(res, 404, { error: 'screenshot_not_found' });
+          const chunks = [];
+          for await (const chunk of result.stream) chunks.push(chunk);
+          res.statusCode = 200;
+          res.setHeader('Content-Type', rows[0].data.screenshot_content_type || 'image/jpeg');
+          res.end(Buffer.concat(chunks));
+          return;
+        } catch {
+          return sendJson(res, 404, { error: 'screenshot_not_found' });
+        }
       }
       if (!sql || !session?.email) return sendJson(res, 200, { ok: true, items: [] });
       const rows = await sql`
@@ -152,7 +188,14 @@ export function createBugReportHandler({
       record.severity = 'P1';
     }
     if (isStaff && body?.screenshot && !record.screenshot_url) {
-      record.screenshot_url = await uploadScreenshotIfConfigured(body.screenshot, record.id, { env, putBlob });
+      const uploaded = await uploadScreenshotIfConfigured(body.screenshot, record.id, { env, putBlob });
+      if (uploaded) {
+        record.screenshot_url = uploaded.url;
+        record.screenshot_pathname = uploaded.pathname;
+        record.screenshot_content_type = uploaded.contentType;
+      } else if (!String(body?.title || body?.description || '').trim()) {
+        return sendJson(res, 503, { error: 'screenshot_upload_failed' });
+      }
     }
 
     const maybeSendAlert = async (storedRecord) => {
