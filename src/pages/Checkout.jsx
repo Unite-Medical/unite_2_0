@@ -1,5 +1,5 @@
 import {trackFunnel} from '../lib/funnelTelemetry.js';
-import {useCallback,useEffect,useState} from 'react';
+import {useCallback,useEffect,useRef,useState} from 'react';
 import {Link,useNavigate} from 'react-router-dom';
 import {Nav} from '../components/layout/Nav.jsx';
 import {useCart,cartStore} from '../store/cart.js';
@@ -32,6 +32,7 @@ function CheckoutForBuyer({session,reviewKey}){
  const expiresAt=checked?.review===active?checked.expiresAt:null;
  const key=JSON.stringify([request,fingerprint]);const current=estimate?.input===key&&status!=='expired'?estimate:null;const selected=current?.options.find(o=>o.id===option);
  const canEstimate=Boolean(fingerprint&&po.trim());
+ const poInput=useRef(null);
 
  useEffect(()=>writeCheckoutReview(reviewKey,tracked),[reviewKey,tracked]);
  const updateStatus=useCallback((review,result)=>{
@@ -65,6 +66,7 @@ function CheckoutForBuyer({session,reviewKey}){
   finally{setBusy(false);}
  }
  async function review(){
+  if(!canEstimate){poInput.current?.focus();return;}
   setBusy(true);setError('');setEstimate(null);
   try{
    const result=await requestCheckoutEstimate(request);
@@ -79,7 +81,7 @@ function CheckoutForBuyer({session,reviewKey}){
  }
  async function place(){if(!selected)return;setBusy(true);setError('');try{const r=await placeCustomerOrder({...request,idempotency_key:idempotencyKey,estimate_id:current.id,shipping_option_id:selected.id,ship_method:selected.service});trackFunnel('order_created');writeCheckoutReview(reviewKey,null);cartStore.clear();if(payment==='card'&&r.order?.payment_url){window.location.assign(r.order.payment_url);return;}navigate(`/orders/${r.order.id}/confirmed`);}catch(e){setError(e.message.replaceAll('_',' '));}finally{setBusy(false);}}
  return <><Nav/><main id="main" className="um-workspace" style={{maxWidth:960}}><header className="ws-header"><div><h1>Checkout</h1><p>Confirm your delivery details, review the total, then place your order.</p></div><Link to="/cart">Back to cart</Link></header>{!allowed?<section className="ws-card"><p>Your company account must be approved for ordering.</p><Link to="/quote">Request a quote</Link></section>:!cart.items.length?<p className="ws-empty">Your cart is empty. <Link to="/catalog">Browse products</Link></p>:<>
- <section className="ws-card"><h2>1. Delivery and payment</h2><div className="ws-grid"><label>Ship to<select value={address} onChange={e=>setAddress(e.target.value)} disabled={busy}><option value="">Choose an address</option>{addresses.map(a=><option key={a.id} value={a.id}>{a.label||a.name||'Saved address'} · {a.line1}, {a.city} {a.zip}</option>)}</select></label><label>Payment<select value={payment} onChange={e=>setPayment(e.target.value)} disabled={busy}><option value="">Choose payment</option>{methods.filter(m=>m.status==='active').map(m=><option key={m.id} value={m.method}>{METHOD_LABEL[m.method]||m.method}</option>)}</select></label><label>Customer PO number<input value={po} onChange={e=>setPo(e.target.value)} disabled={busy} required/></label></div>{payment==='card'&&<p className="ws-note">Card payments add a 3% processing fee. You’ll enter your card on Stripe’s secure page after placing the order.</p>}<p>ACH is payable before release. Pay-later terms require prior approval.</p><Link to="/account/settings">Manage delivery details</Link></section>
+ <section className="ws-card"><h2>1. Delivery and payment</h2><div className="ws-grid"><label>Ship to<select value={address} onChange={e=>setAddress(e.target.value)} disabled={busy}><option value="">Choose an address</option>{addresses.map(a=><option key={a.id} value={a.id}>{a.label||a.name||'Saved address'} · {a.line1}, {a.city} {a.zip}</option>)}</select></label><label>Payment<select value={payment} onChange={e=>setPayment(e.target.value)} disabled={busy}><option value="">Choose payment</option>{methods.filter(m=>m.status==='active').map(m=><option key={m.id} value={m.method}>{METHOD_LABEL[m.method]||m.method}</option>)}</select></label><label>Customer PO number<input ref={poInput} value={po} onChange={e=>setPo(e.target.value)} disabled={busy} required/></label></div>{payment==='card'&&<p className="ws-note">Card payments add a 3% processing fee. You’ll enter your card on Stripe’s secure page after placing the order.</p>}<p>ACH is payable before release. Pay-later terms require prior approval.</p><Link to="/account/settings">Manage delivery details</Link></section>
  <section className="ws-card"><h2>2. Review shipping and total</h2><ul className="ws-list">{cart.items.map(i=><li className="ws-row" key={i.sku}><span>{i.qty} × {i.name}</span><span>{fmt.money(i.unit_price*i.qty)}</span></li>)}</ul><p>Review current prices, shipping and applicable tax before placing your order. Mixed cartons or missing package data need a packing review.</p>
  {active?<PackingReviewStatus status={status} expiresAt={expiresAt} busy={busy} canEstimate={canEstimate} loaded={Boolean(current)} onCheck={refreshStatus} onEstimate={review}/>:<button className="ws-button" disabled={busy||!canEstimate} onClick={review}>{busy?'Working…':'Get shipping and tax'}</button>}
  {error&&<div role="alert" className="ws-error">{error} <Link to="/contact">Ask Unite for help</Link></div>}{current&&<><p>Valid until {new Date(current.expires_at).toLocaleTimeString()}.</p>{current.options.map((o,i)=><label className="ws-row" key={o.id}><span><input type="radio" name="shipping" checked={option===o.id} onChange={()=>{setOption(o.id);trackFunnel('rate_selected');}} disabled={busy}/>{o.label}{i===0?' · Lowest available rate':''}</span><span>{fmt.money(o.freight)}</span></label>)}</>}</section>
@@ -90,7 +92,7 @@ function CheckoutForBuyer({session,reviewKey}){
 function PackingReviewStatus({status,expiresAt,busy,canEstimate,loaded,onCheck,onEstimate}){
  const ready=status==='ready',expired=status==='expired',checking=status==='checking',pending=status==='pending';
  const needsEstimate=(ready&&!loaded)||expired;
- return <div className="ws-note">
+ return <div className={`ws-packing-status${expired?' is-expired':''}`}>
   <div role="status">
    <h3>{ready?'Packing review ready':expired?'Packing review expired':pending?'Packing review pending':checking?'Checking packing review':'Packing review status unavailable'}</h3>
    <p>{ready?<>Unite approved your packing review.{expiresAt&&<> Your estimate is valid until <time dateTime={expiresAt}>{new Date(expiresAt).toLocaleString([], {dateStyle:'medium',timeStyle:'short'})}</time>.</>}</>
@@ -99,7 +101,7 @@ function PackingReviewStatus({status,expiresAt,busy,canEstimate,loaded,onCheck,o
     :checking?'Looking up your saved review.':'Try checking the status again.'}</p>
    {needsEstimate&&!canEstimate&&<p>Enter your customer PO number to continue.</p>}
   </div>
-  {needsEstimate?<button className="ws-button primary" disabled={busy||!canEstimate} onClick={onEstimate}>{expired?'Request fresh estimate':'Load shipping and tax'}</button>
+  {needsEstimate?<button className="ws-button primary" disabled={busy} onClick={onEstimate}>{expired?'Request fresh estimate':'Load shipping and tax'}</button>
    :!ready&&<button className="ws-button" disabled={busy||checking} onClick={onCheck}>Check status</button>}
  </div>;
 }
