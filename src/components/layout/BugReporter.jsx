@@ -27,6 +27,7 @@ import {
   getRecentBreadcrumbs,
   getRecentClientErrors,
   getRecentNetworkEvents,
+  installAutoBugCapture,
   resetClientErrorState,
   submitBugReport,
 } from '../../lib/bugCapture.js';
@@ -237,6 +238,8 @@ export function BugReporter() {
   const isStaffRoute = STAFF_ROUTE_RE.test(pathname || '');
   const showWidget = isStaff && isStaffRoute;
   const speechSupported = typeof window !== 'undefined' && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+
+  useEffect(() => installAutoBugCapture(), []);
 
   useEffect(() => {
     if (lastSessionKeyRef.current && lastSessionKeyRef.current !== sessionKey) {
