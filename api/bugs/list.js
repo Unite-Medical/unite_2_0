@@ -39,10 +39,22 @@ export function createBugListHandler({
 
     if (req.method === 'GET') {
       const rows = await sql`
-        SELECT id, data, updated_at FROM um_rows
-        WHERE tbl = 'bug_reports' AND deleted = false
-        ORDER BY CASE WHEN COALESCE(data->>'status', 'open') IN ('open', 'in_review') THEN 0 ELSE 1 END, updated_at DESC
-        LIMIT 500
+        (
+          SELECT id, data, updated_at FROM um_rows
+          WHERE tbl = 'bug_reports' AND deleted = false
+            AND COALESCE(data->>'status', 'open') IN ('open', 'in_review')
+          ORDER BY updated_at DESC
+          LIMIT 250
+        )
+        UNION ALL
+        (
+          SELECT id, data, updated_at FROM um_rows
+          WHERE tbl = 'bug_reports' AND deleted = false
+            AND COALESCE(data->>'status', 'open') NOT IN ('open', 'in_review')
+          ORDER BY updated_at DESC
+          LIMIT 250
+        )
+        ORDER BY updated_at DESC
       `;
       const currentMs = now().getTime();
       const items = rows.map((row) => ({
