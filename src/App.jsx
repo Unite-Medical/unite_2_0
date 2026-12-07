@@ -23,6 +23,8 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 
 import { ScrollToTop } from './components/layout/ScrollToTop.jsx';
 import { IntercomMessenger } from './components/layout/IntercomMessenger.jsx';
+import { BugReporter } from './components/layout/BugReporter.jsx';
+import { AppErrorBoundary } from './components/layout/AppErrorBoundary.jsx';
 import { PageLoader } from './components/layout/PageLoader.jsx';
 import { DLoader } from './pages/design/DLoader.jsx';
 import { useStartupReady } from './lib/startup.js';
@@ -30,6 +32,7 @@ import { Bootstrap } from './components/layout/Bootstrap.jsx';
 import { RequireAdmin } from './components/layout/RequireAdmin.jsx';
 import { RequireSession } from './components/layout/RequireSession.jsx';
 const AdminTesting = lazy(() => import('./pages/admin/AdminTesting.jsx').then(m=>({default:m.AdminTesting})));
+const AdminErrors = lazy(() => import('./pages/admin/AdminErrors.jsx').then(m=>({default:m.AdminErrors})));
 
 const Homepage = lazy(() => import('./pages/Homepage.jsx').then((m) => ({ default: m.Homepage })));
 const Catalog = lazy(() => import('./pages/Catalog.jsx').then((m) => ({ default: m.Catalog })));
@@ -161,10 +164,12 @@ export default function App() {
     <BrowserRouter>
       <AnalyticsPageTracker />
       <IntercomMessenger />
+      <BugReporter />
       {import.meta.env.VITE_UNITE_ENVIRONMENT==='staging'&&<div className="um-staging-banner">Staging environment <span aria-hidden="true">·</span> <a href="/admin/testing">Damon’s checklist and feedback</a></div>}
       <a href="#main" className="um-skip-link">Skip to content</a>
       <ScrollToTop />
       <Bootstrap />
+      <AppErrorBoundary>
       <Suspense fallback={<PageLoader />}>
         <Routes>
           <Route path="/" element={<Suspense fallback={<DLoader />}><HomeD /></Suspense>} />
@@ -264,6 +269,7 @@ export default function App() {
           <Route path="/admin/desk" element={<RequireAdmin><AdminDesk /></RequireAdmin>} />
           <Route path="/admin/launch" element={<RequireAdmin><AdminLaunch /></RequireAdmin>} />
           <Route path="/admin/testing" element={<RequireAdmin><AdminTesting /></RequireAdmin>} />
+          <Route path="/admin/errors" element={<RequireAdmin><AdminErrors /></RequireAdmin>} />
           <Route path="/login" element={<SessionStartup><Login /></SessionStartup>} />
           <Route path="/register" element={<SessionStartup><Register /></SessionStartup>} />
 
@@ -361,6 +367,7 @@ export default function App() {
           <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>
+      </AppErrorBoundary>
     </BrowserRouter>
   );
 }
