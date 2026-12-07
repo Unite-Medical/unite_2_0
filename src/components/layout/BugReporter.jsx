@@ -55,11 +55,17 @@ async function capturePageScreenshot() {
   try {
     const capturePromise = (async () => {
       const { domToJpeg } = await import('modern-screenshot');
+      const scrollX = Math.max(0, window.scrollX || window.pageXOffset || 0);
+      const scrollY = Math.max(0, window.scrollY || window.pageYOffset || 0);
       const dataUrl = await domToJpeg(document.body, {
         scale: 0.65,
         quality: 0.62,
         width: Math.min(window.innerWidth || 1280, 1440),
         height: Math.min(window.innerHeight || 800, 900),
+        style: scrollX || scrollY ? {
+          transform: `translate(${-scrollX}px, ${-scrollY}px)`,
+          transformOrigin: 'top left',
+        } : undefined,
         filter: (node) => {
           if (!(node instanceof Element)) return true;
           return !node.classList.contains('um-bug-fab') && !node.classList.contains('um-bug-backdrop');

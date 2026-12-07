@@ -351,9 +351,9 @@ test('GET /api/bugs/report returns staff My Reports and POST uploads screenshots
       if (opts?.roles) return { ok: true, session: { email: 'damon@unitemedical.net', name: 'Damon', role: 'admin' } };
       return { ok: true, session: { email: 'damon@unitemedical.net', name: 'Damon', role: 'admin' } };
     },
-    putBlob: async (path, buf) => {
-      uploaded.push({ path, size: buf.length });
-      return { url: `https://blob.vercel-storage.com/${path}` };
+    putBlob: async (path, buf, opts) => {
+      uploaded.push({ path, size: buf.length, access: opts?.access });
+      return { pathname: path, url: `https://blob.vercel-storage.com/${path}` };
     },
     env: {
       BLOB_READ_WRITE_TOKEN: 'blob_test',
@@ -392,7 +392,8 @@ test('GET /api/bugs/report returns staff My Reports and POST uploads screenshots
   }), postRes);
   assert.equal(postRes.statusCode, 200);
   assert.equal(uploaded.length, 1);
-  assert.match(linearDesc, /!\[Bug screenshot\]\(https:\/\/blob\.vercel-storage\.com\/bug-reports\//);
+  assert.equal(uploaded[0].access, 'private');
+  assert.match(linearDesc, /!\[Bug screenshot\]\(https:\/\/staging\.unitemedical\.net\/api\/bugs\/report\?screenshot=/);
   assert.match(linearDesc, /Recent steps \(breadcrumbs\)/);
   assert.match(linearDesc, /Save PO/);
 });
