@@ -16,6 +16,7 @@ import './BugReporter.css';
 
 const FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const MAX_SCREENSHOT_BYTES = 350_000;
+const STAFF_ROUTE_RE = /^\/(?:admin|work|staff|warehouse|sales|rep)(?:\/|$)|^\/quote\/engine(?:\/|$)/;
 
 const URGENCY = [
   { id: 'P0', label: 'Blocking me', hint: 'Can’t finish work' },
@@ -146,6 +147,8 @@ export function BugReporter() {
   const prevSessionKey = useRef(sessionKey);
 
   const isStaff = Boolean(session && STAFF_ROLES.includes(session.role));
+  const isStaffRoute = STAFF_ROUTE_RE.test(pathname || '');
+  const showWidget = isStaff && isStaffRoute;
   const speechSupported = typeof window !== 'undefined' && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
 
   useEffect(() => {
@@ -217,7 +220,7 @@ export function BugReporter() {
   }, [sessionKey]);
 
   useEffect(() => {
-    if (!isStaff) return undefined;
+    if (!showWidget) return undefined;
     const onKeyDown = (event) => {
       if (event.altKey && event.shiftKey && String(event.key).toLowerCase() === 'b') {
         event.preventDefault();
@@ -246,7 +249,7 @@ export function BugReporter() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isStaff, open]);
+  }, [showWidget, open]);
 
   useEffect(() => {
     if (!open || !panelRef.current) return undefined;
@@ -280,7 +283,7 @@ export function BugReporter() {
     }
   }, []);
 
-  if (!isStaff) return null;
+  if (!showWidget) return null;
 
   const recentErrorCount = getRecentClientErrors().length;
   const breadcrumbCount = getRecentBreadcrumbs().length;
