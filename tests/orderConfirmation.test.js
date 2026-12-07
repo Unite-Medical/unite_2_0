@@ -147,6 +147,19 @@ test('shipped and delivered receipts keep tracking first and show payment only w
   }
 });
 
+test('a shipped payment link works without URL.canParse', () => {
+  const original = Object.getOwnPropertyDescriptor(URL, 'canParse');
+  Object.defineProperty(URL, 'canParse', { configurable: true, value: undefined });
+  try {
+    const order = { status: 'shipped', payment_status: 'unpaid', payment_url: 'https://example.test/pay' };
+    assert.equal(orderConfirmation(order, [], []).paymentUrl, order.payment_url);
+    assert.equal(orderConfirmation({ ...order, payment_url: 'javascript:void(0)' }, [], []).paymentUrl, undefined);
+  } finally {
+    if (original) Object.defineProperty(URL, 'canParse', original);
+    else delete URL.canParse;
+  }
+});
+
 test('prefer the canonical order invoice over other invoices and skip drafts, voids, and freight bills', () => {
   const order = { id: 'order-1', status: 'payment_pending', payment_status: 'pending' };
   const invoices = [

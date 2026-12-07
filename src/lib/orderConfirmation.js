@@ -6,6 +6,16 @@ const CLOSED_INVOICE = new Set(['paid', 'refunded', 'settled', 'written_off']);
 const CLOSED_ORDER = new Set(['cancelled', 'canceled', 'refunded', 'declined']);
 const text = (value) => String(value ?? '').trim();
 
+function isValidPaymentUrl(value) {
+  if (!value) return false;
+  try {
+    const { protocol } = new URL(value);
+    return protocol === 'https:' || protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 function nextSteps(order, paymentUrl) {
   const { status, payment_status: paymentStatus } = order;
   const approvalStatus = order.approval_status ?? order.approval?.status;
@@ -14,8 +24,7 @@ function nextSteps(order, paymentUrl) {
   if (CLOSED_ORDER.has(status)) return { label: 'Cancelled', tone: 'closed', message: 'This order was cancelled.' };
   if (['shipped', 'in_transit', 'delivered'].includes(status)) {
     const delivered = status === 'delivered';
-    const paymentProtocol = URL.canParse(paymentUrl) ? new URL(paymentUrl).protocol : '';
-    const paymentDue = OPEN_PAYMENT.has(paymentStatus) && ['https:', 'http:'].includes(paymentProtocol);
+    const paymentDue = OPEN_PAYMENT.has(paymentStatus) && isValidPaymentUrl(paymentUrl);
     return {
       label: delivered ? 'Delivered' : 'Shipped',
       tone: 'success',
