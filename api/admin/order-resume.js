@@ -1,7 +1,8 @@
 import {neon} from '@neondatabase/serverless';
 import {authorizeLiveRequest} from '../_lib/auth.js';
 import {readRawBody,sendJson} from '../_lib/http.js';
-import {orderApprovalGate} from '../_lib/orderApproval.js';
+import {isDamonApprovedJacobeNet30,orderApprovalGate} from '../_lib/orderApproval.js';
+import {releasePaidOrder} from '../_lib/orderLifecycle.js';
 import {ensureOrderPayment} from '../orders/place.js';
 export default async function handler(req,res){
  res.setHeader('Cache-Control','no-store, private');
@@ -15,6 +16,11 @@ export default async function handler(req,res){
   const order=rows[0]?.data,gate=orderApprovalGate(order);
   if(!gate.ok)return sendJson(res,409,{error:gate.reason});
   if(['cancelled','refunded','shipped','delivered'].includes(order.status))return sendJson(res,409,{error:'order_already_closed'});
+  if(order.status==='payment_pending'&&isDamonApprovedJacobeNet30(order)&&!order.payment_url&&order.payment_status!=='paid'){
+   const release=await releasePaidOrder(sql,order.id,{actorId:live.session.user_id,approvedStaffNet30:true});
+   if(!release.ok)return sendJson(res,409,{error:release.reason});
+   return sendJson(res,200,{ok:true,message:'Stock reserved. The order is on Ready to ship.',order_id:order.id});
+  }
   if(order.payment_url||['paid','terms_approved'].includes(order.payment_status))return sendJson(res,200,{ok:true,message:'Payment is already set up. Continue in fulfillment.'});
   if(order.totals_verified!==true)return sendJson(res,409,{error:'review_delivered_price_before_payment'});
   const items=await sql`SELECT data FROM um_rows WHERE tbl='order_items' AND deleted=false AND data->>'order_id'=${order.id}`;

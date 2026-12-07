@@ -1,5 +1,5 @@
 import { paymentReleaseGate } from './financialDecisions.js';
-import { orderApprovalGate } from './orderApproval.js';
+import { isDamonApprovedJacobeNet30, orderApprovalFingerprint, orderApprovalGate } from './orderApproval.js';
 import crypto from 'node:crypto';
 import { buildSettlementDrafts } from './distributorSettlement.js';
 import { buildCustomerIoOutbox } from './customerioOutbox.js';
@@ -346,7 +346,7 @@ async function rowsFor(sql, table, predicate = null) {
   return rows.map((row) => row.data);
 }
 
-export async function releasePaidOrder(sql, orderId, { actorId = 'payment_webhook', now = new Date() } = {}) {
+export async function releasePaidOrder(sql, orderId, { actorId = 'payment_webhook', now = new Date(), approvedStaffNet30 = false } = {}) {
   const [orders, items, inventory, lots, ownerLots, reservations] = await Promise.all([
     rowsFor(sql, 'orders', { id: orderId }),
     rowsFor(sql, 'order_items', { order_id: orderId }),
@@ -355,9 +355,31 @@ export async function releasePaidOrder(sql, orderId, { actorId = 'payment_webhoo
     rowsFor(sql, 'inventory_lots'),
     rowsFor(sql, 'reservations', { order_id: orderId }),
   ]);
-  const paymentGate=paymentReleaseGate(orders[0]); if(!paymentGate.ok)return paymentGate;
-  if(orders[0]?.shipment_plan?.length>1)return {ok:false,reason:'use_shipment_workspace'};
-  const plan = planPaidOrderRelease({ order: orders[0], items, inventory, lots, ownerLots, reservations, now });
+  const order = orders[0];
+  const paymentGate=paymentReleaseGate(order); if(!paymentGate.ok)return paymentGate;
+  if(order.shipment_plan?.length>1)return {ok:false,reason:'use_shipment_workspace'};
+  let releaseOrder = order;
+  let creditCustomer = null;
+  if (approvedStaffNet30) {
+    if (!isDamonApprovedJacobeNet30(order) || order.approval.fingerprint !== orderApprovalFingerprint(order)
+      || order.totals_verified !== true || order.payment_url
+      || !['payment_pending', 'inventory_reserved', 'ready_to_ship'].includes(order.status)) {
+      return { ok: false, reason: 'review_approved_net30_order' };
+    }
+    if (order.credit_hold || order.fulfillment_blocked || order.quality_hold || order.fulfillment_mode) {
+      return { ok: false, reason: 'other_order_holds_remain' };
+    }
+    if (order.status === 'payment_pending' && ['unpaid', 'pending', 'terms_approved'].includes(order.payment_status)) {
+      const customers = await sql`SELECT data FROM um_rows WHERE tbl='commerce_customers' AND id=${String(order.commerce_customer_id || '')} AND deleted=false`;
+      creditCustomer = customers[0]?.data;
+      if (creditCustomer?.terms !== 'net30' || creditCustomer.credit_status === 'suspended' || creditCustomer.credit_hold
+        || creditCustomer.credit_limit == null || !(Number(creditCustomer.credit_limit) >= Number(order.total))) {
+        return { ok: false, reason: 'net30_credit_review_required' };
+      }
+      releaseOrder = { ...order, payment_status: 'terms_approved', credit_released_at: order.credit_released_at || new Date(now).toISOString() };
+    }
+  }
+  const plan = planPaidOrderRelease({ order: releaseOrder, items, inventory, lots, ownerLots, reservations, now });
   if (!plan.ok || plan.idempotent) return plan;
   const nonce = crypto.randomBytes(16).toString('hex');
   plan.order.release_nonce = nonce;
@@ -385,10 +407,16 @@ export async function releasePaidOrder(sql, orderId, { actorId = 'payment_webhoo
     ...locks.map((id) => txn`SELECT pg_advisory_xact_lock(hashtext(${id}))`),
     txn`UPDATE um_rows SET data=${JSON.stringify(plan.order)}::jsonb,updated_at=now()
       WHERE tbl='orders' AND id=${orderId} AND deleted=false
-        AND (data->>'payment_status' IN ('paid','terms_approved')
+        AND (${Boolean(creditCustomer)} OR data->>'payment_status' IN ('paid','terms_approved')
           OR (data->>'payment_status'='not_required' AND data->>'distributor_flow'='blind_ship' AND COALESCE((data->>'total')::numeric,0)=0))
-        AND data=${JSON.stringify(orders[0])}::jsonb
-        AND COALESCE((data->>'fulfillment_revision')::int,0)=${number(orders[0]?.fulfillment_revision)}
+        AND data=${JSON.stringify(order)}::jsonb
+        AND COALESCE((data->>'fulfillment_revision')::int,0)=${number(order.fulfillment_revision)}
+        AND (${!creditCustomer} OR EXISTS (
+          SELECT 1 FROM um_rows customer
+          WHERE customer.tbl='commerce_customers' AND customer.id=${order.commerce_customer_id || ''}
+            AND customer.deleted=false AND customer.data=${JSON.stringify(creditCustomer ?? null)}::jsonb
+          FOR SHARE
+        ))
         AND NOT EXISTS (
           SELECT 1 FROM jsonb_to_recordset(${JSON.stringify(inventoryChecks)}::jsonb) AS expected(id text,on_hand numeric,reserved numeric)
           LEFT JOIN um_rows inv ON inv.tbl='inventory' AND inv.id=expected.id AND inv.deleted=false
@@ -412,6 +440,10 @@ export async function releasePaidOrder(sql, orderId, { actorId = 'payment_webhoo
     ...ownerLotIds.map((id) => txn`UPDATE um_rows SET data=${JSON.stringify(updatedOwnerLots.get(id))}::jsonb,updated_at=now()
       WHERE tbl='inventory_lots' AND id=${id} AND deleted=false
         AND EXISTS (SELECT 1 FROM um_rows o WHERE o.tbl='orders' AND o.id=${orderId} AND o.data->>'release_nonce'=${nonce})`),
+    ...(approvedStaffNet30 ? [txn`UPDATE um_rows SET data=data||'{"workflow_state":"ready"}'::jsonb,updated_at=now()
+      WHERE tbl='commerce_orders' AND id=${order.commerce_order_id || ''} AND deleted=false
+        AND data->>'operational_order_id'=${orderId} AND data->>'workflow_state'='waiting_payment'
+        AND EXISTS (SELECT 1 FROM um_rows o WHERE o.tbl='orders' AND o.id=${orderId} AND o.data->>'release_nonce'=${nonce})`] : []),
     txn`INSERT INTO um_rows (tbl,id,data,deleted,updated_at)
       SELECT 'audit_log',${audit.id},${JSON.stringify(audit)}::jsonb,false,now()
       WHERE EXISTS (SELECT 1 FROM um_rows o WHERE o.tbl='orders' AND o.id=${orderId} AND o.data->>'release_nonce'=${nonce})

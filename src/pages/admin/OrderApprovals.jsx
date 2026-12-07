@@ -1,6 +1,6 @@
 import { CheckCircle2, Clock, XCircle } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { AdminShell } from '../../components/layout/AdminShell.jsx';
 import { Badge } from '../../components/ui/badge.jsx';
 import { Button, ButtonLink } from '../../components/ui/button.jsx';
@@ -19,6 +19,13 @@ const ERRORS = {
   order_changed_review_again: 'This order changed. Refresh and review it again.',
   order_already_closed: 'This order is already closed.',
 };
+const RELEASE_ERRORS = {
+  allocation_shortfall: 'There isn’t enough available stock to reserve this order.',
+  owner_allocation_shortfall: 'There isn’t enough available stock in the selected inventory pool.',
+  use_shipment_workspace: 'Review the split shipment in the shipment workspace.',
+  net30_credit_review_required: 'Review the customer’s current Net 30 terms and credit limit.',
+  other_order_holds_remain: 'Review the order’s holds or fulfillment plan.',
+};
 const when = (at) => (at ? new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
 
 export function OrderApprovals() {
@@ -29,6 +36,7 @@ export function OrderApprovals() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [tab, setTab] = useState('waiting');
+  const [warehouseRelease, setWarehouseRelease] = useState(null);
   const load = useCallback(async () => {
     setError('');
     try {
@@ -47,6 +55,10 @@ export function OrderApprovals() {
   const decided = orders.filter((o) => o.approval?.status !== 'pending');
   const list = tab === 'waiting' ? waiting : decided;
   const ordersPath = session?.role === 'admin' ? '/admin/orders' : '/sales/orders';
+  function finishDecision(order, release) {
+    setWarehouseRelease(release ? { ...release, id: order.id, number: order.number } : null);
+    load();
+  }
   return (
     <AdminShell active="order-approvals">
       <main id="main" className="ui-root mx-auto w-full max-w-[1100px] px-4 py-6 font-sans text-sm text-ink md:px-8">
@@ -60,6 +72,15 @@ export function OrderApprovals() {
           {['admin', 'sales', 'sales_manager'].includes(session?.role) && <ButtonLink to={`${ordersPath}/new`}>Create order</ButtonLink>}
         </header>
         {submitted && <p role="status" className="mb-4 rounded-lg border border-brand-soft bg-[#eaf2ee] px-4 py-3 text-brand">Order submitted. It’s waiting for Damon or Ashley to approve it.</p>}
+        {warehouseRelease && (
+          <p role="status" className="mb-4 rounded-lg border border-line bg-paper px-4 py-3 text-ink">
+            <strong>{warehouseRelease.number} approved.</strong>{' '}
+            {warehouseRelease.status === 'released' ? 'Stock is reserved and the order is on Ready to ship.' : <>
+              {RELEASE_ERRORS[warehouseRelease.reason] || 'Warehouse release needs review.'}{' '}
+              <Link className="font-medium text-brand" to={`/admin/order-operations?order=${encodeURIComponent(warehouseRelease.id)}`}>Open order operations</Link>
+            </>}
+          </p>
+        )}
         {error && <p role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-warn-soft bg-[#f8ede4] px-4 py-3 text-warn">{error}<Button size="sm" onClick={load}>Try again</Button></p>}
         <div role="tablist" className="mb-3 flex gap-1 border-b border-line">
           {[['waiting', 'Waiting', waiting.length], ['decided', 'Recently decided', decided.length]].map(([id, label, n]) => (
@@ -73,7 +94,7 @@ export function OrderApprovals() {
           <Card><EmptyState title={tab === 'waiting' ? 'Nothing waiting for approval' : 'No decisions in the last 14 days'} description={tab === 'waiting' ? 'Orders submitted from Create order appear here until Damon or Ashley approves them.' : 'Approved and rejected orders show here for two weeks.'} /></Card>
         )}
         <div className="grid gap-3">
-          {list.map((o) => <ApprovalCard key={o.id} order={o} canApprove={data?.can_approve} highlight={o.id === submitted} onDone={load} ordersPath={ordersPath} />)}
+          {list.map((o) => <ApprovalCard key={o.id} order={o} canApprove={data?.can_approve} highlight={o.id === submitted} onDone={finishDecision} ordersPath={ordersPath} />)}
         </div>
       </main>
     </AdminShell>
@@ -95,7 +116,7 @@ function ApprovalCard({ order, canApprove, highlight, onDone, ordersPath }) {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(ERRORS[json.error] || 'That didn’t work. Try again.');
       setAction('');
-      onDone();
+      onDone(order, json.warehouse_release);
     } catch (err) {
       setError(err.message);
     } finally {
