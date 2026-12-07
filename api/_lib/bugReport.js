@@ -17,12 +17,14 @@ export const VALID_SEVERITIES = ['P0', 'P1', 'P2', 'P3'];
 
 const LINEAR_PRIORITY = { P0: 1, P1: 2, P2: 3, P3: 4 };
 const REDACT_PARAM_RE = /([?&](?:token|key|secret|password|auth|code|session|jwt|email)=)[^&#\s]+/gi;
+const TOKEN_PATH_RE = /(\/(?:q|quote|invite|reset-password|verify|magic-link)\/)[^/?#\s]+/gi;
 const BEARER_RE = /(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi;
 
 export function scrubText(value, maxLen = 4000) {
   if (value === null || value === undefined) return '';
   return String(value)
     .replace(REDACT_PARAM_RE, '$1[redacted]')
+    .replace(TOKEN_PATH_RE, '$1[redacted]')
     .replace(BEARER_RE, '$1[redacted]')
     .trim()
     .slice(0, maxLen);
@@ -31,12 +33,14 @@ export function scrubText(value, maxLen = 4000) {
 export function scrubPath(rawUrl) {
   const text = String(rawUrl || '').trim();
   if (!text) return '/';
+  let pathname;
   try {
     const parsed = new URL(text, 'https://staging.unitemedical.net');
-    return parsed.pathname.slice(0, 240) || '/';
+    pathname = parsed.pathname;
   } catch {
-    return text.split(/[?#]/)[0].slice(0, 240) || '/';
+    pathname = text.split(/[?#]/)[0];
   }
+  return (pathname.replace(TOKEN_PATH_RE, '$1[redacted]').slice(0, 240)) || '/';
 }
 
 export function normalizeSeverity(value, kind = 'manual') {

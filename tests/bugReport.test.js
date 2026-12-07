@@ -34,7 +34,8 @@ function mockRes() {
 
 test('scrubText and scrubPath redact tokens, secrets, and query strings', () => {
   assert.equal(scrubPath('https://staging.unitemedical.net/admin/orders?token=secret123#frag'), '/admin/orders');
-  assert.equal(scrubText('Failed at /activate?token=abc123&email=test@x.com'), 'Failed at /activate?token=[redacted]&email=[redacted]');
+  assert.equal(scrubPath('https://staging.unitemedical.net/q/qt_secret_token_999'), '/q/[redacted]');
+  assert.equal(scrubText('Failed at /q/qt_secret_token_999 and /activate?token=abc123&email=test@x.com'), 'Failed at /q/[redacted] and /activate?token=[redacted]&email=[redacted]');
   assert.equal(scrubText('Authorization: Bearer supersecretvalue12345'), 'Authorization: Bearer [redacted]');
 });
 
