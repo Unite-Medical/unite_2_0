@@ -87,6 +87,48 @@ export function createBugReportHandler({
       environment: env.UNITE_ENVIRONMENT || env.VERCEL_ENV || 'staging',
       now: current,
     });
+    if (!isStaff && record.severity === 'P0') {
+      record.severity = 'P1';
+    }
+
+    const maybeSendAlert = async (storedRecord) => {
+      if (!env.BUG_ALERT_RECIPIENTS) return;
+      const nowMs = current.getTime();
+      let shouldAlert = isStaff && storedRecord.severity === 'P0';
+      let spikeHits = 0;
+      if (!shouldAlert && sql && nowMs - lastSpikeAlertMs >= SPIKE_COOLDOWN_MS) {
+        try {
+          const spikeCutoff = new Date(nowMs - SPIKE_WINDOW_MS).toISOString();
+          const rows = await sql`
+            SELECT COALESCE(SUM(COALESCE((data->>'hit_count')::int, 1)), 0)::int AS hits
+            FROM um_rows
+            WHERE tbl = 'bug_reports'
+              AND deleted = false
+              AND COALESCE(data->>'last_seen_at', data->>'created_at') >= ${spikeCutoff}
+          `;
+          spikeHits = Number(rows?.[0]?.hits || 0);
+          if (spikeHits >= SPIKE_THRESHOLD) shouldAlert = true;
+        } catch {
+          // Non-blocking spike check.
+        }
+      }
+      if (!shouldAlert) return;
+      lastSpikeAlertMs = nowMs;
+      const baseUrl = env.APP_BASE_URL
+        || (storedRecord.environment === 'production'
+          ? 'https://www.unitemedical.net'
+          : 'https://staging.unitemedical.net');
+      const subject = isStaff && storedRecord.severity === 'P0'
+        ? `[P0 Alert] ${storedRecord.title}`
+        : `[Error Spike] ${spikeHits} error hits in 15m on ${storedRecord.environment}`;
+      const message = [
+        `Latest issue: ${storedRecord.title}`,
+        `Severity: ${storedRecord.severity} · Route: ${storedRecord.route}`,
+        storedRecord.linear_issue_url ? `Linear: ${storedRecord.linear_issue_url}` : null,
+        `Monitor: ${baseUrl.replace(/\/$/, '')}/admin/errors`,
+      ].filter(Boolean).join('\n');
+      await sendBugAlertToIntercom({ subject, message, env, fetchImpl }).catch(() => {});
+    };
 
     if (sql && kind === 'auto') {
       try {
@@ -116,6 +158,7 @@ export function createBugReportHandler({
           } catch {
             // Non-blocking hit counter update.
           }
+          await maybeSendAlert(updated);
           return sendJson(res, 200, buildResponseBody({
             isStaff,
             deduplicated: true,
@@ -194,38 +237,7 @@ export function createBugReportHandler({
       return sendJson(res, 503, { error: 'bug_reporting_unavailable' });
     }
 
-    const nowMs = current.getTime();
-    let shouldAlert = stored.severity === 'P0';
-    let spikeCount = 0;
-    if (!shouldAlert && sql && nowMs - lastSpikeAlertMs >= SPIKE_COOLDOWN_MS) {
-      try {
-        const spikeCutoff = new Date(nowMs - SPIKE_WINDOW_MS).toISOString();
-        const rows = await sql`
-          SELECT COUNT(*)::int AS cnt FROM um_rows
-          WHERE tbl = 'bug_reports'
-            AND deleted = false
-            AND COALESCE(data->>'last_seen_at', data->>'created_at') >= ${spikeCutoff}
-        `;
-        spikeCount = Number(rows?.[0]?.cnt || 0);
-        if (spikeCount >= SPIKE_THRESHOLD) shouldAlert = true;
-      } catch {
-        // Non-blocking spike check.
-      }
-    }
-
-    if (shouldAlert && env.BUG_ALERT_RECIPIENTS) {
-      lastSpikeAlertMs = nowMs;
-      const subject = stored.severity === 'P0'
-        ? `[P0 Alert] ${stored.title}`
-        : `[Error Spike] ${spikeCount} errors in 15m on ${stored.environment}`;
-      const message = [
-        `Latest issue: ${stored.title}`,
-        `Severity: ${stored.severity} · Route: ${stored.route}`,
-        stored.linear_issue_url ? `Linear: ${stored.linear_issue_url}` : null,
-        `Monitor: https://staging.unitemedical.net/admin/errors`,
-      ].filter(Boolean).join('\n');
-      sendBugAlertToIntercom({ subject, message, env, fetchImpl }).catch(() => {});
-    }
+    await maybeSendAlert(stored);
 
     return sendJson(res, 200, buildResponseBody({
       isStaff,
