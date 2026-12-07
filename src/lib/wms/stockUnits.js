@@ -9,7 +9,7 @@ export function casePackForSku(sku) {
 
 export function stockUnitForSku(sku) {
   const pack = casePackForSku(sku);
-  return pack?.caseSku === sku
+  return pack && pack.caseSku === sku
     ? { sku: pack.packSku, unitsPerSaleUnit: pack.packsPerCase }
     : { sku, unitsPerSaleUnit: 1 };
 }

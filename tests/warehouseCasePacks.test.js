@@ -8,6 +8,7 @@ import { mobileProduct, quantityFrom, resolveMobileBarcode } from '../api/_lib/w
 import { planRmaInspection } from '../api/returns/action.js';
 import { db } from '../src/lib/db.js';
 import { availability } from '../src/lib/wms/availability.js';
+import { stockUnitForSku } from '../src/lib/wms/stockUnits.js';
 
 const pack = 'UMRA9-E02802';
 process.env.UNITE_ASHLEY_EMAIL = 'accounting@unitemedical.net';
@@ -127,4 +128,9 @@ test('warehouse counts and availability use verified packs per case', () => {
   assert.equal(availability.onHand(carton, warehouse), 2);
   assert.equal(availability.availableToPromise(pack, warehouse), 287);
   assert.equal(availability.availableToPromise(carton, warehouse), 1);
+});
+
+test('stock unit lookup without a SKU stays a single unit', () => {
+  assert.deepEqual(stockUnitForSku(undefined), { sku: undefined, unitsPerSaleUnit: 1 });
+  assert.deepEqual(stockUnitForSku('UMRA9-E02802-C'), { sku: pack, unitsPerSaleUnit: 144 });
 });
