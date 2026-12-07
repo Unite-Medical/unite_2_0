@@ -3,9 +3,13 @@ export function reviewedPricesChanged(lines, cartItems) {
   return lines.some(({ sku, unit_price }) => cartPrices.get(sku) !== unit_price);
 }
 
-export function reviewTimeRemaining(expiresAt, now = Date.now()) {
-  const expires = Date.parse(expiresAt);
-  return Number.isFinite(expires) ? Math.max(0, expires - now) : 0;
+export function reviewDeadline({ expires_at, server_now }, receivedAt = performance.now()) {
+  const ttl = Date.parse(expires_at) - Date.parse(server_now);
+  return receivedAt + (Number.isFinite(ttl) ? Math.max(0, ttl) : 0);
+}
+
+export function reviewTimeRemaining(deadline, now = performance.now()) {
+  return Math.max(0, deadline - now);
 }
 
 export function checkoutPlacementRequest({ attempt, request, idempotencyKey, estimate, selected, blocked }) {

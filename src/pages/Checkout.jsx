@@ -11,7 +11,7 @@ import {fmt} from '../lib/format.js';
 import {useSEO} from '../lib/seo.js';
 import {commerceAccessFor} from '../lib/accessPolicy.js';
 import {postWorkspace} from '../lib/workspaceRequest.js';
-import {checkoutPlacementRequest,reviewedPricesChanged,reviewTimeRemaining} from '../lib/checkoutReview.js';
+import {checkoutPlacementRequest,reviewDeadline,reviewedPricesChanged,reviewTimeRemaining} from '../lib/checkoutReview.js';
 import '../styles/workspace.css';
 export function Checkout(){
  useSEO({title:'Checkout',noindex:true});const navigate=useNavigate(),session=auth.use(),cart=useCart(),orgId=session?.org_id||'__none__';
@@ -29,7 +29,7 @@ export function Checkout(){
  const pricesChanged=current&&reviewedPricesChanged(current.lines,cart.items);
  useEffect(()=>{
   if(!current)return;
-  const timer=setTimeout(()=>setRefreshIssue({review:current,reason:'expired'}),reviewTimeRemaining(current.expires_at));
+  const timer=setTimeout(()=>setRefreshIssue({review:current,reason:'expired'}),reviewTimeRemaining(current.deadline));
   return ()=>clearTimeout(timer);
  },[current]);
  async function review(){
@@ -37,16 +37,16 @@ export function Checkout(){
   try{
    const r=await postWorkspace('/api/orders/estimate',request);
    if(!r.estimate.lines?.length)throw new Error('Could not load reviewed prices. Try again.');
-   const fresh={...r.estimate,input:key};
+   const fresh={...r.estimate,input:key,deadline:reviewDeadline(r.estimate)};
    setEstimate(fresh);
-   setRefreshIssue(reviewTimeRemaining(fresh.expires_at)?null:{review:fresh,reason:'expired'});
+   setRefreshIssue(reviewTimeRemaining(fresh.deadline)?null:{review:fresh,reason:'expired'});
    setOption(fresh.options[0]?.id||'');
    trackFunnel('shipping_zip_entered');
   }catch(e){setEstimate(null);setError(e.message);}finally{setBusy(false);}
  }
  async function place(){
   if(busy)return;
-  const expired=current&&!reviewTimeRemaining(current.expires_at);
+  const expired=current&&!reviewTimeRemaining(current.deadline);
   const payload=checkoutPlacementRequest({attempt:placementAttempt,request,idempotencyKey,estimate:current,selected,blocked:issue||expired});
   if(!payload){
    if(expired)setRefreshIssue({review:current,reason:'expired'});
@@ -61,7 +61,7 @@ export function Checkout(){
    navigate(`/orders/${r.order.id}/confirmed`);
   }catch(e){
    if(e.code&&(e.status===400||(e.status===409&&!['idempotency_conflict','order_creation_conflict'].includes(e.code))))setPlacementAttempt(null);
-   if(e.code==='refresh_shipping_and_tax')setRefreshIssue({review:current,reason:reviewTimeRemaining(current.expires_at)?'changed':'expired'});
+   if(e.code==='refresh_shipping_and_tax')setRefreshIssue({review:current,reason:reviewTimeRemaining(current.deadline)?'changed':'expired'});
    else setError(e.message.replaceAll('_',' '));
   }finally{setBusy(false);}
  }

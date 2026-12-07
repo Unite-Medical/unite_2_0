@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {shippingPackage,estimateBinding,validateEstimate,calculateEstimate,checkoutEstimateResponse} from '../api/_lib/checkoutEstimate.js';
-import {reviewedPricesChanged,reviewTimeRemaining} from '../src/lib/checkoutReview.js';
+import {reviewDeadline,reviewedPricesChanged,reviewTimeRemaining} from '../src/lib/checkoutReview.js';
 import {buildOperationsDesk} from '../api/_lib/operationsDesk.js';
 import {deletionAllowed} from '../api/_lib/retention.js';
 import {planOrganizationMerge,duplicateOrganizations} from '../api/_lib/organizationMerge.js';
@@ -30,12 +30,20 @@ test('checkout review exposes authoritative line prices without pricing internal
  assert.equal(reviewedPricesChanged(response.lines,[{sku:'p',qty:2,unit_price:40}]),true);
  assert.equal(reviewedPricesChanged(response.lines,[{sku:'p',qty:2,unit_price:'50.00'}]),false);
 });
-test('checkout review stops being valid at its expiry and rejects invalid dates',()=>{
- const expiresAt='2026-10-15T10:00:00.000Z', expiry=Date.parse(expiresAt);
- assert.equal(reviewTimeRemaining(expiresAt,expiry-1000),1000);
- assert.equal(reviewTimeRemaining(expiresAt,expiry),0);
- assert.equal(reviewTimeRemaining(expiresAt,expiry+1000),0);
- assert.equal(reviewTimeRemaining('invalid',expiry),0);
+test('checkout expiry uses the remaining server TTL rather than the client clock',t=>{
+ const serverNow=new Date('2026-10-15T09:58:00.000Z');
+ t.mock.method(Date,'now',()=>serverNow.getTime()+16*60*1000);
+ const receivedAt=5000;
+ t.mock.method(performance,'now',()=>receivedAt);
+ const estimate=checkoutEstimateResponse({id:'cached',created_at:'2026-10-15T09:45:00.000Z',expires_at:'2026-10-15T10:00:00.000Z',options:[]},[],serverNow);
+ assert.equal(estimate.server_now,serverNow.toISOString());
+ const deadline=reviewDeadline(estimate);
+ assert.equal(reviewTimeRemaining(deadline),120000);
+ assert.equal(reviewTimeRemaining(deadline,deadline-1000),1000);
+ assert.equal(reviewTimeRemaining(deadline,deadline),0);
+ assert.equal(reviewTimeRemaining(deadline,deadline+1000),0);
+ assert.equal(reviewTimeRemaining(reviewDeadline({...estimate,expires_at:'invalid'},receivedAt),receivedAt),0);
+ assert.equal(reviewTimeRemaining(reviewDeadline({...estimate,server_now:undefined},receivedAt),receivedAt),0);
 });
 test('delivered estimate combines provider freight, handling and exclusive tax without client totals',async()=>{
  const calls=[];const r=await calculateEstimate({draft,products,organization:{},env:{SHIPSTATION_API_KEY:'test',SHIPSTATION_API_SECRET:'test',UNITE_SHIP_FROM_ZIP:'30122',UNITE_SHIP_FROM_STREET:'1 Test Warehouse',UNITE_SHIP_FROM_CITY:'Atlanta',UNITE_SHIP_FROM_STATE:'GA',UNITE_RATE_CARRIERS:'fedex',STRIPE_SECRET_KEY:'test'},fetchImpl:async(url,options)=>{calls.push({url,options});return {ok:true,json:async()=>url.includes('shipstation')?[{serviceCode:'fedex_ground',shipmentCost:12,otherCost:2}]:{id:'taxcalc_1',tax_amount_exclusive:903}};}});
