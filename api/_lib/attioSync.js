@@ -317,7 +317,7 @@ function normalizeUniteOrder(raw, orderItemsByOrderId, customersById, orgsById, 
   if (!raw || raw.draft === true || raw.deleted === true) return null;
   const uniteOrderId = cleanText(raw.id || raw.shopify_order_id || raw.source_order_id, 120);
   if (!uniteOrderId) return null;
-  const orderNumber = cleanText(raw.number || raw.order_number || `#${uniteOrderId}`, 80);
+  const orderNumber = cleanText(raw.number || raw.order_number || raw.source_order_number || `#${uniteOrderId}`, 80);
   const placedAt = dateOnly(raw.created_at || raw.placed_at);
   if (!placedAt) return null;
 
@@ -332,7 +332,7 @@ function normalizeUniteOrder(raw, orderItemsByOrderId, customersById, orgsById, 
   const itemCount = activeLines.reduce((sum, line) => sum + Number(line.quantity ?? line.qty ?? 0), 0);
   const skus = [...new Set(activeLines.map(line => cleanText(line.catalog_sku || line.sku, 80)).filter(Boolean))];
 
-  const buyerEmail = cleanText(raw.email || profile?.email || customer?.email || '', 254).toLowerCase();
+  const buyerEmail = cleanText(raw.email || raw.contact_email || profile?.email || customer?.email || '', 254).toLowerCase();
   const companyName = cleanText(
     customer?.company || customer?.name || raw.shipping_address?.company || raw.billing_address?.company || '',
     200,
@@ -502,9 +502,18 @@ export function planAttioSync({
     itemsByOrderId.set(oid, list);
   }
 
+  const operationalOrderIds = new Set(portalOrders.filter(o => o && !o.deleted && !o.draft).map(o => cleanText(o.id, 120)).filter(Boolean));
+  const linkedCommerceIds = new Set(portalOrders.filter(o => o && !o.deleted && !o.draft).map(o => cleanText(o.commerce_order_id, 120)).filter(Boolean));
+  const dedupedCommerceOrders = orders.filter(raw => {
+    if (!raw) return false;
+    const id = cleanText(raw.id, 120);
+    const opId = cleanText(raw.operational_order_id, 120);
+    return !(linkedCommerceIds.has(id) || (opId && operationalOrderIds.has(opId)));
+  });
+
   const seenOrderIds = new Set();
   const normalizedOrders = [];
-  for (const raw of [...orders, ...portalOrders]) {
+  for (const raw of [...dedupedCommerceOrders, ...portalOrders]) {
     const norm = normalizeUniteOrder(raw, itemsByOrderId, customersById, orgsById, profilesById);
     if (!norm || seenOrderIds.has(norm.unite_order_id)) continue;
     seenOrderIds.add(norm.unite_order_id);

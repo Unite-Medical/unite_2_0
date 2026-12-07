@@ -367,6 +367,45 @@ test('computeRollups classifies health and lifecycle stages', () => {
   assert.equal(lapsed.lifecycle_stage, 'Lapsed customer');
 });
 
+test('planAttioSync deduplicates linked admin commerce and operational orders', () => {
+  const plan = planAttioSync({
+    customers: [{ id: 'cust-1', company: 'Clinic A', email: 'buyer@clinica.org' }],
+    orders: [{
+      id: 'draft-123',
+      operational_order_id: 'UM-draft-123',
+      number: 'UM-DRAFT-12',
+      customer_id: 'cust-1',
+      draft: false,
+      created_at: '2026-11-20T00:00:00Z',
+      total: 1000,
+      lines: [{ sku: 'AM150', name: 'Mask', quantity: 10, unit_price: 100 }],
+    }],
+    portalOrders: [{
+      id: 'UM-draft-123',
+      commerce_order_id: 'draft-123',
+      source_order_number: 'UM-DRAFT-12',
+      customer_id: 'cust-1',
+      contact_email: 'buyer@clinica.org',
+      order_source: 'admin',
+      created_at: '2026-11-20T00:00:00Z',
+      total: 1000,
+    }],
+    orderItems: [{ order_id: 'UM-draft-123', sku: 'AM150', name: 'Mask', qty: 10, unit_price: 100 }],
+    attioState: {
+      companies: [{ record_id: 'comp-a', name: 'Clinic A', domains: ['clinica.org'], unite_customer_ids: ['cust-1'], order_count: 0, order_ids: [] }],
+      people: [],
+      orders: [],
+      products: [],
+    },
+    now: new Date('2026-12-06T00:00:00Z'),
+  });
+
+  assert.equal(plan.counts.unite_orders, 1);
+  assert.equal(plan.counts.orders_to_create, 1);
+  assert.equal(plan.orders_to_create[0].unite_order_id, 'UM-draft-123');
+  assert.equal(plan.companies_to_update[0].patch.lifetime_spend, 1000);
+});
+
 test('attio-sync cron handler enforces method, staging guard, auth, and config', async () => {
   const origEnv = { ...process.env };
   try {
