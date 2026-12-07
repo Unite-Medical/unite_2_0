@@ -33,7 +33,7 @@ function nextSteps(order, paymentUrl) {
 }
 
 export function orderConfirmation(order, invoices, shipments) {
-  const invoice = invoices.find((row) => row.id && !['awaiting_approval', 'draft'].includes(row.status));
+  const invoice = invoices.find((row) => row.id && row.kind !== 'shipment_freight' && !['awaiting_approval', 'draft'].includes(row.status));
   const shipment = findTrackedShipment(shipments);
   const trackingNumber = String(shipment?.tracking_number ?? order.tracking_number ?? '').trim();
   const paymentUrl = invoice?.payment_url || order.payment_url;

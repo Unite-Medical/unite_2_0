@@ -47,6 +47,14 @@ test('an invoice staged for approval is not an issued invoice', () => {
   assert.equal(details.paymentUrl, undefined);
 });
 
+test('a split-shipment freight bill is not the order invoice', () => {
+  const order = { id: 'order-1', status: 'ready_to_ship', payment_status: 'paid' };
+  const freight = { id: 'freight-1', order_id: order.id, kind: 'shipment_freight', status: 'open' };
+  const invoice = { id: 'inv-1', order_id: order.id, status: 'paid' };
+  assert.equal(orderConfirmation(order, [freight], []).invoiceId, undefined);
+  assert.equal(orderConfirmation(order, [freight, invoice], []).invoiceId, invoice.id);
+});
+
 test('approved terms or paid orders can proceed without a payment prompt', () => {
   for (const payment_status of ['paid', 'terms_approved']) {
     const details = orderConfirmation({ status: 'payment_pending', payment_status, payment_url: 'https://example.test/pay' }, [], []);
