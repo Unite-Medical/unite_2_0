@@ -7,6 +7,10 @@ function pick(row, fields) {
   return Object.fromEntries(fields.filter((field) => Object.hasOwn(row || {}, field)).map((field) => [field, row[field]]));
 }
 
+export function projectAccountQuote(row) {
+  return pick(row, ['id', 'customer_id', 'status', 'revision', 'valid_until', 'subtotal', 'shipping_cost', 'tax', 'total', 'customer_po', 'payment_terms', 'accepted_at', 'created_at', 'issued_at']);
+}
+
 async function rowsFor(sql, table) {
   const rows = await sql`SELECT data FROM um_rows WHERE tbl=${table} AND deleted=false`;
   return rows.map((row) => row.data);
@@ -50,7 +54,7 @@ export default async function handler(req, res) {
       orders: ownOrders.map((row) => ({ ...pick(row, ['id', 'customer_id', 'status', 'payment_status', 'subtotal', 'freight', 'shipping_cost', 'tax', 'card_surcharge', 'total', 'po_number', 'payment_method', 'ship_to_address_id', 'tracking_number', 'carrier', 'placed_at', 'created_at', 'shipped_at', 'delivered_at', 'source_order_number', 'paid_amount']), shipment_plan: publicShipmentPlan(row.shipment_plan) })),
       order_items: orderItems.filter((row) => orderIds.has(row.order_id)).map((row) => pick(row, ['id', 'order_id', 'customer_id', 'sku', 'name', 'qty', 'unit_price', 'ext_price', 'status'])),
       invoices: invoices.filter((row) => row.customer_id === organization.id || orderIds.has(row.order_id)).map((row) => pick(row, ['id', 'order_id', 'customer_id', 'amount', 'balance', 'paid_amount', 'terms', 'status', 'due_date', 'paid_at', 'payment_url', 'created_at'])),
-      quotes: quotes.filter((row) => row.customer_id === organization.id).map((row) => pick(row, ['id', 'customer_id', 'status', 'revision', 'valid_until', 'subtotal', 'shipping_cost', 'tax', 'total', 'customer_po', 'payment_terms', 'accepted_at', 'created_at'])),
+      quotes: quotes.filter((row) => row.customer_id === organization.id).map(projectAccountQuote),
       shipments: shipments.filter((row) => orderIds.has(row.order_id)).map((row) => pick(row, ['id', 'order_id', 'shipment_plan_id', 'status', 'carrier', 'tracking_number', 'shipped_at', 'delivered_at', 'eta', 'cartons', 'weight_lbs', 'warehouse_id', 'events'])),
     };
     logEvent('account.bootstrap', 'served', { user_id: session.user_id, org_id: organization.id, orders: payload.orders.length });

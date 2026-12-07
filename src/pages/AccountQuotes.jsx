@@ -2,8 +2,7 @@
  * Account · Quotes — PRD-14 / PRD-19.
  *
  * The customer's quote history: every quote for their org, with status,
- * validity, and one-click links to accept (if still open) or view the
- * branded print/PDF version.
+ * validity, signing guidance, and links to the branded print/PDF version.
  */
 
 import { useMemo, useState } from 'react';
@@ -11,6 +10,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { D } from '../tokens.js';
 import { Nav } from '../components/layout/Nav.jsx';
 import { auth } from '../lib/auth.js';
+import { getAccountQuoteState } from '../lib/accountQuotes.js';
 import { db } from '../lib/db.js';
 import { fmt } from '../lib/format.js';
 import { useViewport } from '../lib/viewport.js';
@@ -33,7 +33,6 @@ export function AccountQuotes() {
   useSEO({ title: 'Your quotes', description: 'Quote history and acceptance.', canonical: '/account/quotes', noindex: true });
 
   const [mountedAt] = useState(() => Date.now());
-  const isExpired = (q) => q.valid_until && new Date(q.valid_until).getTime() < mountedAt;
 
   return (
     <div style={{ background: D.paper, fontFamily: D.sans, color: D.ink, minHeight: '100vh' }}>
@@ -57,9 +56,8 @@ export function AccountQuotes() {
               </thead>
               <tbody>
                 {quotes.map((q, i) => {
-                  const status = isExpired(q) && q.status !== 'accepted' ? 'expired' : (q.status || 'draft');
+                  const { status, signingPath } = getAccountQuoteState(q, mountedAt);
                   const color = STATUS_COLOR[status] || D.ink3;
-                  const canAccept = status === 'sent' || status === 'draft';
                   return (
                     <tr key={q.id} style={{ borderTop: i === 0 ? 'none' : `1px solid ${D.line}` }}>
                       <td style={{ padding: '14px 16px', fontFamily: D.mono, fontSize: 12 }}>{q.id}</td>
@@ -71,10 +69,15 @@ export function AccountQuotes() {
                         <span style={{ fontFamily: D.mono, fontSize: 9, letterSpacing: 1, padding: '3px 8px', borderRadius: 4, background: `${color}20`, color }}>{status.toUpperCase()}</span>
                       </td>
                       <td style={{ padding: '14px 16px', whiteSpace: 'nowrap' }}>
-                        {canAccept && q.acceptance_token && (
-                          <Link to={`/q/${q.acceptance_token}`} style={{ color: D.plum, fontWeight: 600, marginRight: 14, textDecoration: 'none' }}>Accept</Link>
-                        )}
-                        <Link to={`/quotes/${q.id}/print`} style={{ color: D.ink2, textDecoration: 'none' }}>View</Link>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 14 }}>
+                          {signingPath === 'accept' && (
+                            <Link to={`/q/${q.acceptance_token}`} style={{ color: D.plum, fontWeight: 600, textDecoration: 'none' }}>Accept</Link>
+                          )}
+                          {signingPath === 'email' && (
+                            <span style={{ maxWidth: 176, color: D.ink2, fontSize: 12, lineHeight: 1.4, whiteSpace: 'normal', textWrap: 'pretty' }}>Check your quote email for the secure signing link.</span>
+                          )}
+                          <Link to={`/quotes/${q.id}/print`} style={{ color: D.ink2, textDecoration: 'none' }}>View</Link>
+                        </div>
                       </td>
                     </tr>
                   );
