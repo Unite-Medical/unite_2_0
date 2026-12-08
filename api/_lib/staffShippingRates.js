@@ -1,9 +1,7 @@
-import {ordinaryParcelCharge} from './launchPolicy.js';
 
 // Staff order entry: quote Unite's own ShipStation carrier accounts (UPS by default) from the boxes
 // the order's items actually ship in. Staff see our carrier cost and the marked-up customer charge.
-export const STAFF_MARKUP_PCT = 20;
-export const STAFF_HANDLING = 15;
+export const STAFF_CHARGE_PER_BOX = 15;
 const LARGE_PACKAGES = 20, LARGE_WEIGHT_LB = 150;
 export class ShippingInputError extends Error {}
 
@@ -65,8 +63,7 @@ export async function quoteStaffRates({lines, products, address, env = process.e
         const hits = perPackage.map(rates => rates.find(x => x.serviceCode === first.serviceCode));
         if (hits.some(h => !h)) continue;
         const cost = round2(hits.reduce((n, h, i) => n + (num(h.shipmentCost) + num(h.otherCost || 0)) * packed.packages[i].count, 0));
-        const charge = ordinaryParcelCharge(cost, {arrangement: {markup_pct: STAFF_MARKUP_PCT, handling_flat: STAFF_HANDLING}});
-        if (charge.ok) options.push({id: carrier + ':' + first.serviceCode, carrier, service: first.serviceCode, label: first.serviceName || first.serviceCode, carrier_cost: cost, charge: charge.final_amount, markup_pct: STAFF_MARKUP_PCT, handling: STAFF_HANDLING});
+        options.push({id: carrier + ':' + first.serviceCode, carrier, service: first.serviceCode, label: first.serviceName || first.serviceCode, carrier_cost: cost, charge: Math.round(STAFF_CHARGE_PER_BOX * packed.package_count * 100) / 100, per_box: STAFF_CHARGE_PER_BOX});
       }
     } catch (e) { failures.push(carrier + ': ' + String(e?.message || e).slice(0, 80)); }
   }

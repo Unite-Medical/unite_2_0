@@ -27,13 +27,13 @@ test('Box sizes need whole units and positive weight and dimensions within parce
     assert.throws(() => normalizePackages(bad));
 });
 
-test('UPS quotes cost every box and charge the customer cost + 20% + $15', async () => {
+test('UPS quotes cost every box and charge the customer a flat $15 per box', async () => {
   const calls = [];
   const fetchImpl = async (url, opts) => { const body = JSON.parse(opts.body); calls.push(body); return {ok: true, json: async () => body.weight.value === 1 ? [{serviceCode: 'ups_ground', serviceName: 'UPS Ground', shipmentCost: 9, otherCost: 1}] : [{serviceCode: 'ups_ground', serviceName: 'UPS Ground', shipmentCost: 18, otherCost: 2}, {serviceCode: 'ups_next_day_air', serviceName: 'UPS Next Day Air', shipmentCost: 90, otherCost: 0}]}; };
   const q = await quoteStaffRates({lines: [{product_id: 'p-box', quantity: 160}], products: [tyfastBox], address, env, fetchImpl});
   assert.equal(calls.length, 2);
   assert.ok(calls.every(c => c.carrierCode === 'ups' && c.toPostalCode === '13350' && c.dimensions.units === 'inches'));
-  assert.deepEqual(q.options.map(o => [o.service, o.carrier_cost, o.charge]), [['ups_ground', 30, 51]], 'next day air was not offered for every box');
+  assert.deepEqual(q.options.map(o => [o.service, o.carrier_cost, o.charge]), [['ups_ground', 30, 30]], 'next day air was not offered for every box');
   const missing = await quoteStaffRates({lines: [{product_id: 'p-x', quantity: 1}], products: [{id: 'p-x', status: 'active'}], address, env, fetchImpl});
   assert.equal(missing.reason, 'packaging_required');
   await assert.rejects(quoteStaffRates({lines: [{product_id: 'p-box', quantity: 1}], products: [tyfastBox], address: {}, env, fetchImpl}), /ship-to address/);
