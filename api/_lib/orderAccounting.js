@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import {qboAccessContext} from './qboTokens.js';
+import {invoicesPerShipment,shipmentBillingOrder} from './shipmentInvoicing.js';
 const round=n=>Math.round(Number(n)*100)/100;
 const escapeQuery=s=>String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'");
 const firstNumericInvoice = 40459;
@@ -26,10 +27,10 @@ export function buildOrderInvoice(order,items,mapping){
  if(round(lines.reduce((n,l)=>n+l.Amount,0)+Number(order.tax||0))!==round(order.total))throw new Error('The invoice total does not match the order.');
  const addr=a=>({Line1:a?.address1||'',Line2:a?.address2||'',City:a?.city||'',CountrySubDivisionCode:a?.province||'',PostalCode:a?.zip||'',Country:a?.country||'US'});
  const date=String(order.placed_at).slice(0,10),days=Number(String(order.payment_terms).match(/^net(\d+)$/)?.[1]||0),due=new Date(date+'T12:00:00Z');due.setUTCDate(due.getUTCDate()+days);
- return {CustomerRef:{value:String(mapping.customer_id)},TxnDate:date,DueDate:due.toISOString().slice(0,10),CurrencyRef:{value:'USD'},EmailStatus:'NotSet',Line:lines,ShipAddr:addr(order.shipping_address),BillAddr:addr(order.billing_address),...(order.contact_email?{BillEmail:{Address:order.contact_email}}:{}),PrivateNote:orderNote(order.id)+(order.po_number?' · PO '+order.po_number:''),...(order.tax>0?{TxnTaxDetail:{TxnTaxCodeRef:{value:String(mapping.tax_code_id)},TotalTax:round(order.tax)}}:{})};
+ return {CustomerRef:{value:String(mapping.customer_id)},TxnDate:date,DueDate:due.toISOString().slice(0,10),CurrencyRef:{value:'USD'},EmailStatus:'NotSet',Line:lines,ShipAddr:addr(order.shipping_address),BillAddr:addr(order.billing_address),...(order.contact_email?{BillEmail:{Address:order.contact_email}}:{}),PrivateNote:(order.invoice_note||orderNote(order.id))+(order.po_number?' · PO '+order.po_number:''),...(order.tax>0?{TxnTaxDetail:{TxnTaxCodeRef:{value:String(mapping.tax_code_id)},TotalTax:round(order.tax)}}:{})};
 }
 export async function postOrderInvoice({
- order, items, mapping, context, knownInvoiceId, legacyOutcomeUnknown = false,
+ order, items, mapping, context, knownInvoiceId, legacyOutcomeUnknown = false, invoiceKey = null,
  prepareCreate = async () => {}, fetchImpl = fetch,
 }) {
  const root = context.environment === 'production'
@@ -55,7 +56,7 @@ export async function postOrderInvoice({
   if (String(invoice?.Id) !== String(knownInvoiceId)) {
    throw new Error('QuickBooks did not return the previously linked invoice.');
   }
- } else {
+ } else if (!invoiceKey) {
   const query = "select * from Invoice where DocNumber = '" + escapeQuery(legacyNumber) + "'";
   const result = await request('query?minorversion=75&query=' + encodeURIComponent(query));
   const matches = result.QueryResponse?.Invoice || [];
@@ -67,7 +68,7 @@ export async function postOrderInvoice({
 
  if (invoice) {
   const memo = String(invoice.PrivateNote || '');
-  const marker = orderNote(order.id);
+  const marker = order.invoice_note || orderNote(order.id);
   if ((memo !== marker && !memo.startsWith(marker + ' · PO ')) ||
       String(invoice.CustomerRef?.value) !== String(mapping.customer_id)) {
    throw new InvoiceReview('invoice_review_required', 'The QuickBooks invoice reference belongs to a different record.');
@@ -82,7 +83,7 @@ export async function postOrderInvoice({
   }
 
   const body = JSON.stringify(payload);
-  const requestId = digest('invoice:' + order.id).slice(0, 40);
+  const requestId = digest('invoice:' + order.id + (invoiceKey ? ':' + invoiceKey : '')).slice(0, 40);
   await prepareCreate({
    request_id: requestId,
    fingerprint: digest(JSON.stringify([context.environment, context.realmId, body])),
@@ -130,7 +131,7 @@ export function planInvoiceEmail({order = {}, job = {}, invoice = {}, settings =
   at: now.toISOString(), invoice_id: invoice.id || null, invoice_number: invoice.doc_number || null, total: Number(invoice.total ?? order.total ?? 0),
   order_id: order.id || job.order_id || null, order_number: order.source_order_number || order.id || null, customer_name: order.customer_name || null,
   customer_po_number: orderPo || null, qbo_po_number: qboPo, po_check: poCheck, customer_po_attached: Boolean(customerPoAttached),
-  entered_by: enteredBy, approved_by: order.approval?.approver_name || order.approval?.approver_email || (order.approval?.policy ? 'automatic (' + order.approval.policy + ')' : null),
+  shipment_label: job.shipment_label || null, entered_by: enteredBy, approved_by: order.approval?.approver_name || order.approval?.approver_email || (order.approval?.policy ? 'automatic (' + order.approval.policy + ')' : null),
  };
  const to = String(invoice.bill_email || order.contact_email || '').trim().toLowerCase();
  const hold = reason => ({action: 'hold', record: {...record, status: 'held', reason, to: to || null}});
@@ -162,10 +163,16 @@ export async function qboInvoiceAlreadyEmailed({context, invoiceId, fetchImpl = 
 }
 
 // Has QuickBooks email a synced invoice to the customer once, and records the outcome for Ashley's report.
-export async function emailSyncedInvoice(sql, orderId, {getContext = qboAccessContext, fetchImpl = fetch, now = new Date()} = {}) {
+export function emailSyncedInvoice(sql, orderId, options) {
+ return emailAccountingJob(sql, 'qbo-invoice-' + orderId, options);
+}
+
+export async function emailAccountingJob(sql, jobId, {getContext = qboAccessContext, fetchImpl = fetch, now = new Date()} = {}) {
  const get = async (table, id) => (await sql`SELECT data FROM um_rows WHERE tbl=${table} AND id=${id} AND deleted=false`)[0]?.data;
- const job = await get('accounting_jobs', 'qbo-invoice-' + orderId);
+ const job = await get('accounting_jobs', jobId);
  if (!job?.invoice) return {action: 'none'};
+ const orderId = job.order_id;
+ const perShipment = job.kind === 'qbo_shipment_invoice';
  const order = await get('orders', orderId) || {};
  const settings = await get('accounting_settings', 'qbo') || {};
  const attached = await sql`SELECT 1 FROM um_rows WHERE tbl='purchase_orders' AND deleted=false AND data->>'order_id'=${orderId} AND data->'customer_po_file' IS NOT NULL LIMIT 1`.catch(() => []);
@@ -196,20 +203,51 @@ export async function emailSyncedInvoice(sql, orderId, {getContext = qboAccessCo
   }
  }
  const patch = JSON.stringify({invoice_email: record});
- await sql`UPDATE um_rows SET data=data||${patch}::jsonb,updated_at=now() WHERE deleted=false AND (
-  (tbl='accounting_jobs' AND id=${job.id}) OR (tbl='orders' AND id=${orderId}) OR (tbl='commerce_orders' AND id=${job.commerce_order_id || ''}))`;
+ if (perShipment) {
+  await sql`UPDATE um_rows SET data=data||${patch}::jsonb,updated_at=now() WHERE deleted=false AND (
+   (tbl='accounting_jobs' AND id=${job.id}) OR (tbl='invoices' AND id=${job.invoice_id || ''}))`;
+ } else {
+  await sql`UPDATE um_rows SET data=data||${patch}::jsonb,updated_at=now() WHERE deleted=false AND (
+   (tbl='accounting_jobs' AND id=${job.id}) OR (tbl='orders' AND id=${orderId}) OR (tbl='commerce_orders' AND id=${job.commerce_order_id || ''}))`;
+ }
  return {action: plan.action, record};
 }
 
-export async function syncOrderAccounting(sql, orderId, {getContext = qboAccessContext, fetchImpl = fetch} = {}) {
+export function syncOrderAccounting(sql, orderId, options) {
+ return syncAccountingJob(sql, 'qbo-invoice-' + orderId, options);
+}
+
+export async function syncAccountingJob(sql, jobId, {getContext = qboAccessContext, fetchImpl = fetch} = {}) {
  const get = async (table, id) => (await sql`SELECT data FROM um_rows WHERE tbl=${table} AND id=${id} AND deleted=false`)[0]?.data;
- const job = await get('accounting_jobs', 'qbo-invoice-' + orderId);
+ const job = await get('accounting_jobs', jobId);
  if (!job) return {status: 'not_queued'};
+ const orderId = job.order_id;
+ const perShipment = job.kind === 'qbo_shipment_invoice';
  if (job.status === 'synced') {
-  if (['pending', 'failed', 'sending'].includes(job.invoice_email?.status)) await emailSyncedInvoice(sql, orderId, {getContext, fetchImpl});
+  if (['pending', 'failed', 'sending'].includes(job.invoice_email?.status)) await emailAccountingJob(sql, job.id, {getContext, fetchImpl});
   return job;
  }
- if (['awaiting_approval', 'cancelled'].includes(job.status)) return {status: job.status};
+ if (['awaiting_approval', 'cancelled', 'per_shipment', 'invoiced_per_shipment'].includes(job.status)) return {status: job.status};
+ if (!perShipment && !job.invoice && !job.create_attempt) {
+  // The order itself is never invoiced in full: each shipment is invoiced as it ships.
+  const order = await get('orders', orderId);
+  const settings = await get('accounting_settings', 'qbo') || {};
+  if (order && settings.invoice_timing !== 'on_approval' && invoicesPerShipment(order)) {
+   const at = new Date().toISOString();
+   const patch = JSON.stringify({status: 'per_shipment', invoice_timing: 'per_shipment', last_error: null, updated_at: at});
+   const moved = await sql`UPDATE um_rows SET data=data||${patch}::jsonb,updated_at=now()
+    WHERE tbl='accounting_jobs' AND id=${job.id} AND deleted=false AND data=${JSON.stringify(job)}::jsonb RETURNING id`;
+   if (moved.length) {
+    const invoicePatch = JSON.stringify({status: 'void', accounting_status: 'per_shipment', void_reason: 'invoiced_per_shipment', balance: 0, updated_at: at});
+    await sql`UPDATE um_rows SET data=data||${invoicePatch}::jsonb,updated_at=now()
+     WHERE tbl='invoices' AND id=${job.invoice_id || ''} AND deleted=false AND COALESCE((data->>'paid_amount')::numeric,0)=0`;
+    const orderPatch = JSON.stringify({accounting_status: 'per_shipment'});
+    await sql`UPDATE um_rows SET data=data||${orderPatch}::jsonb,updated_at=now() WHERE deleted=false AND (
+     (tbl='orders' AND id=${orderId}) OR (tbl='commerce_orders' AND id=${job.commerce_order_id || ''}))`;
+   }
+   return {status: moved.length ? 'per_shipment' : 'syncing'};
+  }
+ }
 
  // Pre-migration retries may have sent a different request body under the same request ID.
  const legacyOutcomeUnknown = job.legacy_outcome_unknown === true ||
@@ -250,8 +288,10 @@ export async function syncOrderAccounting(sql, orderId, {getContext = qboAccessC
    mapping.items[item.sku] = sameRealm(product) ? product.qbo_item_id : null;
   }
 
+  const billing = perShipment ? shipmentBillingOrder(order, items, job) : {order, items};
   invoice = await postOrderInvoice({
-   order, items, mapping, context, knownInvoiceId: invoice?.id, legacyOutcomeUnknown, fetchImpl,
+   order: billing.order, items: billing.items, mapping, context, knownInvoiceId: invoice?.id, legacyOutcomeUnknown, fetchImpl,
+   invoiceKey: perShipment ? job.shipment_key : null,
    prepareCreate: async attempt => {
     if (createAttempt &&
         (createAttempt.fingerprint !== attempt.fingerprint || createAttempt.request_id !== attempt.request_id)) {
@@ -295,7 +335,7 @@ export async function syncOrderAccounting(sql, orderId, {getContext = qboAccessC
   )
   UPDATE um_rows SET data=data||${patch}::jsonb,updated_at=now()
   WHERE EXISTS (SELECT 1 FROM finished) AND (
-   (tbl='orders' AND id=${orderId}) OR (tbl='commerce_orders' AND id=${job.commerce_order_id}) OR
+   (tbl='orders' AND id=${perShipment ? '' : orderId}) OR (tbl='commerce_orders' AND id=${perShipment ? '' : job.commerce_order_id}) OR
    (tbl='invoices' AND id=${job.invoice_id})
   )`;
  } else {
@@ -303,7 +343,7 @@ export async function syncOrderAccounting(sql, orderId, {getContext = qboAccessC
    WHERE tbl='accounting_jobs' AND id=${job.id} AND data->>'claim'=${claim}`;
  }
  if (status === 'synced') {
-  try { await emailSyncedInvoice(sql, orderId, {getContext, fetchImpl}); } catch { /* retried by the order outbox */ }
+  try { await emailAccountingJob(sql, job.id, {getContext, fetchImpl}); } catch { /* retried by the order outbox */ }
  }
  return result;
 }

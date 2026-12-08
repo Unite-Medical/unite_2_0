@@ -7,7 +7,7 @@ const QBO_ACTOR = 'qbo_payment_sync';
 
 export function usesQboInvoicePaymentSync(invoice, env = process.env) {
   return env.QBO_PAYMENT_SYNC_ENABLED === 'true' && Boolean(invoice?.qbo_invoice_id)
-    && Boolean(invoice.order_id) && invoice.kind !== 'shipment_freight';
+    && Boolean(invoice.order_id) && !['shipment_freight', 'shipment_invoice'].includes(invoice.kind);
 }
 
 export function cents(value) {
