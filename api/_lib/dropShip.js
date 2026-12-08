@@ -44,7 +44,7 @@ const BLIND_SHIP_INSTRUCTIONS = 'Blind drop-ship. Ship directly to the address o
 export function withCustomerPickup(po, order) {
   if (!po || isWarehouseShortagePo(po)) return po;
   const pickup = isCustomerPickupOrder(order);
-  const site = pickup ? orderPickupSite(order) : null;
+  const site = pickup && po.pickup_details_vendor_id && po.pickup_details_vendor_id === po.vendor_id ? orderPickupSite(order) : null;
   return {...po, customer_pickup: pickup, ...(site ? {pickup_site: site} : {}), vendor_delivery_instructions: pickup ? PICKUP_INSTRUCTIONS : BLIND_SHIP_INSTRUCTIONS};
 }
 export function isOrderSupplierPo(po) { return po?.source === 'drop_ship' || isDropShipPo(po); }
@@ -225,9 +225,8 @@ export function normalizeDropShipDraft({input = {}, order, items = [], vendor = 
     customer_pickup: !toWarehouse && isCustomerPickupOrder(order),
     ...(!toWarehouse && isCustomerPickupOrder(order) ? {
       // A different supplier means a different dock: fall back to the new supplier's address, not the old one.
-      pickup_address: normalizePickupAddress(input.pickup_address || (existing?.vendor_id === (vendor?.id || null) ? existing?.pickup_address : null) || orderPickupAddress(order) || vendor?.pickup_address || vendor?.address),
-      pickup_hours: text(input.pickup_hours ?? (existing?.vendor_id === (vendor?.id || null) ? existing?.pickup_hours : null) ?? orderPickupHours(order), 300),
-      ...(orderPickupSite(order) ? {pickup_site: orderPickupSite(order)} : {}),
+      // The rep's dock details on the order describe the first supplier; a switched supplier starts from its own record.
+      ...pickupDock({input, existing, vendor, order}),
     } : {}),
     vendor_delivery_instructions: toWarehouse
       ? 'Ship to the Unite Medical warehouse at the address on this PO. Put the PO number on the packing list.'
@@ -568,6 +567,18 @@ function orderPickupDetails(order) {
 function orderPickupAddress(order) {
   const p = orderPickupDetails(order);
   return p?.address1 ? p : null;
+}
+function pickupDock({input, existing, vendor, order}) {
+  const vendorId = vendor?.id || null;
+  const sameVendor = Boolean(existing) && existing.vendor_id === vendorId;
+  const useOrder = !existing || (sameVendor && existing.pickup_details_vendor_id === vendorId);
+  const site = useOrder ? orderPickupSite(order) : null;
+  return {
+    pickup_address: normalizePickupAddress(input.pickup_address || (sameVendor ? existing.pickup_address : null) || (useOrder ? orderPickupAddress(order) : null) || vendor?.pickup_address || vendor?.address),
+    pickup_hours: text(input.pickup_hours ?? (sameVendor ? existing.pickup_hours : null) ?? (useOrder ? orderPickupHours(order) : ''), 300),
+    pickup_site: site,
+    pickup_details_vendor_id: site || (useOrder && orderPickupAddress(order)) ? vendorId : null,
+  };
 }
 function orderPickupHours(order) {
   const p = orderPickupDetails(order);

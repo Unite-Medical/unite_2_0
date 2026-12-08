@@ -61,3 +61,16 @@ test('the order shows each pickup stage through to picked up by the customer’s
   const done = orderPickupStatus({ ...base, status: 'shipped', pickup_schedule: { carrier_name: 'Estes', bol_number: 'BOL551234', pickup_date: '2026-12-10' }, shipments: [{ carrier_label: 'Estes', tracking_number: 'BOL551234', ship_date: '2026-12-11' }] }, now);
   assert.deepEqual([done.state, done.picked_up_on, done.bol_number], ['picked_up', '2026-12-11', 'BOL551234']);
 });
+
+test('switching the supplier drops the first supplier’s dock details from the order', () => {
+  const first = normalizeDropShipDraft({ input: { lines: [{ order_item_id: 'oi1', cost: 40 }] }, order, items, vendor: ford, actor, now });
+  assert.equal(first.pickup_details_vendor_id, 'v_ford');
+  const acme = { id: 'v_acme', name: 'Acme', status: 'approved', contact_email: 'po@acme.example', address: { address1: '9 Acme Way', city: 'Macon', province: 'GA', zip: '31201' } };
+  const switched = normalizeDropShipDraft({ input: { lines: [{ order_item_id: 'oi1', cost: 40 }] }, order, items, vendor: acme, actor, existing: first, now });
+  assert.equal(switched.pickup_address.address1, '9 Acme Way');
+  assert.equal(switched.pickup_hours, '');
+  assert.equal(switched.pickup_site, null);
+  assert.equal(withCustomerPickup({ ...switched, status: 'approved' }, order).pickup_site, null);
+  const resaved = normalizeDropShipDraft({ input: { lines: [{ order_item_id: 'oi1', cost: 40 }] }, order, items, vendor: ford, actor, existing: first, now });
+  assert.equal(resaved.pickup_site.site_first_name, 'Henry');
+});
