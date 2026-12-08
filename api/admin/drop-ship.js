@@ -9,7 +9,7 @@ import {
   dropShipEligibility, dropShipIssues, dropShipPoId, isDropShipOrder, normalizeDropShipDraft, packingSlipView,
   shortagePoId, shortageShipment, shortageItems,
   planDropShipApproval, staffDropShipView, suggestDropShipVendors,
-  isCustomerPickupOrder, withCustomerPickup, normalizePickupAddress,
+  isCustomerPickupOrder, withCustomerPickup, pickupFlagPatch, normalizePickupAddress,
 } from '../_lib/dropShip.js';
 import {renderPackingSlipPdf} from '../_lib/dropShipPackingSlip.js';
 import {audit, deliverDropShipPo, emailCustomerPickupRequest, emailVendorTrackingLink, getRow, patchPo, qboPrecheck, recordDropShipTracking, recordPickupSchedule, rowsWhere} from '../_lib/dropShipStore.js';
@@ -248,7 +248,7 @@ export function createDropShipHandler({getSql = () => (process.env.DATABASE_URL 
       if (body.action === 'save_pickup') {
         if (!po.customer_pickup && !isCustomerPickupOrder(order)) return sendJson(res, 409, {error: 'This order isn’t set to customer pickup.'});
         if (['cancelled', 'shipped'].includes(po.status)) return sendJson(res, 409, {error: 'This order was already picked up or cancelled.'});
-        const next = await patchPo(sql, po.id, {pickup_address: normalizePickupAddress(body.pickup_address), pickup_hours: String(body.pickup_hours || '').trim().slice(0, 300), updated_at: new Date().toISOString()}, {status: po.status});
+        const next = await patchPo(sql, po.id, {...pickupFlagPatch(po, order), pickup_address: normalizePickupAddress(body.pickup_address), pickup_hours: String(body.pickup_hours || '').trim().slice(0, 300), updated_at: new Date().toISOString()}, {status: po.status});
         if (!next) return sendJson(res, 409, {error: 'This purchase order changed. Reload and try again.'});
         await audit(sql, 'drop_ship.pickup_address_saved', {refId: po.id, orderId: order.id, actorId: actor.user_id});
         // A PO sent before the address was known gets its customer pickup request now.

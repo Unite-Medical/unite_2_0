@@ -146,3 +146,13 @@ test('a supplier confirming a booking the customer has since changed is told to 
   const fresh = planDropShipTracking({ po: rebooked, order, input: { responder: 'Henry', pickup_version: rebooked.pickup_schedule.scheduled_at }, now });
   assert.equal(fresh.entry.tracking_number, 'XPO99887');
 });
+
+test('a PO linked before the order became customer pickup is flagged when staff save the dock', async () => {
+  const { pickupFlagPatch } = await import('../api/_lib/dropShip.js');
+  const order = { id: 'o1', shipping_selection: { kind: 'pickup' } };
+  const patch = pickupFlagPatch({ id: 'po1', source: 'drop_ship', status: 'sent', delivery: 'external_quickbooks' }, order);
+  assert.equal(patch.customer_pickup, true);
+  assert.match(patch.vendor_delivery_instructions, /Customer pickup/);
+  assert.deepEqual(pickupFlagPatch({ id: 'po1', source: 'drop_ship', customer_pickup: true }, order), {});
+  assert.deepEqual(pickupFlagPatch({ id: 'po1', source: 'drop_ship' }, { shipping_selection: { kind: 'manual' } }), {});
+});
