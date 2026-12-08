@@ -441,7 +441,7 @@ export default async function handler(req, res) {
         body,
         session,
         inventory: await rows(sql, "inventory"),
-        products: await loadWarehouseProducts(sql),
+        products: await rows(sql, "products"),
         warehouses: await rows(sql, "warehouses"),
       });
       if (!plan.ok)
@@ -526,7 +526,7 @@ export default async function handler(req, res) {
       if (
         !String(body.reason || "").trim() ||
         !(await storedRow(sql, "warehouses", body.warehouse_id)) ||
-        (await loadWarehouseProducts(sql)).every((p) => p.sku !== body.sku)
+        (await rows(sql, "products")).every((p) => p.sku !== body.sku)
       )
         return failure(res, "task_details_required");
       const at = new Date(),
