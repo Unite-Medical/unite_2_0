@@ -21,6 +21,7 @@ import {
   safeMap,
   quantityFrom,
 } from "../_lib/warehouseMobile.js";
+import { loadWarehouseProducts } from "../_lib/wms.js";
 import receive from "./receive.js";
 import pickScan from "./picks/scan.js";
 import { isNotApplicable } from "../../src/lib/productTracking.js";
@@ -90,7 +91,7 @@ export default async function handler(req, res) {
     const session = live.session;
     if (req.method === "GET") {
       const data = Object.fromEntries(
-        await Promise.all(tables.map(async (t) => [t, await rows(sql, t)])),
+        await Promise.all(tables.map(async (t) => [t, t === "products" ? await loadWarehouseProducts(sql) : await rows(sql, t)])),
       );
       const orders = (await rows(sql, "orders")).filter((r) =>
         ["inventory_reserved", "ready_to_ship", "ready_for_pickup"].includes(
@@ -207,7 +208,7 @@ export default async function handler(req, res) {
         200,
         resolveSpatialBarcode(
           body.raw,
-          await rows(sql, "products"),
+          await loadWarehouseProducts(sql),
           await rows(sql, "product_variants"),
           await rows(sql, "warehouse_containers"),
           await rows(sql, "lots"),
@@ -440,7 +441,7 @@ export default async function handler(req, res) {
         body,
         session,
         inventory: await rows(sql, "inventory"),
-        products: await rows(sql, "products"),
+        products: await loadWarehouseProducts(sql),
         warehouses: await rows(sql, "warehouses"),
       });
       if (!plan.ok)
@@ -525,7 +526,7 @@ export default async function handler(req, res) {
       if (
         !String(body.reason || "").trim() ||
         !(await storedRow(sql, "warehouses", body.warehouse_id)) ||
-        (await rows(sql, "products")).every((p) => p.sku !== body.sku)
+        (await loadWarehouseProducts(sql)).every((p) => p.sku !== body.sku)
       )
         return failure(res, "task_details_required");
       const at = new Date(),
@@ -554,7 +555,7 @@ export default async function handler(req, res) {
           : "Count assigned.",
       };
     } else if (action === "receive") {
-      const products = await rows(sql, "products");
+      const products = await loadWarehouseProducts(sql);
       const product = [...products, ...catalogCaseVariants(products)].find(
           (p) => p.sku === body.sku,
         ),
