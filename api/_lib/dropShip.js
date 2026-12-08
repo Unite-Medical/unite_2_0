@@ -313,7 +313,9 @@ export function planSupplierPos({order, items = [], pos = [], input = {}, vendor
     const freightInput = input.freight_by_vendor && Object.hasOwn(input.freight_by_vendor, vendorId) ? input.freight_by_vendor[vendorId] : groups.size === 1 && input.supplier_freight !== undefined ? input.supplier_freight : sameVendor ? reuse.supplier_freight : 0;
     const groupIds = new Set(groupItems.map((item) => item.id));
     const slip = input.packing_slip ?? reuse?.packing_slip;
-    const slipLines = Array.isArray(slip?.lines) ? slip.lines.filter((l) => (l.order_item_id ? groupIds.has(l.order_item_id) : !writes.length)) : null;
+    const ownLines = (source) => (Array.isArray(source?.lines) ? source.lines.filter((l) => (l.order_item_id ? groupIds.has(l.order_item_id) : !writes.length)) : []);
+    // The page edits one PO's slip at a time, so other suppliers keep the slip lines already saved on their PO.
+    const slipLines = ownLines(input.packing_slip).length ? ownLines(input.packing_slip) : ownLines(reuse?.packing_slip);
     const packingSlip = slip ? {...slip, lines: slipLines?.length ? slipLines : undefined} : slip;
     const paymentTerms = groups.size === 1 && input.payment_terms !== undefined ? input.payment_terms : sameVendor && reuse.payment_terms ? reuse.payment_terms : vendor?.payment_terms;
     const draft = normalizeDropShipDraft({
