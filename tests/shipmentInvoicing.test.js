@@ -51,6 +51,18 @@ test('a shipment already invoiced is never invoiced again, and nothing bills pas
   assert.equal(over.issues[0].reason, 'would_invoice_more_than_ordered');
 });
 
+test('an order paid in full before shipping is held for accounting instead of billed again', () => {
+  const paid = planShipmentInvoices({ order: { ...split('shipped', 'planned'), payment_status: 'paid' }, items, parent, now });
+  assert.deepEqual([paid.jobs.length, paid.issues[0].reason], [0, 'order_already_paid_in_full']);
+});
+
+test('shipment invoices are paid through Finance, not the order-total QuickBooks payment sync', async () => {
+  const { usesQboInvoicePaymentSync } = await import('../api/_lib/qboInvoicePayments.js');
+  const env = { QBO_PAYMENT_SYNC_ENABLED: 'true' };
+  assert.equal(usesQboInvoicePaymentSync({ qbo_invoice_id: '1', order_id: 'UM-1', kind: 'shipment_invoice' }, env), false);
+  assert.equal(usesQboInvoicePaymentSync({ qbo_invoice_id: '1', order_id: 'UM-1' }, env), true);
+});
+
 test('a supplier pickup invoices the purchase-order lines at each line’s price', () => {
   const dropShip = { ...order, fulfillment_mode: 'vendor_drop_ship', freight: 0, tax: 0, total: 30400 };
   const po = { id: 'po_ds_1', order_id: 'UM-1', source: 'drop_ship', status: 'shipped', doc_number: '1025', shipped_at: '2026-12-10T00:00:00Z', shipments: [{ pickup: true }],
