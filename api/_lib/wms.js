@@ -15,6 +15,7 @@ import crypto from 'node:crypto';
 import { neon } from '@neondatabase/serverless';
 import { sendJson, safeEqual, readRawBody, logEvent } from './http.js';
 import { authorizeLiveRequest, sessionFromRequest } from './auth.js';
+import { casePackForSku } from '../../src/lib/wms/stockUnits.js';
 
 const VALID_REASONS = new Set([
   'receipt', 'ship', 'adjust_damage', 'adjust_loss', 'found', 'transfer_out',
@@ -25,7 +26,8 @@ const VALID_REASONS = new Set([
 // bought for store SKUs (supplier POs) can be received and picked. Legacy rows
 // keep their tracking policies and win when both have the SKU.
 export function mergeWarehouseProducts(legacy = [], catalog = []) {
-  const seen = new Set(legacy.flatMap((p) => [p?.sku, ...(p?.variants || []).map((v) => v?.sku)]).filter(Boolean));
+  const caseVariants = (p) => (p?.variants || []).map((v) => v?.sku).filter((sku) => casePackForSku(sku)?.caseSku === sku);
+  const seen = new Set(legacy.flatMap((p) => [p?.sku, ...caseVariants(p)]).filter(Boolean));
   const extra = catalog
     .filter((p) => p?.sku && p.status !== 'archived' && !seen.has(p.sku) && seen.add(p.sku))
     .map((p) => ({ id: p.sku, sku: p.sku, name: p.name || p.sku, ...(p.barcode ? { upc: String(p.barcode) } : {}), catalog_source: 'commerce_products' }));
