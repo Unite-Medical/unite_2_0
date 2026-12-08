@@ -310,3 +310,8 @@ test('Suggestions only come from each line’s shortlist, and a failed suggestio
   assert.equal(failed.status, 'draft_created');
   assert.equal(db2.rows.get('commerce_orders:' + failed.draft_id).lines.length, 0);
 });
+
+test('The PO date becomes a calendar date for net terms, or stays blank', async () => {
+  const {poDateIso} = await import('../api/_lib/poIntake.js');
+  assert.deepEqual(['2026-12-01', '12/1/2026', '12/01/26', 'Dec 1', '13/40/2026', ''].map(poDateIso), ['2026-12-01', '2026-12-01', '2026-12-01', '', '', '']);
+});

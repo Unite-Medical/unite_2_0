@@ -251,6 +251,18 @@ const PAYMENT_METHODS = ['due_on_receipt', 'ach', 'card', 'net15', 'net30', 'net
 
 // Builds the unsubmitted draft through the same normalization staff drafts use. PO prices are kept
 // as requested prices; anything outside pricing authority stays a pricing issue for staff to resolve.
+// PO dates arrive as printed: 2026-12-01, 12/1/2026 or 12/01/26. Anything else stays blank for staff to enter.
+export function poDateIso(value) {
+  const v = String(value || '').trim();
+  let m = v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/), y, mo, d;
+  if (m) [, y, mo, d] = m;
+  else if ((m = v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/))) { [, mo, d, y] = m; if (y.length === 2) y = '20' + y; }
+  else return '';
+  const iso = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  const date = new Date(iso + 'T12:00:00Z');
+  return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== iso ? '' : iso;
+}
+
 export function buildIntakeDraft({draftId, parsed, extraction, customer, products, schedules = [], mappings = {}, suggestions = {}, now = new Date()}) {
   const matched = extraction.lines.map(line => {
     const match = matchLine(line, products, mappings, customer?.id || '');
@@ -269,6 +281,7 @@ export function buildIntakeDraft({draftId, parsed, extraction, customer, product
     shipping_address: shipTo, billing_address: savedAddress || shipTo,
     payment_method: PAYMENT_METHODS.includes(customer?.terms) ? customer.terms : 'due_on_receipt',
     po_number: extraction.po_number,
+    po_date: poDateIso(extraction.po_date),
     notes: ['Emailed PO from ' + (parsed.sender_email || 'unknown sender') + (parsed.subject ? ' · ' + parsed.subject : ''), extraction.shipping_instructions && 'Shipping instructions: ' + extraction.shipping_instructions, extraction.requested_ship_date && 'Requested ship date: ' + extraction.requested_ship_date].filter(Boolean).join('\n'),
     tags: ['emailed-po'],
   };
