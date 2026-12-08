@@ -124,3 +124,14 @@ test('the pickup API returns the customer view and saves the schedule', async ()
   assert.equal(recorded.source, 'customer');
   assert.equal(saved.body.pickup.status, 'scheduled');
 });
+
+test('changing the supplier on a pickup draft takes the new supplier’s dock', () => {
+  const first = normalizeDropShipDraft({ input: { lines: [{ order_item_id: 'oi1', cost: 40 }], pickup_address: dock, pickup_hours: 'Mon–Fri 8–3' }, order, items, vendor: ford, actor: jacobe, now });
+  const acme = { id: 'v_acme', name: 'Acme', status: 'approved', contact_email: 'a@acme.example', address: { address1: '9 Acme Way', city: 'Dallas', province: 'TX', zip: '75201' } };
+  const moved = normalizeDropShipDraft({ input: { lines: [{ order_item_id: 'oi1', cost: 40 }] }, order, items, vendor: acme, existing: first, actor: jacobe, now });
+  assert.equal(moved.pickup_address.address1, '9 Acme Way');
+  assert.equal(moved.pickup_hours, '');
+  const kept = normalizeDropShipDraft({ input: { lines: [{ order_item_id: 'oi1', cost: 40 }] }, order, items, vendor: ford, existing: first, actor: jacobe, now });
+  assert.equal(kept.pickup_address.address1, '400 Dock Rd');
+  assert.equal(kept.pickup_hours, 'Mon–Fri 8–3');
+});

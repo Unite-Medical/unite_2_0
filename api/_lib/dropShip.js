@@ -222,8 +222,9 @@ export function normalizeDropShipDraft({input = {}, order, items = [], vendor = 
     packing_slip: normalizePackingSlip(input.packing_slip || existing?.packing_slip || {}, defaultPackingSlip(order, items)),
     customer_pickup: !toWarehouse && isCustomerPickupOrder(order),
     ...(!toWarehouse && isCustomerPickupOrder(order) ? {
-      pickup_address: normalizePickupAddress(input.pickup_address || existing?.pickup_address || vendor?.pickup_address || vendor?.address),
-      pickup_hours: text(input.pickup_hours ?? existing?.pickup_hours, 300),
+      // A different supplier means a different dock: fall back to the new supplier's address, not the old one.
+      pickup_address: normalizePickupAddress(input.pickup_address || (existing?.vendor_id === (vendor?.id || null) ? existing?.pickup_address : null) || vendor?.pickup_address || vendor?.address),
+      pickup_hours: text(input.pickup_hours ?? (existing?.vendor_id === (vendor?.id || null) ? existing?.pickup_hours : ''), 300),
     } : {}),
     vendor_delivery_instructions: toWarehouse
       ? 'Ship to the Unite Medical warehouse at the address on this PO. Put the PO number on the packing list.'
