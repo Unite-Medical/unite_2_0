@@ -157,8 +157,9 @@ export function quantityFrom(body, product) {
 }
 const ownerKey = (r) =>
   `${r.owner_type || r.inventory_owner_type || "unite"}:${r.owner_org_id || r.inventory_owner_org_id || ""}`;
+// operation_nonce changes on every atomic write, so it is not part of the counted stock state.
 export function inventorySnapshot(inventory, lots) {
-  const { count_revision: _countRevision, ...stock } = inventory;
+  const { count_revision: _countRevision, operation_nonce: _nonce, ...stock } = inventory;
   return revision({
     inventory: stock,
     lots: lots
@@ -168,6 +169,10 @@ export function inventorySnapshot(inventory, lots) {
           l.warehouse_id === inventory.warehouse_id &&
           ownerKey(l) === ownerKey(inventory),
       )
+      .map((lot) => {
+        const { operation_nonce: _lotNonce, ...counted } = lot;
+        return counted;
+      })
       .sort((a, b) => a.id.localeCompare(b.id)),
   });
 }

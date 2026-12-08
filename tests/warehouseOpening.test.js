@@ -47,3 +47,9 @@ test('manager starts an empty stock record that the opening count then posts onc
  assert.equal(posted.writes.find(w=>w.table==='inventory').data.on_hand,1584);
  assert.equal(posted.writes.find(w=>w.table==='stock_movements').data.qty_delta,1584);
 });
+test('count snapshot survives the atomic write nonce on submission',()=>{
+ const stored={...inventory,operation_nonce:'n1'},lot={id:'l1',product_sku:'SKU',warehouse_id:'w',qty_remaining:5,operation_nonce:'n2'};
+ const submitted=inventorySnapshot({...stored,count_revision:1},[lot]);
+ assert.equal(inventorySnapshot({...stored,count_revision:1,operation_nonce:'n3'},[{...lot,operation_nonce:'n4'}]),submitted);
+ assert.notEqual(inventorySnapshot({...stored,on_hand:101,operation_nonce:'n3'},[lot]),submitted);
+});
