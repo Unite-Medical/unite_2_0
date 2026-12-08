@@ -340,5 +340,7 @@ test("a received store-catalog SKU can be counted to zero and posted", () => {
   const counted = planMobileCount({ body: { ...body(), cases: 0, eaches: 0, units_per_case: undefined }, session, product: catalogProduct, inventory, lots: [lot], bin });
   assert.equal(counted.ok, true, counted.reason);
   assert.equal(counted.record.units, 0);
-  assert.equal(countPostingWrites(counted.record, inventory, [lot], { role: "admin" }, catalogProduct).ok, true);
+  const posted = countPostingWrites(counted.record, inventory, [lot], { role: "admin" }, catalogProduct);
+  assert.equal(posted.ok, true);
+  assert.equal(posted.checks.some((c) => c.table === "products"), false);
 });

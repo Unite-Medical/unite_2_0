@@ -378,7 +378,7 @@ export function countPostingWrites(record, inventory, lots, session, product) {
     ok: true,
     writes,
     checks: [
-      { table: "products", id: product.id, before: product },
+      ...(product.catalog_source ? [] : [{ table: "products", id: product.id, before: product }]),
       ...lots
         .filter(
           (l) =>
