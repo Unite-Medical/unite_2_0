@@ -1,5 +1,6 @@
 import {useState} from 'react';
 import {money} from '../../lib/commerceClient.js';
+import {carrierQuoteIssue, carrierQuoteKey} from '../../lib/salesOrderShipping.js';
 
 const FIELDS = [['quantity', 'Units in box', 1], ['weight_lb', 'Weight (lb)', 0.01], ['length_in', 'Length (in)', 0.01], ['width_in', 'Width (in)', 0.01], ['height_in', 'Height (in)', 0.01]];
 
@@ -13,6 +14,8 @@ async function post(body) {
 export function CarrierRatePicker({draft, value, onChange}) {
   const [quote, setQuote] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const selected = value.shipping_quote;
+  const issue = carrierQuoteIssue({...draft, ...value, shipping_kind: 'carrier'});
+  if (draft.fulfillment_mode === 'vendor_drop_ship') return <div className="co-shipping-fields co-carrier-rates"><p className="text-warn">{issue}</p></div>;
   async function getRates() {
     setBusy(true); setError('');
     try { setQuote(await post({action: 'quote', lines: draft.lines.map(l => ({product_id: l.product_id, quantity: Number(l.quantity)})), shipping_address: draft.shipping_address})); }
@@ -20,11 +23,12 @@ export function CarrierRatePicker({draft, value, onChange}) {
     finally { setBusy(false); }
   }
   function choose(o) {
-    onChange({shipping: o.charge, shipping_name: o.label, shipping_quote: {carrier: o.carrier, service: o.service, label: o.label, carrier_cost: o.carrier_cost, charge: o.charge, markup_pct: o.markup_pct, handling: o.handling, package_count: quote.package_count, total_weight_lb: quote.total_weight_lb, quoted_at: quote.quoted_at}});
+    onChange({shipping: o.charge, shipping_name: o.label, shipping_quote: {carrier: o.carrier, service: o.service, label: o.label, carrier_cost: o.carrier_cost, charge: o.charge, markup_pct: o.markup_pct, handling: o.handling, package_count: quote.package_count, total_weight_lb: quote.total_weight_lb, quoted_at: quote.quoted_at, key: carrierQuoteKey(draft)}});
   }
   return <div className="co-shipping-fields co-carrier-rates">
     <button type="button" onClick={getRates} disabled={busy || !draft.lines.length}>{busy ? 'Getting rates…' : quote || selected ? 'Refresh UPS rates' : 'Get UPS rates'}</button>
     {error && <p className="cw-error" role="alert">{error}</p>}
+    {selected && issue && <p className="text-warn" role="alert">{issue}</p>}
     {quote?.missing?.length > 0 && <div>
       <p className="text-warn">These items need a box size and weight before UPS can quote. Enter them once; they’re saved on the product for every future order.</p>
       {quote.missing.map(m => <PackagingForm key={m.product_id} item={m} onSaved={getRates}/>)}

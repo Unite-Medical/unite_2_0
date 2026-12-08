@@ -66,3 +66,14 @@ test('Saving a box size updates the product once and records who changed it', as
   await handler({method: 'GET', headers: {}, query: {}}, get);
   assert.equal(get.statusCode, 403, 'only admins read ShipStation’s product list');
 });
+
+test('A UPS quote goes stale when items, ship-to or drop-ship change, and the draft loses its shipping review', async () => {
+  const {carrierQuoteIssue, carrierQuoteKey} = await import('../src/lib/salesOrderShipping.js');
+  const draft = {shipping_kind: 'carrier', lines: [{product_id: 'p-box', quantity: 150}], shipping_address: address};
+  const quote = {service: 'ups_ground', carrier_cost: 7.86, charge: 24.43, key: carrierQuoteKey(draft)};
+  assert.equal(carrierQuoteIssue({...draft, shipping_quote: quote}), '');
+  assert.match(carrierQuoteIssue({...draft, lines: [{product_id: 'p-box', quantity: 300}], shipping_quote: quote}), /changed/);
+  assert.match(carrierQuoteIssue({...draft, shipping_address: {...address, zip: '10001'}, shipping_quote: quote}), /changed/);
+  assert.match(carrierQuoteIssue({...draft, fulfillment_mode: 'vendor_drop_ship', shipping_quote: quote}), /drop-ship/);
+  assert.equal(reviewedSalesShipping({...draft, shipping: 24.43, shipping_quote: quote}).shipping_quote.key, quote.key);
+});
