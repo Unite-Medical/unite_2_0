@@ -34,14 +34,26 @@ export function planSupplierStockHold({order, items = [], pos = [], inventory = 
   };
 }
 
-export async function holdReceivedSupplierStock(sql, orderId, {now = new Date()} = {}) {
+async function loadHoldContext(sql, orderId) {
   const all = (table) => sql`SELECT data FROM um_rows WHERE tbl=${table} AND deleted=false`.then((r) => r.map((row) => row.data));
   const forOrder = (table) => sql`SELECT data FROM um_rows WHERE tbl=${table} AND deleted=false AND data->>'order_id'=${orderId}`.then((r) => r.map((row) => row.data));
   const [orders, items, pos, inventory, lots, ownerLots, reservations] = await Promise.all([
     sql`SELECT data FROM um_rows WHERE tbl='orders' AND id=${orderId} AND deleted=false`.then((r) => r.map((row) => row.data)),
     forOrder('order_items'), forOrder('purchase_orders'), all('inventory'), all('lots'), all('inventory_lots'), forOrder('reservations'),
   ]);
-  const order = orders[0];
+  return {order: orders[0] || null, items, pos, inventory, lots, ownerLots, reservations};
+}
+
+// Read-only: why received supplier stock has not been held for the order (null once held or not applicable).
+export async function supplierStockHoldBlocker(sql, orderId, {now = new Date()} = {}) {
+  const ctx = await loadHoldContext(sql, orderId);
+  if (!ctx.order) return {reason: 'order_not_found'};
+  const plan = planSupplierStockHold({...ctx, now});
+  return plan.ok ? null : {reason: plan.reason, sku: plan.sku || null, shortfall: plan.shortfall ?? null};
+}
+
+export async function holdReceivedSupplierStock(sql, orderId, {now = new Date()} = {}) {
+  const {order, items, pos, inventory, lots, ownerLots, reservations} = await loadHoldContext(sql, orderId);
   if (!order) return {ok: false, reason: 'order_not_found'};
   const plan = planSupplierStockHold({order, items, pos, inventory, lots, ownerLots, reservations, now});
   if (!plan.ok) return plan;

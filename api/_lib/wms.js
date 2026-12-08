@@ -25,7 +25,7 @@ const VALID_REASONS = new Set([
 // bought for store SKUs (supplier POs) can be received and picked. Legacy rows
 // keep their tracking policies and win when both have the SKU.
 export function mergeWarehouseProducts(legacy = [], catalog = []) {
-  const seen = new Set(legacy.map((p) => p?.sku).filter(Boolean));
+  const seen = new Set(legacy.flatMap((p) => [p?.sku, ...(p?.variants || []).map((v) => v?.sku)]).filter(Boolean));
   const extra = catalog
     .filter((p) => p?.sku && p.status !== 'archived' && !seen.has(p.sku) && seen.add(p.sku))
     .map((p) => ({ id: p.sku, sku: p.sku, name: p.name || p.sku, ...(p.barcode ? { upc: String(p.barcode) } : {}), catalog_source: 'commerce_products' }));

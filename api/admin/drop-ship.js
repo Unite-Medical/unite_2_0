@@ -12,6 +12,7 @@ import {
   isCustomerPickupOrder, withCustomerPickup, pickupFlagPatch, normalizePickupAddress,
 } from '../_lib/dropShip.js';
 import {renderPackingSlipPdf} from '../_lib/dropShipPackingSlip.js';
+import {holdReceivedSupplierStock, supplierStockHoldBlocker} from '../_lib/supplierStockHold.js';
 import {atomicTransition} from '../_lib/atomicTransition.js';
 import {audit, deliverDropShipPo, emailCustomerPickupRequest, emailVendorTrackingLink, getRow, patchPo, qboPrecheck, recordDropShipTracking, recordPickupSchedule, rowsWhere} from '../_lib/dropShipStore.js';
 
@@ -105,7 +106,7 @@ async function detailView(sql, live, req, orderId) {
     ok: true, can_approve: canApprove, carriers: CARRIERS,
     order: {id: order.id, number: order.source_order_number || order.id, customer_name: order.customer_name || '', po_number: order.po_number || '', status: order.status, total: Number(order.total) || 0, approval: order.approval || null, fulfillment_mode: order.fulfillment_mode || null, shipping_address: order.shipping_address || null, customer_pickup: isCustomerPickupOrder(order), created_at: order.created_at},
     items: items.map((i) => ({id: i.id, sku: i.sku || i.inventory_sku || '', name: i.name || i.title || i.sku || '', qty: Number(i.qty ?? i.quantity) || 0, unit_price: Number(i.unit_price ?? i.price) || 0})),
-    shortage: shortage ? {destination: shortage.supply.destination, items: shortage.items, shipped: shortage.status === 'shipped', all_from_supplier: !(order.shipment_plan || []).some((s) => !s.supply), stock_held: Boolean(shortage.stock_held)} : null,
+    shortage: shortage ? {destination: shortage.supply.destination, items: shortage.items, shipped: shortage.status === 'shipped', all_from_supplier: !(order.shipment_plan || []).some((s) => !s.supply), stock_held: Boolean(shortage.stock_held), stock_hold_blocker: shortage.supply.destination === 'warehouse' && !shortage.stock_held && pos.some((p) => p.status === 'received') ? await supplierStockHoldBlocker(sql, order.id) : null} : null,
     eligibility: isDropShipOrder(order) || shortage ? {ok: true} : dropShipEligibility(order, reservations),
     purchase_order: staffDropShipView(po, {canApprove, order}),
     issues: po?.status === 'draft' ? dropShipIssues(po, {vendor, order}) : [],
@@ -217,6 +218,15 @@ export function createDropShipHandler({getSql = () => (process.env.DATABASE_URL 
         return sendJson(res, 200, {ok: true});
       }
       if (body.action === 'save_draft') return sendJson(res, 200, await saveDraft(sql, live, req, body));
+      if (body.action === 'hold_stock') {
+        if (!canApproveDropShip(actor)) return sendJson(res, 403, {error: 'Only Damon or Ashley can hold received stock for an order.'});
+        const {order} = await orderContext(sql, body.order_id);
+        await ensureScope(sql, live, req, order);
+        const held = await holdReceivedSupplierStock(sql, order.id);
+        if (!held.ok) return sendJson(res, 409, {error: held.reason, sku: held.sku || null, shortfall: held.shortfall ?? null});
+        await audit(sql, 'drop_ship.stock_hold_retried', {refId: order.id, orderId: order.id, actorId: actor.user_id});
+        return sendJson(res, 200, {ok: true, reservations: held.reservations.length});
+      }
       if (body.action === 'upload_customer_po') {
         const file = validateCustomerPoUpload(body);
         if (!file.ok) return sendJson(res, 400, {error: file.reason});
