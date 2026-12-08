@@ -5,7 +5,7 @@ import {buildOrderShippedEvent, resolveOrderIntercomRecipient, trackIntercomEven
 import {qboAccessContext} from './qboTokens.js';
 import {qboPoRequest} from './qboPurchaseOrders.js';
 import {decryptVendorToken, encryptVendorToken, hashCustomerPickupToken, hashVendorReviewToken, publicAppOrigin} from './vendorPoLinks.js';
-import {buildDropShipCustomerNotices, buildQboDropShipPo, customerPickupRequestEmail, orderPickupStatus, pickupRequestRecipients, DropShipError, isWarehouseShortagePo, pickupAddressIssues, planDropShipTracking, planPickupSchedule, vendorPickupScheduledEmail, vendorTrackingEmail} from './dropShip.js';
+import {QBO_FREIGHT_ITEM_NAMES, QBO_FREIGHT_KEY, buildDropShipCustomerNotices, buildQboDropShipPo, customerPickupRequestEmail, orderPickupStatus, pickupRequestRecipients, DropShipError, isWarehouseShortagePo, pickupAddressIssues, planDropShipTracking, planPickupSchedule, vendorPickupScheduledEmail, vendorTrackingEmail} from './dropShip.js';
 
 const SUPPLIER_FROM = 'purchasing@unitemedical.net';
 const CUSTOMER_FROM = 'support@unitemedical.net';
@@ -62,6 +62,13 @@ export async function resolveQboRefs(sql, context, po, vendor) {
     }
     if (id) itemIds[line.sku] = String(id);
     else issues.push(`${line.sku}: no active QuickBooks item with this SKU or name.`);
+  }
+  if (Number(po.supplier_freight) > 0) {
+    for (const name of QBO_FREIGHT_ITEM_NAMES) {
+      const found = await qboQueryOne(context, `select * from Item where Name = '${qboText(name)}'`).catch(() => null);
+      if (found?.Id && found.Active !== false) { itemIds[QBO_FREIGHT_KEY] = String(found.Id); break; }
+    }
+    if (!itemIds[QBO_FREIGHT_KEY]) issues.push('Supplier freight: QuickBooks needs an active item named “Freight” to book it on the PO.');
   }
   return {vendorQboId, itemIds, issues};
 }
@@ -143,12 +150,20 @@ export async function deliverDropShipPo(sql, poId, {actorId = null, vendor = nul
   }
 }
 
+// Two suppliers reporting tracking at the same moment can each see the other as unshipped; settle the order afterwards.
+async function markDropShipOrderShippedIfDone(sql, orderId, at) {
+  await sql`UPDATE um_rows SET data=data || ${json({status: 'shipped', fulfillment_status: 'fulfilled', shipped_at: at, updated_at: at})}::jsonb, updated_at=now()
+    WHERE tbl='orders' AND id=${orderId} AND deleted=false AND data->>'fulfillment_mode'='vendor_drop_ship' AND data->>'status' NOT IN ('shipped','delivered','cancelled','canceled','refunded','closed')
+    AND NOT EXISTS (SELECT 1 FROM um_rows WHERE tbl='purchase_orders' AND deleted=false AND data->>'order_id'=${orderId} AND data->>'source'='drop_ship' AND data->>'shipment_id' IS NULL AND data->>'status' NOT IN ('shipped','cancelled'))`;
+}
+
 // Saves a tracking number from the supplier link or staff, marks the order shipped and queues the customer notice.
 export async function recordDropShipTracking(sql, {poId, input, source, actorId = null, now = new Date()}) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const po = await getRow(sql, 'purchase_orders', poId);
     const order = po?.order_id ? await getRow(sql, 'orders', po.order_id) : null;
-    const plan = planDropShipTracking({po, order, input, source, actorId, now});
+    const siblings = order && !po.shipment_id ? await sql`SELECT data FROM um_rows WHERE tbl='purchase_orders' AND deleted=false AND data->>'order_id'=${order.id} AND data->>'source'='drop_ship' AND data->>'shipment_id' IS NULL`.then((rows) => rows.map((row) => row.data)) : [];
+    const plan = planDropShipTracking({po, order, input, source, actorId, siblings, now});
     if (!plan.ok || plan.duplicate) return plan;
     const [organizations, notificationRecipients] = await Promise.all([
       sql`SELECT data FROM um_rows WHERE tbl='organizations' AND deleted=false`.then((rows) => rows.map((row) => row.data)),
@@ -174,6 +189,7 @@ export async function recordDropShipTracking(sql, {poId, input, source, actorId 
       tx`INSERT INTO um_rows(tbl,id,data,deleted,updated_at) SELECT 'audit_log',${auditRow.id},${json(auditRow)}::jsonb,false,now() WHERE EXISTS (SELECT 1 FROM um_rows WHERE tbl='purchase_orders' AND id=${po.id} AND data->'shipments' @> ${json([{id: plan.entry.id}])}::jsonb) ON CONFLICT(tbl,id) DO NOTHING`,
     ]);
     if (!results[0]?.length) continue;
+    if (siblings.length > 1) await markDropShipOrderShippedIfDone(sql, order.id, at);
     if (plan.purchase_order?.customer_pickup) await syncOrderPickupStatus(sql, plan.purchase_order, now);
     if (notices.length && !customerIoConfigured()) await sendQueuedNoticesDirect(sql, notices);
     if (plan.first && plan.order_changed) {

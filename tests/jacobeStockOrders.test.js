@@ -31,7 +31,10 @@ test('only Jacobe skips approval; everyone else still goes to Damon or Ashley', 
   assert.equal(planSubmissionFulfillment({draft: draft(), stock: stockOf(10), actor: jacobe}).mode, 'decision_required');
   assert.equal(planSubmissionFulfillment({draft: draft(), stock: stockOf(10), actor: jacobe, choice: {action: 'approval'}}).mode, 'approval');
   assert.equal(planSubmissionFulfillment({draft: {fulfillment_mode: 'vendor_drop_ship'}, stock: null, actor: jacobe}).mode, 'drop_ship');
-  assert.throws(() => planSubmissionFulfillment({draft: draft(), stock: stockOf(0), actor: jacobe, choice: {action: 'split', destination: 'warehouse'}}), /Nothing on this order is in stock/);
+  assert.throws(() => planSubmissionFulfillment({draft: draft(), stock: stockOf(0), actor: jacobe, choice: {action: 'split', destination: 'customer'}}), /Nothing on this order is in stock/);
+  const allFromSupplier = planSubmissionFulfillment({draft: draft(), stock: stockOf(0), actor: jacobe, choice: {action: 'split', destination: 'warehouse'}});
+  assert.equal(allFromSupplier.all_from_supplier, true);
+  assert.deepEqual(allFromSupplier.shipment_plan.map((s) => [s.id, s.items, s.supply?.destination]), [['backorder', [{sku: 'GENO-2', qty: 15}], 'warehouse']]);
   assert.throws(() => planSubmissionFulfillment({draft: draft(), stock: stockOf(10), actor: jacobe, choice: {action: 'split', destination: 'moon'}}), /where the supplier ships/);
   assert.equal(canUseOrderAction(jacobe, 'stock_check'), true);
 });

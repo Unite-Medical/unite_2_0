@@ -3,6 +3,7 @@ import { orderApprovalGate } from './orderApproval.js';
 import crypto from 'node:crypto';
 import {shippingOrigin,validShippingOrigin} from './shippingOrigin.js';
 import {shippingPackage} from './checkoutEstimate.js';
+import { hasPlannedShipments } from './shipmentPlanShape.js';
 
 function stableId(prefix, value) {
   return `${prefix}_${crypto.createHash('sha256').update(String(value)).digest('hex').slice(0, 20)}`;
@@ -10,7 +11,7 @@ function stableId(prefix, value) {
 function number(value) { return Number(value) || 0; }
 
 export function buildLabelRequest({ order, address, items = [], now = new Date(), fallback = null } = {}) {
-  if (order?.shipment_plan?.length > 1) return { ok: false, reason: 'split_shipment_fulfillment_review_required' };
+  if (hasPlannedShipments(order)) return { ok: false, reason: 'split_shipment_fulfillment_review_required' };
   if (!order) return { ok: false, reason: 'order_not_found' };
   const approvalGate=orderApprovalGate(order); if(!approvalGate.ok)return approvalGate;
   if (!['paid', 'terms_approved'].includes(order.payment_status)) return { ok: false, reason: 'payment_not_released' };
@@ -211,7 +212,7 @@ export const LABEL_ROLES = ['admin', 'warehouse_manager', 'warehouse_operator'];
 // Released single-shipment parcel orders the warehouse can buy (or has bought) a label for.
 export function readyToShipOrders({ orders = [], items = [], addresses = [], shipments = [] } = {}) {
   return orders
-    .filter((o) => ['inventory_reserved', 'ready_to_ship'].includes(o.status) && !o.fulfillment_mode && !(o.shipment_plan?.length > 1))
+    .filter((o) => ['inventory_reserved', 'ready_to_ship'].includes(o.status) && !o.fulfillment_mode && !hasPlannedShipments(o))
     .map((o) => {
       const a = addresses.find((r) => r.id === o.ship_to_address_id) || {};
       const shp = shipments.find((r) => r.order_id === o.id && r.tracking_number && r.tracking_number === o.tracking_number) || {};

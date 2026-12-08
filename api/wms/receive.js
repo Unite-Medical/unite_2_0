@@ -3,6 +3,8 @@ import crypto from 'node:crypto';
 import { handleWmsRoute } from '../_lib/wms.js';
 import { casePackForSku, hasVerifiedPackLot, stockUnitForSku } from '../../src/lib/wms/stockUnits.js';
 import { QBO_RECEIVING_SOURCE } from '../_lib/qboReceiving.js';
+import { isWarehouseShortagePo } from '../_lib/dropShip.js';
+import { holdReceivedSupplierStock } from '../_lib/supplierStockHold.js';
 import {
   isNotApplicable,
   trackingPolicyForProduct,
@@ -281,6 +283,10 @@ export default function handler(req, res) {
       await sql`DELETE FROM um_rows WHERE tbl='receipt_locks' AND id=${plan.receipt.id} AND data->>'nonce'=${nonce}`;
       return { ok: false, reason: 'purchase_order_changed_retry' };
     }
+    // The last supplier PO for a customer order's warehouse shipment: hold the stock for that order.
+    const stockHold = plan.updated_po.status === 'received' && isWarehouseShortagePo(plan.updated_po) && plan.updated_po.order_id
+      ? await holdReceivedSupplierStock(sql, plan.updated_po.order_id).catch((error) => ({ ok: false, reason: String(error?.message || error).slice(0, 200) }))
+      : null;
     const receivedLotIds = [...new Set(plan.lots.map(lot => lot.id))];
     const [inventoryRows, lotRows] = await Promise.all([
       sql`SELECT data FROM um_rows WHERE tbl='inventory' AND deleted=false AND data->>'warehouse_id'=${String(body.warehouse_id)}`,
@@ -292,6 +298,7 @@ export default function handler(req, res) {
       receipt: plan.receipt,
       received: plan.received,
       po_status: plan.updated_po.status,
+      ...(stockHold ? { order_stock_hold: stockHold.ok ? 'held' : stockHold.reason } : {}),
       events: plan.scan_events.length,
       updated_po: plan.updated_po,
       lots: lotRows.map(row => row.data),

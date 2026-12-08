@@ -78,7 +78,7 @@ return async function handler(req,res){
   const destinationText=fulfillment.destination==='customer'?'ships straight to the customer':'ships to the warehouse';
   const auto={
    in_stock:[IN_STOCK_APPROVAL_POLICY,'Created. Every item is in warehouse stock, so it went straight to accounting, payment and the warehouse.'],
-   split:[SPLIT_APPROVAL_POLICY,`Created as a split order. In-stock items ship from the warehouse. A supplier PO for the missing stock ${destinationText} once Damon or Ashley approves it.`],
+   split:[SPLIT_APPROVAL_POLICY,fulfillment.all_from_supplier?'Created. Nothing is in stock, so everything is bought from suppliers and shipped to the warehouse. Next, pick the supplier for each item on the supplier PO page. Each supplier gets its own PO, approved by Damon or Ashley.':`Created as a split order. In-stock items ship from the warehouse. A supplier PO for the missing stock ${destinationText} once Damon or Ashley approves it.`],
    drop_ship:[SUPPLIER_PO_APPROVAL_POLICY,'Created as a supplier drop-ship. Damon or Ashley approves the supplier PO.'],
   }[fulfillment.mode];
   const plan=planAdminOrderSubmission(draft,customer,live.session,new Date(),auto?{autoApprove:true,approvalPolicy:auto[0],approvalReason:auto[1],shipmentPlan:fulfillment.shipment_plan||null}:{}),nonce=crypto.randomUUID();plan.source.submission_nonce=nonce;
@@ -98,7 +98,7 @@ return async function handler(req,res){
     warehouseRelease=release.ok?{status:release.vendor_drop_ship?'vendor_drop_ship':release.split_shipments?'split_shipments':'released'}:{status:'needs_review',reason:release.reason};}
    catch{warehouseRelease={status:'needs_review',reason:'warehouse_release_unavailable'};}
   }
-  return sendJson(res,201,{ok:true,data:plan.source,operational:plan.order,accounting,fulfillment:{mode:fulfillment.mode,destination:fulfillment.destination||null,auto_approved:Boolean(auto),shortage_po_id:shortagePo?.id||null},warehouse_release:warehouseRelease});
+  return sendJson(res,201,{ok:true,data:plan.source,operational:plan.order,accounting,fulfillment:{mode:fulfillment.mode,destination:fulfillment.destination||null,all_from_supplier:Boolean(fulfillment.all_from_supplier),auto_approved:Boolean(auto),shortage_po_id:shortagePo?.id||null},warehouse_release:warehouseRelease});
  }catch(error){return sendJson(res,400,{error:error.message||'Unable to save the order.'});}
 }
 

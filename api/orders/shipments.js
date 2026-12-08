@@ -7,6 +7,7 @@ import {planShipmentExecution,shipmentPermissions,shipmentInvoiceId,shipmentReco
 import {buildSettlementDrafts} from '../_lib/distributorSettlement.js';
 import {isJacobe} from '../_lib/launchPolicy.js';
 import {buildOrderShippedEvent, resolveOrderIntercomRecipient, trackIntercomEvent} from '../_lib/intercomEvents.js';
+import {hasPlannedShipments} from '../_lib/shipmentPlanShape.js';
 
 const TABLES=['orders','order_items','invoices','shipments','reservations','inventory','lots','inventory_lots','distributor_products','organizations'];
 export default async function handler(req,res){
@@ -19,7 +20,7 @@ export default async function handler(req,res){
     if(['sales','sales_manager'].includes(live.session.role)&&!isJacobe(live.session))return sendJson(res,403,{error:'shipping_authority_required'});
     const rows=await sql`SELECT tbl,data FROM um_rows WHERE tbl=ANY(${TABLES}) AND deleted=false`;
     const table=name=>rows.filter(r=>r.tbl===name).map(r=>r.data),permissions=shipmentPermissions(live.session),warehouse=live.session.role.startsWith('warehouse');
-    if(req.method==='GET')return sendJson(res,200,{ok:true,permissions,orders:table('orders').filter(o=>o.shipment_plan?.length>1).map(o=>({id:o.id,status:o.status,revision:o.shipping_plan_revision||0,payment_status:o.payment_status,shipments:o.shipment_plan.map(s=>{
+    if(req.method==='GET')return sendJson(res,200,{ok:true,permissions,orders:table('orders').filter(hasPlannedShipments).map(o=>({id:o.id,status:o.status,revision:o.shipping_plan_revision||0,payment_status:o.payment_status,shipments:o.shipment_plan.map(s=>{
       const invoice=table('invoices').find(i=>i.id===shipmentInvoiceId(o.id,s.id));
       return {id:s.id,phase:s.phase,items:s.items,status:s.status||'planned',expected_date:s.expected_date||null,tracking_number:s.tracking_number||null,carrier:s.carrier||null,waived:!!s.charge?.waived,recovery_count:s.recovery_history?.length||0,invoice_id:invoice?.id||null,customer_approved:!!invoice?.customer_approval&&invoice.customer_approval.fingerprint===shipmentBillFingerprint(invoice)&&invoice.customer_approval.actor_email==='jacobe@unitemedical.net',payment_status:invoice?.status||s.charge?.payment_status||'pending',...(!warehouse?{correction_markup_pct:Number(o.shipping_arrangement?.markup_pct??o.shipping_materials_markup_pct??20),correction_handling:Number(o.shipping_arrangement?.handling_flat??0),freight:s.charge?.final_amount??null,tax:invoice?.tax??null,amount:invoice?.amount??null,balance:invoice?.balance??null}:{})};
     })}))});

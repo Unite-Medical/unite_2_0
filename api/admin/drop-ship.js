@@ -6,12 +6,13 @@ import {readRawBody, sendJson} from '../_lib/http.js';
 import {customerInScope, operationalCustomerScope} from '../_lib/operationalScope.js';
 import {
   canApproveDropShip, CARRIERS, CUSTOMER_PO_MAX_BYTES, CUSTOMER_PO_TYPES, DROP_SHIP_MODE, DROP_SHIP_ROLES, DropShipError,
-  dropShipEligibility, dropShipIssues, dropShipPoId, isDropShipOrder, normalizeDropShipDraft, packingSlipView,
-  shortagePoId, shortageShipment, shortageItems,
+  dropShipEligibility, dropShipIssues, dropShipPoId, isDropShipOrder, packingSlipView,
+  SHORTAGE_SHIPMENT_ID, shortagePoId, shortageShipment, shortageItems, planSupplierPos, supplierPart,
   planDropShipApproval, staffDropShipView, suggestDropShipVendors,
   isCustomerPickupOrder, withCustomerPickup, pickupFlagPatch, normalizePickupAddress,
 } from '../_lib/dropShip.js';
 import {renderPackingSlipPdf} from '../_lib/dropShipPackingSlip.js';
+import {atomicTransition} from '../_lib/atomicTransition.js';
 import {audit, deliverDropShipPo, emailCustomerPickupRequest, emailVendorTrackingLink, getRow, patchPo, qboPrecheck, recordDropShipTracking, recordPickupSchedule, rowsWhere} from '../_lib/dropShipStore.js';
 
 const json = (value) => JSON.stringify(value);
@@ -28,12 +29,20 @@ export function validateCustomerPoUpload({filename, content_type: contentType, d
   return {ok: true, ext, bytes, filename: name, content_type: String(contentType).toLowerCase(), sha256: crypto.createHash('sha256').update(bytes).digest('hex')};
 }
 
-async function orderContext(sql, orderId) {
+async function supplierPos(sql, order, shortage) {
+  const rows = await sql`SELECT data FROM um_rows WHERE tbl='purchase_orders' AND deleted=false AND data->>'order_id'=${order.id} AND data->>'source'='drop_ship'`;
+  return rows.map((row) => row.data).filter((po) => (shortage ? po.shipment_id === SHORTAGE_SHIPMENT_ID : !po.shipment_id)).sort((a, b) => supplierPart(a) - supplierPart(b));
+}
+// An order can be bought from several suppliers, one PO each. `po` is the one being acted on
+// (by po_id, defaulting to the first supplier's), `pos` all of them.
+async function orderContext(sql, orderId, poId = null) {
   const order = await getRow(sql, 'orders', orderId);
   if (!order) throw new DropShipError('Order not found.', 404);
   const shortage = shortageShipment(order);
-  const [allItems, po] = await Promise.all([rowsWhere(sql, 'order_items', {order_id: order.id}), getRow(sql, 'purchase_orders', shortage ? shortagePoId(order.id) : dropShipPoId(order.id))]);
-  return {order, items: shortage ? shortageItems(order, allItems) : allItems, po, shortage};
+  const [allItems, pos] = await Promise.all([rowsWhere(sql, 'order_items', {order_id: order.id}), supplierPos(sql, order, shortage)]);
+  const po = poId ? pos.find((p) => p.id === poId) : (pos.find((p) => p.id === (shortage ? shortagePoId(order.id) : dropShipPoId(order.id))) || pos.find((p) => p.status !== 'cancelled') || pos[0] || null);
+  if (poId && !po) throw new DropShipError('That purchase order isn’t on this order.', 404);
+  return {order, items: shortage ? shortageItems(order, allItems) : allItems, po: po || null, pos, shortage};
 }
 async function vendorsList(sql) {
   return (await sql`SELECT data FROM um_rows WHERE tbl='vendors' AND deleted=false`).map((row) => row.data)
@@ -59,20 +68,29 @@ async function listView(sql, live, req) {
     sql`SELECT data FROM um_rows WHERE tbl='purchase_orders' AND deleted=false AND data->>'source'='drop_ship'`,
   ]);
   const scope = await staffScope(sql, live, req);
-  const pos = new Map(poRows.map((row) => [row.data.order_id, row.data]));
+  const pos = new Map();
+  for (const {data: po} of poRows) pos.set(po.order_id, [...(pos.get(po.order_id) || []), po]);
+  const STAGES = ['setup', 'approval', 'sending', 'tracking', 'shipped'];
+  const stageOf = (po) => (!po || po.status === 'cancelled' ? 'setup' : po.status === 'draft' ? 'approval' : po.status === 'approved' ? 'sending' : po.status === 'sent' ? 'tracking' : 'shipped');
   const rows = orderRows.map((row) => row.data).filter((o) => scope === null || customerInScope(scope, o.commerce_customer_id || o.customer_id)).map((o) => {
-    const po = pos.get(o.id);
-    const stage = !po || po.status === 'cancelled' ? 'setup' : po.status === 'draft' ? 'approval' : po.status === 'approved' ? 'sending' : po.status === 'sent' ? 'tracking' : 'shipped';
+    const all = (pos.get(o.id) || []).sort((a, b) => supplierPart(a) - supplierPart(b));
+    const active = all.filter((p) => p.status !== 'cancelled');
+    // An order with several supplier POs sits at its least advanced PO's stage.
+    const po = active.slice().sort((a, b) => STAGES.indexOf(stageOf(a)) - STAGES.indexOf(stageOf(b)))[0] || all[0];
+    const stage = stageOf(active.length ? po : null);
     const shortage = shortageShipment(o);
     return {order_id: o.id, number: o.source_order_number || o.id, shortage: shortage ? {destination: shortage.supply.destination, items: shortage.items} : null, customer_name: o.customer_name || '', total: Number(o.total) || 0, order_status: o.status, order_approval: o.approval?.status || null, created_at: o.created_at,
-      stage, po_id: po?.id || null, po_status: po?.status || null, po_number: po?.qbo?.doc_number || po?.doc_number || null, vendor_name: po?.vendor_name || '', total_cost: po?.total_cost ?? null,
-      approved_by_name: po?.approved_by_name || null, sent_at: po?.sent_at || null, tracking: (po?.shipments || []).map((s) => s.tracking_number), delivery_error: po?.delivery_error || null};
+      stage, po_id: po?.id || null, po_status: po?.status || null, supplier_count: active.length,
+      po_number: (active.length > 1 ? active : [po]).map((p) => p?.qbo?.doc_number || p?.doc_number).filter(Boolean).join(', ') || null,
+      vendor_name: (active.length > 1 ? active : [po]).map((p) => p?.vendor_name).filter(Boolean).join(', '),
+      total_cost: active.length > 1 ? (active.every((p) => p.total_cost != null) ? Math.round(active.reduce((sum, p) => sum + Number(p.total_cost), 0) * 100) / 100 : null) : po?.total_cost ?? null,
+      approved_by_name: po?.approved_by_name || null, sent_at: po?.sent_at || null, tracking: (active.length > 1 ? active : [po]).flatMap((p) => (p?.shipments || []).map((s) => s.tracking_number)), delivery_error: active.find((p) => p.delivery_error)?.delivery_error || po?.delivery_error || null};
   });
   return {ok: true, can_approve: canApproveDropShip(live.session), rows};
 }
 
 async function detailView(sql, live, req, orderId) {
-  const {order, items, po, shortage} = await orderContext(sql, orderId);
+  const {order, items, po, pos, shortage} = await orderContext(sql, orderId);
   await ensureScope(sql, live, req, order);
   const [vendors, purchaseOrders, products, reservations] = await Promise.all([
     vendorsList(sql),
@@ -86,10 +104,14 @@ async function detailView(sql, live, req, orderId) {
     ok: true, can_approve: canApprove, carriers: CARRIERS,
     order: {id: order.id, number: order.source_order_number || order.id, customer_name: order.customer_name || '', po_number: order.po_number || '', status: order.status, total: Number(order.total) || 0, approval: order.approval || null, fulfillment_mode: order.fulfillment_mode || null, shipping_address: order.shipping_address || null, customer_pickup: isCustomerPickupOrder(order), created_at: order.created_at},
     items: items.map((i) => ({id: i.id, sku: i.sku || i.inventory_sku || '', name: i.name || i.title || i.sku || '', qty: Number(i.qty ?? i.quantity) || 0, unit_price: Number(i.unit_price ?? i.price) || 0})),
-    shortage: shortage ? {destination: shortage.supply.destination, items: shortage.items, shipped: shortage.status === 'shipped'} : null,
+    shortage: shortage ? {destination: shortage.supply.destination, items: shortage.items, shipped: shortage.status === 'shipped', all_from_supplier: !(order.shipment_plan || []).some((s) => !s.supply), stock_held: Boolean(shortage.stock_held)} : null,
     eligibility: isDropShipOrder(order) || shortage ? {ok: true} : dropShipEligibility(order, reservations),
     purchase_order: staffDropShipView(po, {canApprove, order}),
     issues: po?.status === 'draft' ? dropShipIssues(po, {vendor, order}) : [],
+    // Every supplier PO for the missing stock (one per supplier), with what each still needs before approval.
+    purchase_orders: pos.filter((p) => p.status !== 'cancelled').map((p) => ({...staffDropShipView(p, {canApprove, order}), issues: p.status === 'draft' ? dropShipIssues(p, {vendor: vendors.find((v) => v.id === p.vendor_id) || null, order}) : []})),
+    multi_supplier: !shortage || shortage.supply.destination === 'warehouse',
+    unassigned_item_ids: items.filter((i) => !pos.some((p) => p.status !== 'cancelled' && (p.line_items || []).some((l) => l.order_item_id === i.id))).map((i) => i.id),
     vendors: vendors.filter((v) => ['approved', 'active', undefined, null].includes(v.status)).map(vendorChoice).sort((a, b) => a.name.localeCompare(b.name)),
     suggestions: suggestDropShipVendors({skus: items.map((i) => i.sku || i.inventory_sku), purchaseOrders, products, vendors}).slice(0, 8),
   };
@@ -103,30 +125,43 @@ async function sendFile(res, {buffer, contentType, filename}) {
   res.end(buffer);
 }
 
+async function saveSupplierDrafts(sql, live, {order, items, pos, shortage}, body, upload) {
+  for (const po of pos) {
+    const expected = body.revisions?.[po.id];
+    if (expected != null && Number(expected) !== Number(po.revision)) throw new DropShipError('Someone else changed these purchase orders. Reload to see their changes.', 409);
+  }
+  const vendors = await vendorsList(sql);
+  const input = {
+    lines: body.lines, vendor_id: body.vendor_id, ship_to: body.ship_to, payment_terms: body.payment_terms,
+    vendor_notes: body.vendor_notes, expected_ship_date: body.expected_ship_date, packing_slip: body.packing_slip,
+    supplier_freight: body.supplier_freight, freight_by_vendor: body.freight_by_vendor && typeof body.freight_by_vendor === 'object' ? body.freight_by_vendor : undefined,
+  };
+  const {writes, cancels} = planSupplierPos({order, items, pos, input, vendors, actor: live.session, shortage, upload});
+  const at = new Date().toISOString();
+  const auditRow = (kind, po) => ({table: 'audit_log', id: `audit_${crypto.randomUUID()}`, before: null, data: {kind, ref_id: po.id, order_id: order.id, actor_id: live.session.user_id, created_at: at, payload: {revision: po.revision, vendor_id: po.vendor_id, total_cost: po.total_cost, supplier_part: po.supplier_part, reason: po.cancel_reason || null}}});
+  // All-or-nothing: if any supplier PO changed underneath us, none of the writes (or their audit rows) land.
+  const saved = await atomicTransition(sql, {writes: [
+    ...[...writes, ...cancels].map(({po, previous}) => ({table: 'purchase_orders', id: po.id, data: po, before: previous})),
+    ...writes.map(({po}) => auditRow(upload ? 'drop_ship.customer_po_uploaded' : 'drop_ship.draft_saved', po)),
+    ...cancels.map(({po}) => auditRow('drop_ship.po_cancelled', po)),
+  ]});
+  if (!saved.ok) throw new DropShipError('Someone else changed these purchase orders. Reload to see their changes.', 409);
+  const canApprove = canApproveDropShip(live.session);
+  const first = writes[0].po;
+  return {
+    ok: true, purchase_order: staffDropShipView(first, {canApprove, order}),
+    purchase_orders: writes.map(({po}) => ({...staffDropShipView(po, {canApprove, order}), issues: dropShipIssues(po, {vendor: vendors.find((v) => v.id === po.vendor_id) || null, order})})),
+    issues: [...new Set(writes.flatMap(({po}) => dropShipIssues(po, {vendor: vendors.find((v) => v.id === po.vendor_id) || null, order})))],
+  };
+}
+
 async function saveDraft(sql, live, req, body, {upload = null} = {}) {
-  const {order, items, po, shortage} = await orderContext(sql, body.order_id);
+  const context = await orderContext(sql, body.order_id);
+  const {order, po, shortage} = context;
   await ensureScope(sql, live, req, order);
   if (!isDropShipOrder(order) && !shortage) throw new DropShipError('Mark the order as drop-ship first.');
-  if (po && po.status !== 'draft' && po.status !== 'cancelled') throw new DropShipError('This drop-ship PO was already approved or sent.', 409);
-  if (po && body.revision != null && Number(body.revision) !== Number(po.revision)) throw new DropShipError('Someone else changed this purchase order. Reload to see their changes.', 409);
-  const vendors = await vendorsList(sql);
-  const vendorId = body.vendor_id !== undefined ? body.vendor_id : po?.vendor_id;
-  const vendor = vendorId ? vendors.find((v) => v.id === vendorId) : null;
-  if (vendorId && !vendor) throw new DropShipError('Choose a supplier from the list.');
-  const base = po?.status === 'cancelled' ? {...po, status: 'draft', approved_at: null, approved_by: null, approved_by_email: null, approved_by_name: null, qbo: null, delivery: null, shipments: [], vendor_review_token_hash: null, vendor_link_ciphertext: null} : po;
-  const input = {
-    lines: body.lines ?? (po?.line_items || []).map((l) => ({order_item_id: l.order_item_id, cost: l.cost, supplier_sku: l.supplier_sku})),
-    ship_to: body.ship_to ?? po?.ship_to, payment_terms: body.payment_terms ?? po?.payment_terms ?? vendor?.payment_terms,
-    vendor_notes: body.vendor_notes ?? po?.vendor_notes, expected_ship_date: body.expected_ship_date ?? po?.expected_ship_date, packing_slip: body.packing_slip ?? po?.packing_slip,
-  };
-  const draft = normalizeDropShipDraft({input, order, items, vendor, existing: base, actor: live.session, shortage});
-  if (upload) draft.customer_po_file = upload;
-  const saved = po
-    ? await sql`UPDATE um_rows SET data=${json(draft)}::jsonb, updated_at=now() WHERE tbl='purchase_orders' AND id=${po.id} AND deleted=false AND data->>'status'=${po.status} AND COALESCE((data->>'revision')::integer,0)=${Number(po.revision || 0)} RETURNING id`
-    : await sql`INSERT INTO um_rows(tbl,id,data,deleted,updated_at) VALUES('purchase_orders',${draft.id},${json(draft)}::jsonb,false,now()) ON CONFLICT(tbl,id) DO NOTHING RETURNING id`;
-  if (!saved.length) throw new DropShipError('Someone else changed this purchase order. Reload to see their changes.', 409);
-  await audit(sql, upload ? 'drop_ship.customer_po_uploaded' : 'drop_ship.draft_saved', {refId: draft.id, orderId: order.id, actorId: live.session.user_id, payload: {revision: draft.revision, vendor_id: draft.vendor_id, total_cost: draft.total_cost}});
-  return {ok: true, purchase_order: staffDropShipView(draft, {canApprove: canApproveDropShip(live.session), order}), issues: dropShipIssues(draft, {vendor, order})};
+  if (po && body.revision != null && !body.revisions && Number(body.revision) !== Number(po.revision)) throw new DropShipError('Someone else changed this purchase order. Reload to see their changes.', 409);
+  return saveSupplierDrafts(sql, live, context, body, upload);
 }
 
 export function createDropShipHandler({getSql = () => (process.env.DATABASE_URL ? neon(process.env.DATABASE_URL) : null), authorize = authorizeLiveRequest} = {}) {
@@ -144,7 +179,7 @@ export function createDropShipHandler({getSql = () => (process.env.DATABASE_URL 
         if (!orderId) return sendJson(res, 200, await listView(sql, live, req));
         const document = url.searchParams.get('document');
         if (!document) return sendJson(res, 200, await detailView(sql, live, req, orderId));
-        const {order, po} = await orderContext(sql, orderId);
+        const {order, po} = await orderContext(sql, orderId, url.searchParams.get('po_id'));
         await ensureScope(sql, live, req, order);
         if (!po) return sendJson(res, 404, {error: 'Save the drop-ship PO first.'});
         if (document === 'packing_slip') return sendFile(res, {buffer: await renderPackingSlipPdf(packingSlipView(po, {order})), contentType: 'application/pdf', filename: `packing-slip-${order.source_order_number || order.id}.pdf`});
@@ -195,7 +230,7 @@ export function createDropShipHandler({getSql = () => (process.env.DATABASE_URL 
         return sendJson(res, 200, await saveDraft(sql, live, req, {order_id: body.order_id, revision: body.revision}, {upload}));
       }
 
-      const {order, po} = await orderContext(sql, body.order_id);
+      const {order, po} = await orderContext(sql, body.order_id, body.po_id || null);
       await ensureScope(sql, live, req, order);
       if (!po) return sendJson(res, 404, {error: 'Save the drop-ship PO first.'});
       const vendors = await vendorsList(sql);
