@@ -20,7 +20,7 @@ export function createShippingRatesHandler({getSql = () => process.env.DATABASE_
       }
       const body = JSON.parse((await readRawBody(req)).toString('utf8') || '{}');
       if (body.action === 'quote') {
-        const lines = (Array.isArray(body.lines) ? body.lines : []).slice(0, 100).map(l => ({product_id: String(l?.product_id || ''), quantity: Number(l?.quantity)}));
+        const lines = (Array.isArray(body.lines) ? body.lines : []).slice(0, 150).map(l => ({product_id: String(l?.product_id || ''), quantity: Number(l?.quantity)}));
         const ids = [...new Set(lines.map(l => l.product_id).filter(Boolean))];
         const products = ids.length ? (await sql`SELECT data FROM um_rows WHERE tbl='commerce_products' AND deleted=false AND id = ANY(${ids})`).map(r => r.data) : [];
         return sendJson(res, 200, await quoteStaffRates({lines, products, address: body.shipping_address, env, fetchImpl, now: now()}));
