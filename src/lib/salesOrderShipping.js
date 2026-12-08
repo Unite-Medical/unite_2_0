@@ -33,12 +33,31 @@ export function pickupDetailIssues(value){
  if(!EMAIL.test(p.freight_contact_email))missing.push('customer freight contact email');
  return missing.length?['Complete the customer pickup details: '+missing.join(', ')+'.']:[];
 }
+const quoteAmount=v=>{const n=Math.round(Number(v)*100)/100;return Number.isFinite(n)&&n>=0?n:null;};
+export function carrierQuoteKey(d={}){
+ const a=d.shipping_address||{},n=v=>String(v??'').trim().toLowerCase();
+ const lines=(Array.isArray(d.lines)?d.lines:[]).filter(l=>l?.product_id).map(l=>String(l.product_id)+'x'+Number(l.quantity)).sort();
+ return [lines.join(','),n(a.address1),n(a.city),n(a.province),n(a.zip),n(a.country||'US')].join('|');
+}
+// A UPS quote only holds for the boxes and ship-to it was rated on, and only when Unite's warehouse ships the order.
+export function carrierQuoteIssue(d={}){
+ if(d.shipping_kind!=='carrier')return '';
+ if(d.fulfillment_mode==='vendor_drop_ship')return 'UPS rates quote from our warehouse. For drop-ship, enter the supplier’s freight as a manual rate.';
+ if(Array.isArray(d.lines)&&d.shipping_quote&&d.shipping_quote.key!==carrierQuoteKey(d))return 'The items or ship-to changed since the UPS quote. Get UPS rates again.';
+ return '';
+}
+export function normalizeCarrierQuote(q={}){
+ const cost=quoteAmount(q?.carrier_cost),charge=quoteAmount(q?.charge);
+ if(cost==null||charge==null||!q?.service)throw new Error('Get UPS rates and choose a service.');
+ return {carrier:String(q.carrier||'ups').slice(0,40),service:String(q.service).slice(0,80),label:String(q.label||q.service).slice(0,100),carrier_cost:cost,charge,per_box:quoteAmount(q.per_box)??15,package_count:Math.max(1,Math.round(Number(q.package_count)||1)),total_weight_lb:quoteAmount(q.total_weight_lb),quoted_at:String(q.quoted_at||'').slice(0,40),key:String(q.key||'').slice(0,20000)};
+}
 export function reviewedSalesShipping(input={}){
  const kind=input.shipping_kind||'manual';
- if(!['manual','pickup','free'].includes(kind))throw new Error('Choose manual shipping, pickup or free shipping.');
+ if(!['carrier','manual','pickup','free'].includes(kind))throw new Error('Choose a carrier rate, manual shipping, pickup or free shipping.');
  const charge=Math.round(Number(input.shipping??0)*100)/100;
  if(!Number.isFinite(charge)||charge<0||charge>100000000)throw new Error('Enter a valid shipping charge.');
- if(kind!=='manual'&&charge!==0)throw new Error('Pickup and free shipping must have a $0.00 charge.');
- const name=String(input.shipping_name||'').trim().slice(0,100)||({manual:'Manual agreed rate',pickup:'Customer pickup',free:'Free shipping'})[kind];
- return {shipping_kind:kind,shipping:charge,shipping_name:name,shipping_note:String(input.shipping_note||'').trim().slice(0,300),...(kind==='pickup'?{shipping_pickup:normalizePickupDetails(input.shipping_pickup)}:{})};
+ if(!['manual','carrier'].includes(kind)&&charge!==0)throw new Error('Pickup and free shipping must have a $0.00 charge.');
+ const quote=kind==='carrier'?normalizeCarrierQuote(input.shipping_quote):null;
+ const name=String(input.shipping_name||'').trim().slice(0,100)||quote?.label||({manual:'Manual agreed rate',pickup:'Customer pickup',free:'Free shipping'})[kind];
+ return {shipping_kind:kind,shipping:charge,shipping_name:name,shipping_note:String(input.shipping_note||'').trim().slice(0,300),...(kind==='pickup'?{shipping_pickup:normalizePickupDetails(input.shipping_pickup)}:{}),...(quote?{shipping_quote:quote}:{})};
 }

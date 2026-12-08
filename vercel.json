@@ -954,6 +954,9 @@
     }
   ],
   "functions": {
+    "api/admin/shipping-rates.js": {
+      "maxDuration": 60
+    },
     "api/admin/commerce-workspace.js": {
       "includeFiles": "api/_data/*.json",
       "maxDuration": 60
