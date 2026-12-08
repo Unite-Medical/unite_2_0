@@ -9,10 +9,10 @@ import {
   dropShipEligibility, dropShipIssues, dropShipPoId, isDropShipOrder, normalizeDropShipDraft, packingSlipView,
   shortagePoId, shortageShipment, shortageItems,
   planDropShipApproval, staffDropShipView, suggestDropShipVendors,
-  isCustomerPickupOrder, withCustomerPickup,
+  isCustomerPickupOrder, withCustomerPickup, normalizePickupAddress,
 } from '../_lib/dropShip.js';
 import {renderPackingSlipPdf} from '../_lib/dropShipPackingSlip.js';
-import {audit, deliverDropShipPo, emailVendorTrackingLink, getRow, patchPo, qboPrecheck, recordDropShipTracking, rowsWhere} from '../_lib/dropShipStore.js';
+import {audit, deliverDropShipPo, emailCustomerPickupRequest, emailVendorTrackingLink, getRow, patchPo, qboPrecheck, recordDropShipTracking, recordPickupSchedule, rowsWhere} from '../_lib/dropShipStore.js';
 
 const json = (value) => JSON.stringify(value);
 const MAGIC = {pdf: (b) => b.subarray(0, 4).toString('latin1') === '%PDF', png: (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), jpg: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff};
@@ -219,7 +219,7 @@ export function createDropShipHandler({getSql = () => (process.env.DATABASE_URL 
         }
         await audit(sql, 'drop_ship.po_approved', {refId: po.id, orderId: order.id, actorId: actor.user_id, payload: {delivery, total_cost: po.total_cost, approver_email: plan.purchase_order.approved_by_email}});
         const result = await deliverDropShipPo(sql, po.id, {actorId: actor.user_id, vendor});
-        return sendJson(res, 200, {ok: true, delivered: result.ok, delivery_error: result.ok ? null : result.reason, vendor_email: result.vendor_email || null, purchase_order: view(result.purchase_order || plan.purchase_order)});
+        return sendJson(res, 200, {ok: true, delivered: result.ok, delivery_error: result.ok ? null : result.reason, vendor_email: result.vendor_email || null, customer_pickup_request: result.customer_pickup_request || null, purchase_order: view(result.purchase_order || plan.purchase_order)});
       }
       if (body.action === 'retry_delivery') {
         if (!canApproveDropShip(actor)) return sendJson(res, 403, {error: 'Only Damon or Ashley can resend an approved purchase order.'});
@@ -242,7 +242,29 @@ export function createDropShipHandler({getSql = () => (process.env.DATABASE_URL 
         if (!saved.length) return sendJson(res, 409, {error: 'This purchase order changed. Reload and try again.'});
         await audit(sql, 'drop_ship.linked_quickbooks_po', {refId: po.id, orderId: order.id, actorId: actor.user_id, payload: {qbo_doc_number: docNumber}});
         const email = body.email_vendor === false ? {ok: false, reason: 'not_requested', purchase_order: linked} : await emailVendorTrackingLink(sql, linked, {actorId: actor.user_id});
-        return sendJson(res, 200, {ok: true, vendor_email: email.ok ? 'sent' : email.reason, purchase_order: view(email.purchase_order || linked)});
+        const pickup = linked.customer_pickup && body.email_customer !== false ? await emailCustomerPickupRequest(sql, email.purchase_order || linked, {actorId: actor.user_id}) : null;
+        return sendJson(res, 200, {ok: true, vendor_email: email.ok ? 'sent' : email.reason, customer_pickup_request: pickup ? (pickup.ok ? 'sent' : pickup.reason) : null, purchase_order: view(pickup?.purchase_order || email.purchase_order || linked)});
+      }
+      if (body.action === 'save_pickup') {
+        if (!po.customer_pickup && !isCustomerPickupOrder(order)) return sendJson(res, 409, {error: 'This order isn’t set to customer pickup.'});
+        if (['cancelled', 'shipped'].includes(po.status)) return sendJson(res, 409, {error: 'This order was already picked up or cancelled.'});
+        const next = await patchPo(sql, po.id, {pickup_address: normalizePickupAddress(body.pickup_address), pickup_hours: String(body.pickup_hours || '').trim().slice(0, 300), updated_at: new Date().toISOString()}, {status: po.status});
+        if (!next) return sendJson(res, 409, {error: 'This purchase order changed. Reload and try again.'});
+        await audit(sql, 'drop_ship.pickup_address_saved', {refId: po.id, orderId: order.id, actorId: actor.user_id});
+        // A PO sent before the address was known gets its customer pickup request now.
+        const pickup = next.status === 'sent' && next.customer_pickup && !next.customer_pickup_requested_at && !next.pickup_schedule ? await emailCustomerPickupRequest(sql, next, {actorId: actor.user_id}) : null;
+        return sendJson(res, 200, {ok: true, customer_pickup_request: pickup ? (pickup.ok ? 'sent' : pickup.reason) : null, purchase_order: view(pickup?.purchase_order || next)});
+      }
+      if (body.action === 'email_customer_pickup') {
+        if (po.status !== 'sent' || !po.customer_pickup) return sendJson(res, 409, {error: 'Send the purchase order to the supplier first.'});
+        const result = await emailCustomerPickupRequest(sql, po, {actorId: actor.user_id});
+        const reasons = {pickup_address_required: 'Enter the pickup address first.', no_customer_email: 'The customer has no email on file. Add one to their account.'};
+        return sendJson(res, result.ok ? 200 : 409, {ok: result.ok, error: result.ok ? undefined : reasons[result.reason] || 'The email didn’t send. Try again shortly.', purchase_order: view(result.purchase_order || po)});
+      }
+      if (body.action === 'record_pickup_schedule') {
+        const result = await recordPickupSchedule(sql, {poId: po.id, input: body, source: 'staff', actorId: actor.user_id});
+        if (!result.ok) return sendJson(res, 409, {error: result.reason});
+        return sendJson(res, 200, {ok: true, duplicate: Boolean(result.duplicate), vendor_email: result.vendor_email || null, purchase_order: view(result.purchase_order)});
       }
       if (body.action === 'email_vendor') {
         if (!['sent', 'shipped'].includes(po.status)) return sendJson(res, 409, {error: 'Send the purchase order first.'});

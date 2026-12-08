@@ -143,6 +143,7 @@ const AdminShopifyHistory = lazy(() => import('./pages/admin/AdminShopifyHistory
 const AdminBarcodes = lazy(() => import('./pages/admin/AdminBarcodes.jsx').then((m) => ({ default: m.AdminBarcodes })));
 const AccountOrder = lazy(() => import('./pages/AccountOrder.jsx').then((m) => ({ default: m.AccountOrder })));
 const DistributorPortal = lazy(() => import('./pages/DistributorPortal.jsx').then((m) => ({ default: m.DistributorPortal })));
+const CustomerPickup = lazy(() => import('./pages/CustomerPickup.jsx').then((m) => ({ default: m.CustomerPickup })));
 const VendorPurchaseOrderReview = lazy(() => import('./pages/VendorPurchaseOrderReview.jsx').then((m) => ({ default: m.VendorPurchaseOrderReview })));
 
 const ActivateAccount = lazy(() => import('./pages/ActivateAccount.jsx').then(m=>({default:m.ActivateAccount})));
@@ -195,6 +196,7 @@ export default function App() {
           <Route path="/quotes/:id/print" element={<RequireSession roles={['sales', 'sales_manager', 'customer_service', 'admin']}><QuotePrint /></RequireSession>} />
           <Route path="/q/:token" element={<QuoteAccept />} />
           <Route path="/vendor/purchase-orders/:id" element={<VendorPurchaseOrderReview />} />
+          <Route path="/pickup/:id" element={<CustomerPickup />} />
           <Route path="/regenicool" element={<RegeniCool />} />
           <Route path="/surplus" element={<Surplus />} />
           <Route path="/surplus/market" element={<Navigate to="/surplus" replace />} />

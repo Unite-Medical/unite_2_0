@@ -178,6 +178,7 @@ const CARRIERS = [['ups', 'UPS'], ['fedex', 'FedEx'], ['usps', 'USPS'], ['dhl', 
 
 function DropShipPanel({ po, id, token, onSaved }) {
   const pickup = Boolean(po.customer_pickup);
+  const scheduled = pickup ? po.pickup_schedule : null;
   const [form, setForm] = useState({ responder: '', carrier: pickup ? 'freight' : 'ups', carrier_name: '', tracking_number: '', kind: pickup ? 'freight' : 'package', ship_date: new Date().toISOString().slice(0, 10) });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null);
@@ -188,12 +189,12 @@ function DropShipPanel({ po, id, token, onSaved }) {
     setBusy(true);
     setMessage(null);
     try {
-      const response = await fetch('/api/vendor/purchase-orders/review', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ po_id: id, token, action: 'submit_tracking', ...form }) });
+      const response = await fetch('/api/vendor/purchase-orders/review', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ po_id: id, token, action: 'submit_tracking', ...(scheduled ? { responder: form.responder, ship_date: form.ship_date } : form) }) });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || (pickup ? 'We couldn’t save those pickup details. Try again.' : 'We couldn’t save that tracking number. Try again.'));
       onSaved(body.purchase_order);
       set(pickup ? { tracking_number: '' } : { tracking_number: '', kind: 'master' });
-      setMessage({ ok: true, text: body.duplicate ? 'We already have that number.' : pickup ? 'Thank you. Pickup details saved.' : 'Thank you. Tracking saved.' });
+      setMessage({ ok: true, text: body.duplicate ? 'We already have that number.' : pickup ? 'Thank you. Pickup confirmed.' : 'Thank you. Tracking saved.' });
     } catch (error) {
       setMessage({ ok: false, text: error.message });
     } finally {
@@ -212,9 +213,19 @@ function DropShipPanel({ po, id, token, onSaved }) {
         <h2 style={{ fontSize: 18, margin: '0 0 8px' }}>Customer pickup — do not ship</h2>
         <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.6 }}>
           <li>The customer’s carrier will collect this order from you.</li>
+          <li>Release it only to the carrier and BOL/PRO number below.</li>
           <li>Pack it with only the Unite Medical packing slip.</li>
           <li>Do not include your invoice, pricing, or company paperwork with the goods.</li>
         </ul>
+        {scheduled ? (
+          <dl style={{ margin: '14px 0 0', display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '4px 14px' }}>
+            <dt style={label}>CARRIER</dt><dd style={{ margin: 0 }}>{scheduled.carrier_name}</dd>
+            <dt style={label}>BOL / PRO</dt><dd style={{ margin: 0, fontFamily: D.mono }}>{scheduled.bol_number}</dd>
+            <dt style={label}>PICKUP DATE</dt><dd style={{ margin: 0 }}>{scheduled.pickup_date}</dd>
+            {(scheduled.contact_name || scheduled.contact_phone) && <><dt style={label}>CUSTOMER CONTACT</dt><dd style={{ margin: 0 }}>{[scheduled.contact_name, scheduled.contact_phone].filter(Boolean).join(', ')}</dd></>}
+            {scheduled.note && <><dt style={label}>NOTE</dt><dd style={{ margin: 0 }}>{scheduled.note}</dd></>}
+          </dl>
+        ) : <p style={{ margin: '14px 0 0', color: D.ink2 }}>The customer is booking the truck. We’ll email you their carrier, pickup date and BOL/PRO number as soon as they send them.</p>}
         <a href={slipUrl} style={{ ...primary, display: 'inline-block', marginTop: 14, textDecoration: 'none' }}>Download packing slip (PDF)</a>
       </div> : <div style={{ padding: 18, border: `2px solid ${D.plum}`, borderRadius: 10, background: D.card }}>
         <h2 style={{ fontSize: 18, margin: '0 0 8px' }}>Blind drop-ship order</h2>
@@ -226,18 +237,18 @@ function DropShipPanel({ po, id, token, onSaved }) {
         <a href={slipUrl} style={{ ...primary, display: 'inline-block', marginTop: 14, textDecoration: 'none' }}>Download packing slip (PDF)</a>
       </div>}
       <form onSubmit={submit} style={{ padding: 20, border: `1px solid ${D.line}`, borderRadius: 10, background: D.card }}>
-        <h2 style={{ fontSize: 18, margin: '0 0 4px' }}>{pickup ? 'Record the pickup' : 'Enter tracking'}</h2>
-        <p style={{ margin: '0 0 14px', color: D.ink2, fontSize: 13 }}>{pickup ? 'Once the customer’s carrier collects the order, enter the carrier, the BOL or PRO number and the pickup date.' : 'Add each tracking number as it’s available, including the master tracking or PRO number for multi-box or freight shipments. Come back to this link to add more.'}</p>
+        <h2 style={{ fontSize: 18, margin: '0 0 4px' }}>{scheduled ? 'Confirm the pickup' : pickup ? 'Carrier already collected it?' : 'Enter tracking'}</h2>
+        <p style={{ margin: '0 0 14px', color: D.ink2, fontSize: 13 }}>{scheduled ? 'Once the customer’s carrier collects the order, enter your name and the pickup date.' : pickup ? 'If the customer’s carrier collected the order before we sent you their details, enter the carrier, the BOL or PRO number and the pickup date.' : 'Add each tracking number as it’s available, including the master tracking or PRO number for multi-box or freight shipments. Come back to this link to add more.'}</p>
         <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))' }}>
           <label><span style={label}>YOUR NAME</span><input required value={form.responder} onChange={(e) => set({ responder: e.target.value })} style={input} /></label>
-          <label><span style={label}>CARRIER</span><select value={form.carrier} onChange={(e) => set({ carrier: e.target.value })} style={input}>{CARRIERS.map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label>
+          {!scheduled && <><label><span style={label}>CARRIER</span><select value={form.carrier} onChange={(e) => set({ carrier: e.target.value })} style={input}>{CARRIERS.map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label>
           {custom && <label><span style={label}>CARRIER NAME</span><input required value={form.carrier_name} onChange={(e) => set({ carrier_name: e.target.value })} style={input} /></label>}
-          <label><span style={label}>{pickup ? 'BOL / PRO NUMBER' : 'TRACKING / PRO NUMBER'}</span><input required value={form.tracking_number} onChange={(e) => set({ tracking_number: e.target.value })} style={{ ...input, fontFamily: D.mono }} /></label>
-          <label><span style={label}>TYPE</span><select value={form.kind} onChange={(e) => set({ kind: e.target.value })} style={input}><option value="package">Package tracking</option><option value="master">Master tracking</option><option value="freight">Freight PRO / BOL</option></select></label>
+          <label><span style={label}>{pickup ? 'BOL / PRO NUMBER' : 'TRACKING / PRO NUMBER'}</span><input required={!scheduled} value={form.tracking_number} onChange={(e) => set({ tracking_number: e.target.value })} style={{ ...input, fontFamily: D.mono }} /></label>
+          <label><span style={label}>TYPE</span><select value={form.kind} onChange={(e) => set({ kind: e.target.value })} style={input}><option value="package">Package tracking</option><option value="master">Master tracking</option><option value="freight">Freight PRO / BOL</option></select></label></>}
           <label><span style={label}>{pickup ? 'PICKUP DATE' : 'SHIP DATE'}</span><input type="date" value={form.ship_date} onChange={(e) => set({ ship_date: e.target.value })} style={input} /></label>
         </div>
         {message && <div role={message.ok ? 'status' : 'alert'} style={{ marginTop: 10, color: message.ok ? D.plum : '#a43127', fontSize: 13 }}>{message.text}</div>}
-        <button type="submit" disabled={busy} style={{ ...primary, marginTop: 14 }}>{busy ? 'Saving…' : pickup ? 'Save pickup' : 'Save tracking'}</button>
+        <button type="submit" disabled={busy} style={{ ...primary, marginTop: 14 }}>{busy ? 'Saving…' : scheduled ? 'Confirm picked up' : pickup ? 'Save pickup' : 'Save tracking'}</button>
         {po.shipments?.length > 0 && (
           <div style={{ marginTop: 18 }}>
             <span style={label}>{pickup ? 'PICKUP RECEIVED' : 'TRACKING RECEIVED'}</span>

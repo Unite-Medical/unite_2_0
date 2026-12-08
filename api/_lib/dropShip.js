@@ -37,7 +37,7 @@ export const WAREHOUSE_SHIP_TO = {recipient: 'Receiving', company: 'Unite Medica
 export function shortagePoId(orderId) { return dropShipPoId(`${orderId}:${SHORTAGE_SHIPMENT_ID}`); }
 // Customer arranges freight: their own carrier collects the goods from the supplier.
 export function isCustomerPickupOrder(order) { return order?.shipping_selection?.kind === 'pickup'; }
-const PICKUP_INSTRUCTIONS = 'Customer pickup. Do not ship. The customer’s carrier will collect this order from you; the address on this PO is its final destination. Pack it with only the Unite Medical packing slip. No invoice, pricing, or company paperwork with the goods. Enter the pickup date and BOL/PRO number at the link we emailed you.';
+const PICKUP_INSTRUCTIONS = 'Customer pickup. Do not ship. The customer’s carrier will collect this order from you; the address on this PO is its final destination. Pack it with only the Unite Medical packing slip. No invoice, pricing, or company paperwork with the goods. We will email you the customer’s carrier, pickup date and BOL/PRO number. Release the goods only to that carrier, then confirm the pickup at the link we emailed you.';
 const BLIND_SHIP_INSTRUCTIONS = 'Blind drop-ship. Ship directly to the address on this PO. Include only the Unite Medical packing slip. Do not include your invoice, pricing, or company paperwork in the box.';
 // Re-read from the order when the PO is approved or linked, so drafts saved before a shipping change still match the order.
 export function withCustomerPickup(po, order) {
@@ -221,6 +221,10 @@ export function normalizeDropShipDraft({input = {}, order, items = [], vendor = 
     expected_ship_date: expected || null,
     packing_slip: normalizePackingSlip(input.packing_slip || existing?.packing_slip || {}, defaultPackingSlip(order, items)),
     customer_pickup: !toWarehouse && isCustomerPickupOrder(order),
+    ...(!toWarehouse && isCustomerPickupOrder(order) ? {
+      pickup_address: normalizePickupAddress(input.pickup_address || existing?.pickup_address || vendor?.pickup_address || vendor?.address),
+      pickup_hours: text(input.pickup_hours ?? existing?.pickup_hours, 300),
+    } : {}),
     vendor_delivery_instructions: toWarehouse
       ? 'Ship to the Unite Medical warehouse at the address on this PO. Put the PO number on the packing list.'
       : isCustomerPickupOrder(order) ? PICKUP_INSTRUCTIONS : BLIND_SHIP_INSTRUCTIONS,
@@ -316,7 +320,7 @@ export function planDropShipTracking({po, order, input, source = 'vendor', actor
   if (!(inbound ? ['sent', 'partial'] : ['sent', 'shipped']).includes(po.status)) return {ok: false, reason: inbound && po.status === 'received' ? 'The warehouse already received this purchase order.' : 'This purchase order has not been sent to the supplier yet.'};
   if (!order) return {ok: false, reason: 'The customer order was not found.'};
   if (['cancelled', 'canceled', 'refunded'].includes(order.status)) return {ok: false, reason: 'The customer order was cancelled.'};
-  const valid = validateTrackingInput(input);
+  const valid = validateTrackingInput(pickupTrackingInput(po, input));
   if (!valid.ok) return valid;
   const existing = (po.shipments || []).find((s) => s.tracking_number === valid.tracking_number);
   if (existing) return {ok: true, duplicate: true, purchase_order: po, order, shipment: existing};
@@ -353,15 +357,20 @@ export function planDropShipTracking({po, order, input, source = 'vendor', actor
   return {ok: true, duplicate: false, first, purchase_order: purchaseOrder, order: nextOrder, order_changed: nextOrder !== order, shipment, entry};
 }
 
-// Customer-facing shipping notice. It names Unite Medical only and never the supplier.
-export function buildDropShipCustomerNotices({order, entry, organizations = [], notificationRecipients = [], now = new Date()} = {}) {
+// Who hears about the customer's shipments: the order contact (or the end customer for blind orders) plus opted-in recipients.
+export function customerNoticeRecipients({order, organizations = [], notificationRecipients = []} = {}) {
   const recipientOrgId = order.blind_ship ? (order.on_behalf_of_org_id || order.customer_id) : order.customer_id;
   const org = organizations.find((row) => row.id === recipientOrgId);
   const primary = order.blind_ship ? (org?.contact_email || org?.billing_email) : (order.contact_email || org?.contact_email || org?.billing_email);
-  const recipients = [...new Set([primary, ...notificationRecipients
+  return [...new Set([primary, ...notificationRecipients
     .filter((row) => row.org_id === recipientOrgId && (!row.status || row.status === 'active'))
     .filter((row) => (row.events || ['order_placed', 'shipped', 'delivered', 'invoice', 'backorder']).includes('shipped'))
     .map((row) => row.email)].filter(Boolean).map((email) => String(email).trim().toLowerCase()))];
+}
+
+// Customer-facing shipping notice. It names Unite Medical only and never the supplier.
+export function buildDropShipCustomerNotices({order, entry, organizations = [], notificationRecipients = [], now = new Date()} = {}) {
+  const recipients = customerNoticeRecipients({order, organizations, notificationRecipients});
   const number = order.source_order_number || order.order_number || order.id;
   const pickup = Boolean(entry.pickup);
   const subject = pickup ? `Your carrier picked up Unite Medical order ${number}` : `Your Unite Medical order ${number} has shipped`;
@@ -405,13 +414,14 @@ export function sanitizeDropShipPoForVendor(po = {}) {
     sent_at: po.sent_at || null,
     shipments: (po.shipments || []).map((s) => ({carrier_label: s.carrier_label, tracking_number: s.tracking_number, kind: s.kind, ship_date: s.ship_date, reported_at: s.reported_at})),
     packing_slip_available: !isWarehouseShortagePo(po), tracking_requested: true, customer_pickup: Boolean(po.customer_pickup),
+    pickup_schedule: po.customer_pickup && po.pickup_schedule ? scheduleView(po.pickup_schedule) : null,
   };
 }
 
 export function staffDropShipView(po, {canApprove = false, order = null} = {}) {
   if (!po) return null;
   const view = {...po};
-  for (const key of ['vendor_review_token', 'vendor_review_token_hash', 'vendor_link_ciphertext', 'delivery_claim', 'last_save_request_id']) delete view[key];
+  for (const key of ['vendor_review_token', 'vendor_review_token_hash', 'vendor_link_ciphertext', 'customer_pickup_token_hash', 'customer_pickup_link_ciphertext', 'delivery_claim', 'last_save_request_id']) delete view[key];
   if (view.customer_po_file) view.customer_po_file = {filename: view.customer_po_file.filename, content_type: view.customer_po_file.content_type, size: view.customer_po_file.size, uploaded_at: view.customer_po_file.uploaded_at};
   return {...view, margin: dropShipMargin(po), can_approve: canApprove, order_approval: order?.approval?.status || null};
 }
@@ -430,7 +440,7 @@ export function buildQboDropShipPo(po, {vendorQboId, itemIds = {}, txnDate} = {}
     Memo: (isWarehouseShortagePo(po)
       ? `Ship to the Unite Medical warehouse above. Enter tracking at the link we emailed you.${po.vendor_notes ? ' ' + po.vendor_notes : ''}`
       : po.customer_pickup
-        ? `CUSTOMER PICKUP: do not ship. The customer's carrier will collect this order from you; the address above is its final destination. Pack it with only the Unite Medical packing slip from the link we emailed you. No invoice, pricing or supplier paperwork with the goods. Enter the pickup date and BOL/PRO number at that link.${po.vendor_notes ? ' ' + po.vendor_notes : ''}`
+        ? `CUSTOMER PICKUP: do not ship. The customer's carrier will collect this order from you; the address above is its final destination. Pack it with only the Unite Medical packing slip from the link we emailed you. No invoice, pricing or supplier paperwork with the goods. We will email you the customer's carrier, pickup date and BOL/PRO number; release the goods only to that carrier and confirm the pickup at that link.${po.vendor_notes ? ' ' + po.vendor_notes : ''}`
         : `BLIND DROP-SHIP: ship directly to the address above. Include only the Unite Medical packing slip from the tracking link we emailed you. No invoice, pricing or supplier paperwork in the box.${po.vendor_notes ? ' ' + po.vendor_notes : ''}`).slice(0, 4000),
     PrivateNote: `Unite ${po.shipment_id ? 'backorder' : 'drop-ship'} for order ${po.order_number} (${po.id}).`.slice(0, 4000),
     Line: (po.line_items || []).map((line) => ({
@@ -455,6 +465,14 @@ export function addBusinessDays(start, days) {
 export function dropShipFollowUp(po, now = new Date()) {
   if (!isDropShipPo(po) || po.status !== 'sent' || (po.shipments || []).length || !po.sent_at) return {action: 'none'};
   const nowMs = new Date(now).getTime();
+  if (po.customer_pickup) {
+    // The customer books the truck, so the supplier is only chased once the scheduled pickup date has passed.
+    if (!po.pickup_schedule?.pickup_date) return {action: 'none'};
+    const base = `${po.pickup_schedule.pickup_date}T12:00:00.000Z`;
+    if (!po.tracking_reminder_at && addBusinessDays(base, 1).getTime() <= nowMs) return {action: 'remind'};
+    if (po.tracking_reminder_at && !po.tracking_escalated_at && addBusinessDays(base, 2).getTime() <= nowMs) return {action: 'escalate'};
+    return {action: 'none'};
+  }
   if (!po.tracking_reminder_at && addBusinessDays(po.sent_at, 2).getTime() <= nowMs) return {action: 'remind'};
   if (po.tracking_reminder_at && !po.tracking_escalated_at && addBusinessDays(po.sent_at, 3).getTime() <= nowMs) return {action: 'escalate'};
   return {action: 'none'};
@@ -474,17 +492,20 @@ export function vendorTrackingEmail({po, link, reminder = false}) {
     };
   }
   if (po.customer_pickup) {
+    const schedule = po.pickup_schedule;
     return {
-      subject: reminder ? `Reminder: pickup details needed for Unite Medical PO ${number}` : `Unite Medical PO ${number}: customer pickup`,
+      subject: reminder ? `Reminder: confirm the customer pickup for Unite Medical PO ${number}` : `Unite Medical PO ${number}: customer pickup`,
       body: [
-        reminder ? `We haven’t received pickup details for purchase order ${number} yet.` : `Unite Medical has issued purchase order ${number}${po.delivery === 'quickbooks' ? ' (sent separately from QuickBooks)' : ''}.`,
+        reminder ? `Please confirm whether the customer’s carrier collected purchase order ${number}.` : `Unite Medical has issued purchase order ${number}${po.delivery === 'quickbooks' ? ' (sent separately from QuickBooks)' : ''}.`,
         '',
         'This is a CUSTOMER PICKUP order:',
         '- Do not ship it. The customer’s carrier will collect it from you.',
         '- Pack it with only the Unite Medical packing slip (download it from the link below).',
         '- Do not include your invoice, pricing, or company paperwork with the goods.',
         '',
-        'Once it’s picked up, enter the pickup date, the carrier and the BOL or PRO number here:',
+        ...(schedule ? pickupScheduleLines(schedule) : ['The customer is booking the truck. We will email you their carrier, pickup date and BOL or PRO number as soon as they send them.']),
+        '',
+        'Release the goods only to that carrier and BOL or PRO number. Once it’s picked up, confirm the pickup here:',
         link,
         '',
         'You can also reply to this email with the pickup details, or with the weight and dimensions if the carrier needs them.',
@@ -512,4 +533,138 @@ export function vendorTrackingEmail({po, link, reminder = false}) {
     'Unite Medical Purchasing',
   ].join('\n');
   return {subject, body};
+}
+
+// Customer-arranged freight. The customer books the truck and sends Unite the carrier, pickup date and BOL/PRO
+// through a secure link; Unite passes them to the supplier, who confirms the pickup. The customer only ever sees
+// the pickup street address, never the supplier's name.
+export const PICKUP_ADDRESS_KEYS = ['address1', 'address2', 'city', 'province', 'zip', 'country'];
+export function normalizePickupAddress(value = {}) {
+  const a = Object.fromEntries(PICKUP_ADDRESS_KEYS.map((key) => [key, text(value?.[key], 200)]));
+  if (a.address1 && !a.country) a.country = 'US';
+  return a;
+}
+export function pickupAddressIssues(address) {
+  const a = address || {};
+  return a.address1 && a.city && a.province && a.zip ? [] : ['Enter the pickup address: the supplier’s dock where the customer’s carrier collects it.'];
+}
+export function pickupAddressLines(address) {
+  const a = address || {};
+  return [a.address1, a.address2, [a.city, [a.province, a.zip].filter(Boolean).join(' ')].filter(Boolean).join(', '), a.country && a.country !== 'US' ? a.country : ''].filter(Boolean);
+}
+function scheduleView(s = {}) {
+  return {carrier_name: s.carrier_name, bol_number: s.bol_number, pickup_date: s.pickup_date, contact_name: s.contact_name || null, contact_phone: s.contact_phone || null, note: s.note || null, scheduled_at: s.scheduled_at || null};
+}
+function pickupScheduleLines(s) {
+  return [
+    `Carrier: ${s.carrier_name}`,
+    `BOL / PRO number: ${s.bol_number}`,
+    `Pickup date: ${s.pickup_date}`,
+    ...(s.contact_name || s.contact_phone ? [`Customer contact: ${[s.contact_name, s.contact_phone].filter(Boolean).join(', ')}`] : []),
+    ...(s.note ? [`Note: ${s.note}`] : []),
+  ];
+}
+// The supplier confirming a scheduled pickup only gives a name and date; the carrier and BOL come from the customer.
+function pickupTrackingInput(po, input = {}) {
+  const s = po?.customer_pickup ? po.pickup_schedule : null;
+  if (!s) return input;
+  const given = Object.fromEntries(Object.entries(input || {}).filter(([, value]) => value !== '' && value != null));
+  const fallback = {carrier: 'freight', carrier_name: s.carrier_name, tracking_number: s.bol_number, kind: 'freight', ship_date: s.pickup_date};
+  return given.tracking_number ? {...fallback, ...given} : {...given, ...fallback, responder: given.responder, reported_by: given.reported_by, ship_date: given.ship_date || s.pickup_date, note: given.note};
+}
+
+export function validatePickupSchedule(input = {}) {
+  const carrierName = text(input.carrier_name, 80);
+  if (!carrierName) return {ok: false, reason: 'Enter the carrier name.'};
+  const bol = text(input.bol_number, 60).toUpperCase().replace(/[\s-]+/g, '');
+  if (!/^[A-Z0-9]{4,40}$/.test(bol)) return {ok: false, reason: 'Enter the BOL or PRO number (4–40 letters and digits).'};
+  const date = text(input.pickup_date, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) return {ok: false, reason: 'Enter the pickup date.'};
+  const contact = text(input.contact_name, 120);
+  if (!contact) return {ok: false, reason: 'Enter your name.'};
+  return {ok: true, carrier_name: carrierName, bol_number: bol, pickup_date: date, contact_name: contact, contact_phone: text(input.contact_phone, 40), note: text(input.note, 500)};
+}
+
+export function planPickupSchedule({po, order, input, source = 'customer', actorId = null, now = new Date()} = {}) {
+  if (!isOrderSupplierPo(po) || !po.customer_pickup || isWarehouseShortagePo(po)) return {ok: false, reason: 'Pickup order not found.'};
+  if (po.status === 'shipped' || (po.shipments || []).length) return {ok: false, reason: 'This order was already picked up.'};
+  if (po.status !== 'sent') return {ok: false, reason: 'This order isn’t ready for pickup yet.'};
+  if (!order || ['cancelled', 'canceled', 'refunded'].includes(order.status)) return {ok: false, reason: 'The order was cancelled.'};
+  const valid = validatePickupSchedule(input);
+  if (!valid.ok) return valid;
+  const current = po.pickup_schedule || null;
+  if (current && ['carrier_name', 'bol_number', 'pickup_date', 'contact_phone', 'note'].every((key) => (current[key] || '') === (valid[key] || ''))) {
+    return {ok: true, duplicate: true, purchase_order: po, schedule: current};
+  }
+  const at = iso(now);
+  const {ok: _ok, ...fields} = valid;
+  const schedule = {...fields, source, entered_by_user: actorId, scheduled_at: at};
+  return {
+    ok: true, duplicate: false, changed: Boolean(current), schedule,
+    purchase_order: {...po, pickup_schedule: schedule, pickup_history: [...(po.pickup_history || []), ...(current ? [current] : [])].slice(-10), tracking_reminder_at: null, tracking_escalated_at: null, updated_at: at},
+  };
+}
+
+export function customerPickupView(po = {}, order = {}) {
+  const shipments = po.shipments || [];
+  return {
+    id: po.id, order_number: po.order_number || order.source_order_number || order.id, customer_po_number: po.customer_po_number || order.po_number || null,
+    status: shipments.length || po.status === 'shipped' ? 'picked_up' : po.pickup_schedule ? 'scheduled' : 'awaiting_details',
+    pickup_address: po.pickup_address ? normalizePickupAddress(po.pickup_address) : null, pickup_hours: po.pickup_hours || null,
+    deliver_to: po.ship_to ? normalizeAddress(po.ship_to) : null,
+    items: (po.line_items || []).map((line) => ({sku: line.sku, name: line.name || line.sku, qty: Number(line.qty || 0)})),
+    schedule: po.pickup_schedule ? scheduleView(po.pickup_schedule) : null,
+    picked_up: shipments.map((s) => ({carrier_label: s.carrier_label, tracking_number: s.tracking_number, ship_date: s.ship_date || null})),
+  };
+}
+
+export function customerPickupRequestEmail({po, order = {}, link, reminder = false}) {
+  const number = po.order_number || order.source_order_number || order.id;
+  const poRef = po.customer_po_number || order.po_number;
+  return {
+    subject: reminder ? `Reminder: pickup details needed for Unite Medical order ${number}` : `Schedule your carrier for Unite Medical order ${number}`,
+    body: [
+      reminder ? `We still need your carrier details for order ${number}${poRef ? ` (your PO ${poRef})` : ''}.` : `Thank you for your order ${number}${poRef ? ` (your PO ${poRef})` : ''}. You’re arranging the freight, so your carrier collects it from:`,
+      '',
+      ...pickupAddressLines(po.pickup_address),
+      ...(po.pickup_hours ? [`Pickup hours: ${po.pickup_hours}`] : []),
+      '',
+      'Once your pickup is booked, send us the carrier, pickup date and BOL or PRO number here so we can release the order to your driver:',
+      link,
+      '',
+      'You can also reply to this email with those details.',
+      '',
+      'Unite Medical',
+    ].join('\n'),
+  };
+}
+
+export function vendorPickupScheduledEmail({po, link}) {
+  const number = po.qbo?.doc_number || po.doc_number;
+  const changed = (po.pickup_history || []).length > 0;
+  return {
+    subject: `${changed ? 'Updated' : 'Scheduled'} customer pickup for Unite Medical PO ${number}`,
+    body: [
+      `The customer has ${changed ? 'updated' : 'booked'} the pickup for purchase order ${number}:`,
+      '',
+      ...pickupScheduleLines(po.pickup_schedule),
+      '',
+      'Release the goods only to this carrier with this BOL or PRO number. Pack them with only the Unite Medical packing slip; no invoice, pricing, or company paperwork.',
+      '',
+      'After the pickup, confirm it here:',
+      link,
+      '',
+      'Thank you,',
+      'Unite Medical Purchasing',
+    ].join('\n'),
+  };
+}
+
+// The customer is reminded 1 business day after the request; ops gets a task after 2.
+export function pickupRequestFollowUp(po, now = new Date()) {
+  if (!po?.customer_pickup || po.status !== 'sent' || po.pickup_schedule || (po.shipments || []).length || !po.customer_pickup_requested_at) return {action: 'none'};
+  const nowMs = new Date(now).getTime();
+  if (!po.customer_pickup_reminder_at && addBusinessDays(po.customer_pickup_requested_at, 1).getTime() <= nowMs) return {action: 'remind'};
+  if (po.customer_pickup_reminder_at && !po.customer_pickup_escalated_at && addBusinessDays(po.customer_pickup_requested_at, 2).getTime() <= nowMs) return {action: 'escalate'};
+  return {action: 'none'};
 }
