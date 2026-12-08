@@ -248,3 +248,16 @@ test('Polling pages past the first page of the inbox so older POs are still read
   assert.equal(result.remaining, 1);
   assert.deepEqual(processed, []);
 });
+
+test('Signature logos never crowd the PO document out of the attachment limit', async () => {
+  const logo = i => ({mimeType: 'image/png', filename: `image00${i}.png`, headers: [{name: 'Content-ID', value: `<image00${i}>`}], body: {attachmentId: 'logo' + i, size: 900}});
+  const msg = message({parts: [{mimeType: 'text/plain', body: {data: b64('Fwd: PO attached')}}, ...[1, 2, 3, 4, 5, 6].map(logo), {mimeType: 'application/pdf', filename: 'PO-4500.pdf', body: {attachmentId: 'att1', size: 1200}}]});
+  const db = intakeDb();
+  let read = [];
+  await processMessage(db.sql, gmail(msg), 'msg123', {env: {}, extract: async ({files}) => { read = files.map(f => f.filename); return extraction(); }, store: async () => {}});
+  assert.equal(read[0], 'PO-4500.pdf');
+  assert.equal(read.length, 5);
+  const intake = db.rows.get('po_intake:gmail-msg123');
+  assert.ok(!intake.attachments.find(a => a.filename === 'PO-4500.pdf').skipped);
+  assert.equal(intake.attachments.filter(a => a.skipped === 'too_many_attachments').length, 2);
+});
