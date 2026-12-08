@@ -14,3 +14,4 @@
   }
   .uw-currency-metrics strong { text-align: right; min-width: 0; }
 }
+.uw-table-wrap{overflow-x:auto;margin:8px 0 20px}.uw-table{width:100%;border-collapse:collapse;font-size:13px}.uw-table th,.uw-table td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--uw-border,#e5e2dc);vertical-align:top}.uw-table th{font-weight:650;white-space:nowrap}.uw-table small{color:var(--uw-muted,#6b6b6b)}
