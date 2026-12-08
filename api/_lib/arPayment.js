@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { JACOBE_AUTHORITY_EMAILS } from './launchPolicy.js';
 import {shipmentBillFingerprint} from './shipmentExecution.js';
 
 function number(value) { return Number(value) || 0; }
@@ -7,7 +8,7 @@ function stableId(prefix, value) {
 }
 
 export function planInvoicePayment({ invoice, order = null, input = {}, actorId, now = new Date() } = {}) {
-  if(invoice?.kind==='shipment_freight'&&(!order||invoice.customer_approval?.fingerprint!==shipmentBillFingerprint(invoice)||invoice.customer_approval?.actor_email!=='jacobe@unitemedical.net'))return {ok:false,reason:'customer_freight_approval_required'};
+  if(invoice?.kind==='shipment_freight'&&(!order||invoice.customer_approval?.fingerprint!==shipmentBillFingerprint(invoice)||!JACOBE_AUTHORITY_EMAILS.includes(invoice.customer_approval?.actor_email)))return {ok:false,reason:'customer_freight_approval_required'};
   if (!invoice) return { ok: false, reason: 'invoice_not_found' };
   const provider = String(input.provider || '').trim();
   const reference = String(input.payment_reference || '').trim();

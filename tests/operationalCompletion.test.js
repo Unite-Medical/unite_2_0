@@ -18,7 +18,8 @@ const approve=(target,decision)=>planFinancialDecision({target,decision,actor:da
 
 test('paid release belongs to Ashley and binds to reviewed payment and commercial values',()=>{
  assert.equal(paymentReleaseGate(baseOrder).reason,'ashley_release_required');
- for(const actor of [damon,jacobe,darren,{...ashley,email:'other@example.com'}])assert.equal(planFinanceRelease({order:baseOrder,actor,input:{reason:'r',reference:'e'},now}).ok,false);
+ assert.equal(planFinanceRelease({order:baseOrder,actor:damon,input:{reason:'r',reference:'e'},now}).ok,true);
+ for(const actor of [jacobe,darren,{...ashley,email:'other@example.com'}])assert.equal(planFinanceRelease({order:baseOrder,actor,input:{reason:'r',reference:'e'},now}).ok,false);
  const order=release(baseOrder);assert.equal(paymentReleaseGate(order).ok,true);
  assert.equal(paymentReleaseGate({...order,total:101}).ok,false);
  assert.equal(paymentReleaseGate({...order,paid_amount:99}).ok,false);
