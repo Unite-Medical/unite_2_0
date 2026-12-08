@@ -26,7 +26,7 @@ export function buildOrderInvoice(order,items,mapping){
  if(order.freight>0)lines.push({Amount:round(order.freight),Description:'Shipping · '+(order.ship_method||''),DetailType:'SalesItemLineDetail',SalesItemLineDetail:{ItemRef:{value:String(mapping.shipping_item_id)},Qty:1,UnitPrice:round(order.freight),TaxCodeRef:{value:'NON'}}});
  if(round(lines.reduce((n,l)=>n+l.Amount,0)+Number(order.tax||0))!==round(order.total))throw new Error('The invoice total does not match the order.');
  const addr=a=>({Line1:a?.address1||'',Line2:a?.address2||'',City:a?.city||'',CountrySubDivisionCode:a?.province||'',PostalCode:a?.zip||'',Country:a?.country||'US'});
- const date=String(order.placed_at).slice(0,10),days=Number(String(order.payment_terms).match(/^net(\d+)$/)?.[1]||0),due=new Date(date+'T12:00:00Z');due.setUTCDate(due.getUTCDate()+days);
+ const date=String(order.placed_at).slice(0,10),days=Number(String(order.payment_terms).match(/^net(\d+)$/)?.[1]||0),due=new Date((/^\d{4}-\d{2}-\d{2}$/.test(order.terms_start||'')?order.terms_start:date)+'T12:00:00Z');due.setUTCDate(due.getUTCDate()+days);
  return {CustomerRef:{value:String(mapping.customer_id)},TxnDate:date,DueDate:due.toISOString().slice(0,10),CurrencyRef:{value:'USD'},EmailStatus:'NotSet',Line:lines,ShipAddr:addr(order.shipping_address),BillAddr:addr(order.billing_address),...(order.contact_email?{BillEmail:{Address:order.contact_email}}:{}),PrivateNote:(order.invoice_note||orderNote(order.id))+(order.po_number?' · PO '+order.po_number:''),...(order.tax>0?{TxnTaxDetail:{TxnTaxCodeRef:{value:String(mapping.tax_code_id)},TotalTax:round(order.tax)}}:{})};
 }
 export async function postOrderInvoice({
