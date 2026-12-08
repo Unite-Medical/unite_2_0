@@ -325,7 +325,7 @@ export function planDropShipTracking({po, order, input, source = 'vendor', actor
   const entry = {
     id: 'dst_' + crypto.createHash('sha256').update(`${po.id}:${valid.tracking_number}`).digest('hex').slice(0, 16),
     carrier: valid.carrier, carrier_name: valid.carrier_name, carrier_label: carrierLabel(valid.carrier, valid.carrier_name),
-    tracking_number: valid.tracking_number, tracking_url: trackingUrl(valid.carrier, valid.tracking_number), kind: valid.kind,
+    tracking_number: valid.tracking_number, tracking_url: valid.kind === 'freight' ? null : trackingUrl(valid.carrier, valid.tracking_number), kind: valid.kind,
     ship_date: valid.ship_date, reported_by: valid.reporter, reported_by_user: actorId, source, note: valid.note, reported_at: at,
     ...(po.customer_pickup ? {pickup: true} : {}),
   };

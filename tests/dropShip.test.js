@@ -252,3 +252,9 @@ test('a draft saved before the order switched to customer pickup gets pickup ins
   assert.equal(validateTrackingInput({ responder: 'Ford', carrier: 'fedex', tracking_number: 'BOL778812', kind: 'freight' }).ok, true);
   assert.equal(validateTrackingInput({ responder: 'Ford', carrier: 'fedex', tracking_number: 'BOL778812' }).ok, false);
 });
+
+test('a freight PRO/BOL from a parcel carrier gets no parcel tracking link', () => {
+  const plan = planDropShipTracking({ po: { ...draft(), status: 'sent', sent_at: '2026-12-01T15:00:00Z' }, order, input: { responder: 'Ford', carrier: 'fedex', tracking_number: 'BOL778812', kind: 'freight' }, now });
+  assert.equal(plan.ok, true);
+  assert.equal(plan.entry.tracking_url, null);
+});
