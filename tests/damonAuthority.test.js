@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {isAshley, isAshleyOnly, isJacobe} from '../api/_lib/launchPolicy.js';
 import {planRefundApproval} from '../api/_lib/refundApproval.js';
-import {planFinancialDecision} from '../api/_lib/financialDecisions.js';
+import {planFinancialDecision, paymentReleaseGate, financialFingerprint} from '../api/_lib/financialDecisions.js';
 
 process.env.UNITE_ASHLEY_EMAIL = 'accounting@unitemedical.net';
 const damon = {user_id: 'd', email: 'damon@unitemedical.net', role: 'admin'};
@@ -26,4 +26,14 @@ test('two-person money controls keep Ashley as the reviewer, so Damon cannot rev
   const input = {action: 'request', kind: 'write_off', amount: 20, reason: 'x', reference: 'y'};
   assert.equal(planFinancialDecision({target: invoice, actor: damon, input}).reason, 'ashley_review_required');
   assert.equal(planFinancialDecision({target: invoice, actor: ashley, input}).ok, true);
+});
+
+test('a paid-order release recorded by Damon unblocks the order, even without UNITE_ASHLEY_EMAIL', () => {
+  const order = {id: 'o1', customer_id: 'c1', total: 100, paid_amount: 100, payment_status: 'paid', payment_method: 'card'};
+  const released = {...order, finance_release: {actor_id: 'd', actor_email: 'damon@unitemedical.net', reference: 'r', fingerprint: financialFingerprint(order, 'release')}};
+  assert.equal(paymentReleaseGate(released).ok, true);
+  const saved = process.env.UNITE_ASHLEY_EMAIL;
+  delete process.env.UNITE_ASHLEY_EMAIL;
+  try { assert.equal(paymentReleaseGate(released).ok, true); } finally { process.env.UNITE_ASHLEY_EMAIL = saved; }
+  assert.equal(paymentReleaseGate({...released, finance_release: {...released.finance_release, actor_email: 'rep@unitemedical.net'}}).ok, false);
 });

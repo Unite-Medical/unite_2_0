@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { isAshley, isAshleyOnly, isDamon, emailOf } from './launchPolicy.js';
+import { DAMON_EMAIL, isAshley, isAshleyOnly, isDamon, emailOf } from './launchPolicy.js';
 import { orderApprovalGate, orderApprovalFingerprint } from './orderApproval.js';
 
 const hash = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -18,7 +18,7 @@ export function paymentReleaseGate(order) {
   }
   if (order.payment_status !== 'paid') return {ok:true};
   const review = order.finance_release;
-  if (!review?.actor_id || !process.env.UNITE_ASHLEY_EMAIL || ![process.env.UNITE_ASHLEY_EMAIL.toLowerCase(),'damon@unitemedical.net'].includes(review.actor_email) || !review.reference || review.fingerprint !== financialFingerprint(order,'release')) return {ok:false,reason:'ashley_release_required'};
+  if (!review?.actor_id || ![DAMON_EMAIL,String(process.env.UNITE_ASHLEY_EMAIL||'').toLowerCase()].filter(Boolean).includes(review.actor_email) || !review.reference || review.fingerprint !== financialFingerprint(order,'release')) return {ok:false,reason:'ashley_release_required'};
   return {ok:true};
 }
 export function creditDecisionCurrent(order, decision) {
