@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import {put} from '@vercel/blob';
 import {
-  MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, attachmentPriority, INTERNAL_DOMAIN, attachmentKey, buildIntakeDraft, draftIdFor, duplicateOf, emailDomain, extensionFor,
+  MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, attachmentOrder, INTERNAL_DOMAIN, attachmentKey, buildIntakeDraft, draftIdFor, duplicateOf, emailDomain, extensionFor,
   flag, intakeDraftRecord, intakeFlags, intakeIdFor, looksLikePatientInformation, matchCustomer, parseGmailMessage, sanitizeExtraction,
 } from './poIntake.js';
 import {accessTokenFor, gmailClient, groupAddress, mailboxAddress, readCredential} from './poIntakeGmail.js';
@@ -83,7 +83,7 @@ export async function processMessage(sql, gmail, messageId, {env = process.env, 
       return {id, status: 'held_patient_info'};
     }
     const files = [];
-    for (const a of [...parsed.attachments].sort((x, y) => attachmentPriority(x) - attachmentPriority(y))) {
+    for (const a of [...parsed.attachments].sort(attachmentOrder)) {
       if (!a.supported) continue;
       if (files.length >= MAX_ATTACHMENTS) { a.skipped = 'too_many_attachments'; continue; }
       if (a.size > MAX_ATTACHMENT_BYTES) { a.skipped = 'too_large'; continue; }

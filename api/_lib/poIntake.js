@@ -67,9 +67,11 @@ function attachmentMime(part) {
   return EXT_MIME[ext] || declared;
 }
 
-const partHeader = (part, name) => (part.headers || []).find(h => String(h.name).toLowerCase() === name.toLowerCase())?.value || '';
-// Signature logos are inline images; read documents first so they can't crowd out the PO.
-export const attachmentPriority = a => (!String(a.mime_type).startsWith('image/') ? 0 : a.inline ? 2 : 1);
+// Documents first, then images largest first: PO scans are big, signature logos are small.
+export const attachmentOrder = (x, y) => {
+  const img = a => String(a.mime_type).startsWith('image/') ? 1 : 0;
+  return img(x) - img(y) || (img(x) ? y.size - x.size : 0);
+};
 
 export function parseGmailMessage(message, {groupAddress} = {}) {
   const headers = message?.payload?.headers || [];
@@ -79,7 +81,7 @@ export function parseGmailMessage(message, {groupAddress} = {}) {
     const mime = String(part.mimeType || '').toLowerCase();
     if (part.filename) {
       const type = attachmentMime(part);
-      attachments.push({filename: text(part.filename, 200), mime_type: type, declared_mime_type: mime, size: Number(part.body?.size || 0), attachment_id: part.body?.attachmentId || null, inline_data: part.body?.data || null, supported: Boolean(SUPPORTED[type]), inline: (d => /^inline/i.test(d) || (!/^attachment/i.test(d) && Boolean(partHeader(part, 'Content-ID'))))(partHeader(part, 'Content-Disposition'))});
+      attachments.push({filename: text(part.filename, 200), mime_type: type, declared_mime_type: mime, size: Number(part.body?.size || 0), attachment_id: part.body?.attachmentId || null, inline_data: part.body?.data || null, supported: Boolean(SUPPORTED[type])});
     } else if (mime === 'text/plain' && part.body?.data) texts.plain.push(decode(part.body.data).toString('utf8'));
     else if (mime === 'text/html' && part.body?.data) texts.html.push(decode(part.body.data).toString('utf8'));
     for (const child of part.parts || []) walk(child);

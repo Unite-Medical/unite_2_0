@@ -262,7 +262,11 @@ test('Signature logos never crowd the PO document out of the attachment limit', 
   assert.equal(intake.attachments.filter(a => a.skipped === 'too_many_attachments').length, 2);
 });
 
-test('An image attached as a file with a Content-ID is not treated as a signature logo', () => {
-  const parsed = parseGmailMessage(message({parts: [{mimeType: 'image/jpeg', filename: 'po-scan.jpg', headers: [{name: 'Content-Disposition', value: 'attachment; filename="po-scan.jpg"'}, {name: 'Content-ID', value: '<scan>'}], body: {attachmentId: 'a', size: 10}}, {mimeType: 'image/png', filename: 'image001.png', headers: [{name: 'Content-ID', value: '<logo>'}], body: {attachmentId: 'b', size: 10}}]}));
-  assert.deepEqual(parsed.attachments.map(a => a.inline), [false, true]);
+test('A PO scan is read before signature logos, however the logos are attached', async () => {
+  const logo = i => ({mimeType: 'image/png', filename: `image00${i}.png`, headers: [{name: 'Content-Disposition', value: 'attachment'}, {name: 'Content-ID', value: `<l${i}>`}], body: {attachmentId: 'logo' + i, size: 900}});
+  const msg = message({parts: [{mimeType: 'text/plain', body: {data: b64('PO attached')}}, ...[1, 2, 3, 4, 5, 6].map(logo), {mimeType: 'image/jpeg', filename: 'po-scan.jpg', headers: [{name: 'Content-ID', value: '<scan>'}], body: {attachmentId: 'scan', size: 250000}}]});
+  const db = intakeDb();
+  let read = [];
+  await processMessage(db.sql, gmail(msg), 'msg123', {env: {}, extract: async ({files}) => { read = files.map(f => f.filename); return extraction(); }, store: async () => {}});
+  assert.equal(read[0], 'po-scan.jpg');
 });
