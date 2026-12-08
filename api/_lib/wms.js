@@ -25,12 +25,16 @@ const VALID_REASONS = new Set([
 // Warehouse product list: legacy WMS products plus the store catalog, so stock
 // bought for store SKUs (supplier POs) can be received and picked. Legacy rows
 // keep their tracking policies and win when both have the SKU.
+const TRACKING_KEYS = /^(lot|expiration|serial|udi)_(tracking|required)$|^track_(lot|expiration|serial|udi)$/;
 export function mergeWarehouseProducts(legacy = [], catalog = []) {
   const caseVariants = (p) => (p?.variants || []).map((v) => v?.sku).filter((sku) => casePackForSku(sku)?.caseSku === sku);
   const seen = new Set(legacy.flatMap((p) => [p?.sku, ...caseVariants(p)]).filter(Boolean));
+  // A store SKU that is a legacy variant keeps that product's lot/expiration/serial/UDI rules.
+  const tracking = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => TRACKING_KEYS.test(k)));
+  const variantTracking = new Map(legacy.flatMap((p) => (p?.variants || []).filter((v) => v?.sku).map((v) => [v.sku, { ...tracking(p), ...tracking(v) }])));
   const extra = catalog
     .filter((p) => p?.sku && p.status !== 'archived' && !seen.has(p.sku) && seen.add(p.sku))
-    .map((p) => ({ id: p.sku, sku: p.sku, name: p.name || p.sku, ...(p.barcode ? { upc: String(p.barcode) } : {}), catalog_source: 'commerce_products' }));
+    .map((p) => ({ id: p.sku, sku: p.sku, name: p.name || p.sku, ...(p.barcode ? { upc: String(p.barcode) } : {}), ...(variantTracking.get(p.sku) || {}), catalog_source: 'commerce_products' }));
   return [...legacy, ...extra];
 }
 

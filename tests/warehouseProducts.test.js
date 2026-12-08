@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mergeWarehouseProducts } from '../api/_lib/wms.js';
+import { trackingPolicyForProduct } from '../src/lib/productTracking.js';
 import { planPurchaseOrderReceipt } from '../api/wms/receive.js';
 
 const catalog = [
@@ -33,4 +34,13 @@ test('a catalog case SKU that is a legacy pack variant keeps the legacy product;
     { sku: 'OTHER-VARIANT', name: 'Other', status: 'active' },
   ]);
   assert.deepEqual(merged.map((p) => p.sku), ['UMRA9-E02802', 'OTHER-VARIANT']);
+});
+
+test('store SKU matching a non-case legacy variant keeps the legacy tracking policy', () => {
+  const legacy = [{ id: 'p1', sku: 'GLOVE-BOX', lot_tracking: 'required', expiration_tracking: 'required', variants: [{ sku: 'GLOVE-CASE-X' }] }];
+  const merged = mergeWarehouseProducts(legacy, [{ sku: 'GLOVE-CASE-X', name: 'Glove case', status: 'active' }]);
+  const row = merged.find((p) => p.sku === 'GLOVE-CASE-X');
+  assert.equal(row.lot_tracking, 'required');
+  assert.equal(row.expiration_tracking, 'required');
+  assert.equal(trackingPolicyForProduct(row).lot, 'required');
 });
