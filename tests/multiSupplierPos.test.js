@@ -189,3 +189,15 @@ test('review fixes: cancelled supplier items keep the order open; slips and pick
   assert.notEqual(result.order.status, 'shipped');
   assert.equal(result.order.fulfillment_status, 'partially_fulfilled');
 });
+
+test('re-saving keeps each supplier its own saved packing-slip lines', () => {
+  const plan = planAdminOrderSubmission(draft({fulfillment_mode: 'vendor_drop_ship'}), customer, jacobe, at, {autoApprove: true});
+  const order = {...plan.order, fulfillment_mode: 'vendor_drop_ship'};
+  const items = plan.items;
+  const lines = [lineFor(items, 'TYF-1', {vendor_id: 'v_cordx', cost: 3}), lineFor(items, 'GEN-2', {vendor_id: 'v_gen', cost: 4})];
+  const first = planSupplierPos({order, items, vendors, actor: jacobe, now: at, input: {lines}}).writes.map((w) => w.po);
+  first[1].packing_slip.lines = [{order_item_id: items[1].id, sku: 'GEN-2', description: 'Custom', qty: 100}];
+  const again = planSupplierPos({order, items, pos: first, vendors, actor: jacobe, now: at, input: {lines, packing_slip: first[0].packing_slip}}).writes.map((w) => w.po);
+  assert.equal(again[1].packing_slip.lines[0].description, 'Custom');
+  assert.deepEqual(again[0].packing_slip.lines.map((l) => l.sku), ['TYF-1']);
+});
