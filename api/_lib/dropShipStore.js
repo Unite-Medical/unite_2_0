@@ -5,7 +5,7 @@ import {buildOrderShippedEvent, resolveOrderIntercomRecipient, trackIntercomEven
 import {qboAccessContext} from './qboTokens.js';
 import {qboPoRequest} from './qboPurchaseOrders.js';
 import {decryptVendorToken, encryptVendorToken, hashCustomerPickupToken, hashVendorReviewToken, publicAppOrigin} from './vendorPoLinks.js';
-import {QBO_FREIGHT_ITEM_NAMES, QBO_FREIGHT_KEY, buildDropShipCustomerNotices, buildQboDropShipPo, customerPickupRequestEmail, orderPickupStatus, pickupRequestRecipients, DropShipError, isWarehouseShortagePo, pickupAddressIssues, planDropShipTracking, planPickupSchedule, vendorPickupScheduledEmail, vendorTrackingEmail} from './dropShip.js';
+import {QBO_FREIGHT_ITEM_NAMES, QBO_FREIGHT_KEY, uncoveredDropShipItems, buildDropShipCustomerNotices, buildQboDropShipPo, customerPickupRequestEmail, orderPickupStatus, pickupRequestRecipients, DropShipError, isWarehouseShortagePo, pickupAddressIssues, planDropShipTracking, planPickupSchedule, vendorPickupScheduledEmail, vendorTrackingEmail} from './dropShip.js';
 
 const SUPPLIER_FROM = 'purchasing@unitemedical.net';
 const CUSTOMER_FROM = 'support@unitemedical.net';
@@ -152,6 +152,8 @@ export async function deliverDropShipPo(sql, poId, {actorId = null, vendor = nul
 
 // Two suppliers reporting tracking at the same moment can each see the other as unshipped; settle the order afterwards.
 async function markDropShipOrderShippedIfDone(sql, orderId, at) {
+  const pos = await sql`SELECT data FROM um_rows WHERE tbl='purchase_orders' AND deleted=false AND data->>'order_id'=${orderId} AND data->>'source'='drop_ship' AND data->>'shipment_id' IS NULL`.then((r) => r.map((row) => row.data));
+  if (uncoveredDropShipItems(pos).length) return;
   await sql`UPDATE um_rows SET data=data || ${json({status: 'shipped', fulfillment_status: 'fulfilled', shipped_at: at, updated_at: at})}::jsonb, updated_at=now()
     WHERE tbl='orders' AND id=${orderId} AND deleted=false AND data->>'fulfillment_mode'='vendor_drop_ship' AND data->>'status' NOT IN ('shipped','delivered','cancelled','canceled','refunded','closed')
     AND NOT EXISTS (SELECT 1 FROM um_rows WHERE tbl='purchase_orders' AND deleted=false AND data->>'order_id'=${orderId} AND data->>'source'='drop_ship' AND data->>'shipment_id' IS NULL AND data->>'status' NOT IN ('shipped','cancelled'))`;

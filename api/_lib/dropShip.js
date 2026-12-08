@@ -197,7 +197,7 @@ export function packingSlipView(po, {order = {}, now = new Date()} = {}) {
   };
 }
 
-export function normalizeDropShipDraft({input = {}, order, items = [], vendor = null, existing = null, actor, shortage = null, part = 1, now = new Date()} = {}) {
+export function normalizeDropShipDraft({input = {}, order, items = [], vendor = null, existing = null, actor, shortage = null, part = 1, useOrderPickup = true, now = new Date()} = {}) {
   if (!order) throw new DropShipError('Order not found.', 404);
   if (existing && existing.status !== 'draft') throw new DropShipError('This drop-ship PO was already approved or sent. Cancel it before making changes.', 409);
   const at = iso(now);
@@ -247,7 +247,7 @@ export function normalizeDropShipDraft({input = {}, order, items = [], vendor = 
     ...(!toWarehouse && isCustomerPickupOrder(order) ? {
       // A different supplier means a different dock: fall back to the new supplier's address, not the old one.
       // The rep's dock details on the order describe the first supplier; a switched supplier starts from its own record.
-      ...pickupDock({input, existing, vendor, order}),
+      ...pickupDock({input, existing, vendor, order, useOrderPickup}),
     } : {}),
     vendor_delivery_instructions: toWarehouse
       ? 'Ship to the Unite Medical warehouse at the address on this PO. Put the PO number on the packing list.'
@@ -267,6 +267,12 @@ const OPEN_PO = new Set(['draft', 'cancelled']);
 // Supplier POs for a drop-ship order, or for the missing stock of a split / all-from-supplier order: one PO per supplier.
 // Each line goes to the supplier picked for it; lines already on an approved/sent PO stay where they are.
 // A split order's customer-bound leg is one tracked shipment, so it stays with a single supplier.
+// Items left without a live supplier PO after staff cancelled one supplier's PO: the order can't be fully shipped yet.
+export function uncoveredDropShipItems(pos = []) {
+  const live = new Set(pos.filter((p) => p.status !== 'cancelled').flatMap((p) => (p.line_items || []).map((l) => l.order_item_id)));
+  return [...new Set(pos.filter((p) => p.status === 'cancelled').flatMap((p) => (p.line_items || []).map((l) => l.order_item_id)))].filter((id) => !live.has(id));
+}
+
 export function planSupplierPos({order, items = [], pos = [], input = {}, vendors = [], actor, shortage = null, upload = null, now = new Date()} = {}) {
   if (!shortage && order?.fulfillment_mode !== DROP_SHIP_MODE) throw new DropShipError('Mark the order as drop-ship first.');
   const locked = pos.filter((po) => !OPEN_PO.has(po.status));
@@ -305,10 +311,16 @@ export function planSupplierPos({order, items = [], pos = [], input = {}, vendor
       return {order_item_id: item.id, cost: given ? given.cost : prior.cost, supplier_sku: given ? given.supplier_sku : prior.supplier_sku};
     });
     const freightInput = input.freight_by_vendor && Object.hasOwn(input.freight_by_vendor, vendorId) ? input.freight_by_vendor[vendorId] : groups.size === 1 && input.supplier_freight !== undefined ? input.supplier_freight : sameVendor ? reuse.supplier_freight : 0;
+    const groupIds = new Set(groupItems.map((item) => item.id));
+    const slip = input.packing_slip ?? reuse?.packing_slip;
+    const slipLines = Array.isArray(slip?.lines) ? slip.lines.filter((l) => (l.order_item_id ? groupIds.has(l.order_item_id) : !writes.length)) : null;
+    const packingSlip = slip ? {...slip, lines: slipLines?.length ? slipLines : undefined} : slip;
     const paymentTerms = groups.size === 1 && input.payment_terms !== undefined ? input.payment_terms : sameVendor && reuse.payment_terms ? reuse.payment_terms : vendor?.payment_terms;
     const draft = normalizeDropShipDraft({
-      input: {...input, lines, supplier_freight: freightInput, payment_terms: paymentTerms, ship_to: input.ship_to ?? reuse?.ship_to, vendor_notes: input.vendor_notes ?? reuse?.vendor_notes, expected_ship_date: input.expected_ship_date ?? reuse?.expected_ship_date, packing_slip: input.packing_slip ?? reuse?.packing_slip},
+      input: {...input, lines, supplier_freight: freightInput, payment_terms: paymentTerms, ship_to: input.ship_to ?? reuse?.ship_to, vendor_notes: input.vendor_notes ?? reuse?.vendor_notes, expected_ship_date: input.expected_ship_date ?? reuse?.expected_ship_date, packing_slip: packingSlip},
       order, items: groupItems, vendor, existing: reopenCancelledPo(reuse) || null, actor, shortage, part: reuse ? supplierPart(reuse) : nextPart++, now,
+      // The pickup dock entered on the order belongs to one supplier; with several, each uses its own dock.
+      useOrderPickup: groups.size + locked.length === 1,
     });
     if (upload && !writes.length) draft.customer_po_file = upload;
     writes.push({po: draft, previous: reuse || null});
@@ -433,7 +445,7 @@ export function planDropShipTracking({po, order, input, source = 'vendor', actor
       const plan = (order.shipment_plan || []).map((s) => (s.id === po.shipment_id ? {...s, status: 'shipped', carrier: entry.carrier_label, tracking_number: entry.tracking_number, shipped_at: at, drop_ship_po_id: po.id} : s));
       const allShipped = plan.every((s) => ['shipped', 'cancelled'].includes(s.status));
       nextOrder = {...order, shipment_plan: plan, ...(allShipped ? {status: 'shipped', fulfillment_status: 'fulfilled', shipped_at: at} : {}), tracking_number: order.tracking_number || entry.tracking_number, carrier: order.carrier || entry.carrier_label};
-    } else if (siblings.some((p) => p.id !== po.id && p.status !== 'cancelled' && p.status !== 'shipped')) {
+    } else if (siblings.some((p) => p.id !== po.id && p.status !== 'cancelled' && p.status !== 'shipped') || uncoveredDropShipItems(siblings).length) {
       // Several suppliers: the customer hears about this one's shipment, and the order is shipped once the last supplier ships.
       nextOrder = {...order, fulfillment_status: 'partially_fulfilled', tracking_number: order.tracking_number || entry.tracking_number, carrier: order.carrier || entry.carrier_label, drop_ship_po_id: po.id};
     } else {
@@ -658,10 +670,10 @@ function orderPickupAddress(order) {
   const p = orderPickupDetails(order);
   return p?.address1 ? p : null;
 }
-function pickupDock({input, existing, vendor, order}) {
+function pickupDock({input, existing, vendor, order, useOrderPickup = true}) {
   const vendorId = vendor?.id || null;
   const sameVendor = Boolean(existing) && existing.vendor_id === vendorId;
-  const useOrder = !existing || (sameVendor && existing.pickup_details_vendor_id === vendorId);
+  const useOrder = useOrderPickup && (!existing || (sameVendor && existing.pickup_details_vendor_id === vendorId));
   const site = useOrder ? orderPickupSite(order) : null;
   return {
     pickup_address: normalizePickupAddress(input.pickup_address || (sameVendor ? existing.pickup_address : null) || (useOrder ? orderPickupAddress(order) : null) || vendor?.pickup_address || vendor?.address),
