@@ -315,3 +315,17 @@ test('The PO date becomes a calendar date for net terms, or stays blank', async 
   const {poDateIso} = await import('../api/_lib/poIntake.js');
   assert.deepEqual(['2026-12-01', '12/1/2026', '12/01/26', 'Dec 1', '13/40/2026', ''].map(poDateIso), ['2026-12-01', '2026-12-01', '2026-12-01', '', '', '']);
 });
+
+test('PO reading retries a rate-limited model and names the reason when it gives up', async () => {
+  const { extractPurchaseOrder } = await import('../api/_lib/poIntakeExtract.js');
+  const parsed = { sender_email: 'buyer@example.com', subject: 'PO', body_text: 'PO 1' };
+  const ok = { ok: true, status: 200, json: async () => ({ output_text: '{"po_number":"1"}' }) };
+  const limited = (code) => ({ ok: false, status: 429, clone() { return this; }, json: async () => ({ error: { code } }) });
+  let calls = 0;
+  const result = await extractPurchaseOrder({ parsed, files: [], env: { OPENAI_API_KEY: 'k' }, retryDelayMs: 0, fetchImpl: async () => (++calls < 3 ? limited('rate_limit_exceeded') : ok) });
+  assert.equal(result.po_number, '1');
+  assert.equal(calls, 3);
+  calls = 0;
+  await assert.rejects(extractPurchaseOrder({ parsed, files: [], env: { OPENAI_API_KEY: 'k' }, retryDelayMs: 0, fetchImpl: async () => { calls++; return limited('insufficient_quota'); } }), /po_extraction_failed_429_insufficient_quota/);
+  assert.equal(calls, 1);
+});
