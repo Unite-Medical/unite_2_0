@@ -237,8 +237,18 @@ test('customer-arranged freight: the supplier is told not to ship, records the B
   assert.equal(plan.entry.pickup, true);
   assert.equal(plan.order.status, 'shipped');
   const [notice] = buildDropShipCustomerNotices({ order: plan.order, entry: plan.entry, now });
-  assert.match(notice.args.subject, /UM-LUX1 was picked up/);
-  assert.match(notice.args.body, /picked up by your carrier on 2026-12-09/);
+  assert.match(notice.args.subject, /carrier picked up Unite Medical order UM-LUX1/);
+  assert.match(notice.args.body, /picked up a shipment for your order UM-LUX1 \(your PO LUX-778\) on 2026-12-09/);
   assert.match(notice.args.body, /BOL \/ PRO number: BOL778812/);
   for (const secret of ['Ford', 'ford.example', '"40"', 'supplier']) assert.ok(!JSON.stringify(notice).includes(secret), secret);
+});
+
+test('a draft saved before the order switched to customer pickup gets pickup instructions at approval', () => {
+  const pickupOrder = { ...order, approval: { status: 'approved' }, shipping_selection: { kind: 'pickup' } };
+  const plan = planDropShipApproval(draft(), { actor: damon, order: pickupOrder, vendor: ford, env, now });
+  assert.equal(plan.ok, true);
+  assert.equal(plan.purchase_order.customer_pickup, true);
+  assert.match(buildQboDropShipPo(plan.purchase_order, { vendorQboId: '77', itemIds: { 'GLV-100': '5', 'MSK-200': '6' }, txnDate: '2026-12-07' }).Memo, /CUSTOMER PICKUP/);
+  assert.equal(validateTrackingInput({ responder: 'Ford', carrier: 'fedex', tracking_number: 'BOL778812', kind: 'freight' }).ok, true);
+  assert.equal(validateTrackingInput({ responder: 'Ford', carrier: 'fedex', tracking_number: 'BOL778812' }).ok, false);
 });

@@ -37,6 +37,14 @@ export const WAREHOUSE_SHIP_TO = {recipient: 'Receiving', company: 'Unite Medica
 export function shortagePoId(orderId) { return dropShipPoId(`${orderId}:${SHORTAGE_SHIPMENT_ID}`); }
 // Customer arranges freight: their own carrier collects the goods from the supplier.
 export function isCustomerPickupOrder(order) { return order?.shipping_selection?.kind === 'pickup'; }
+const PICKUP_INSTRUCTIONS = 'Customer pickup. Do not ship. The customer’s carrier will collect this order from you; the address on this PO is its final destination. Pack it with only the Unite Medical packing slip. No invoice, pricing, or company paperwork with the goods. Enter the pickup date and BOL/PRO number at the link we emailed you.';
+const BLIND_SHIP_INSTRUCTIONS = 'Blind drop-ship. Ship directly to the address on this PO. Include only the Unite Medical packing slip. Do not include your invoice, pricing, or company paperwork in the box.';
+// Re-read from the order when the PO is approved or linked, so drafts saved before a shipping change still match the order.
+export function withCustomerPickup(po, order) {
+  if (!po || isWarehouseShortagePo(po)) return po;
+  const pickup = isCustomerPickupOrder(order);
+  return {...po, customer_pickup: pickup, vendor_delivery_instructions: pickup ? PICKUP_INSTRUCTIONS : BLIND_SHIP_INSTRUCTIONS};
+}
 export function isOrderSupplierPo(po) { return po?.source === 'drop_ship' || isDropShipPo(po); }
 export function isWarehouseShortagePo(po) { return po?.po_type === SHORTAGE_PO_TYPE && po?.destination === 'warehouse'; }
 export function shortageShipment(order) { return (order?.shipment_plan || []).find((s) => s.id === SHORTAGE_SHIPMENT_ID && s.supply) || null; }
@@ -215,9 +223,7 @@ export function normalizeDropShipDraft({input = {}, order, items = [], vendor = 
     customer_pickup: !toWarehouse && isCustomerPickupOrder(order),
     vendor_delivery_instructions: toWarehouse
       ? 'Ship to the Unite Medical warehouse at the address on this PO. Put the PO number on the packing list.'
-      : !toWarehouse && isCustomerPickupOrder(order)
-        ? 'Customer pickup. Do not ship. The customer’s carrier will collect this order from you; the address on this PO is its final destination. Pack it with only the Unite Medical packing slip. No invoice, pricing, or company paperwork with the goods. Enter the pickup date and BOL/PRO number at the link we emailed you.'
-        : 'Blind drop-ship. Ship directly to the address on this PO. Include only the Unite Medical packing slip. Do not include your invoice, pricing, or company paperwork in the box.',
+      : isCustomerPickupOrder(order) ? PICKUP_INSTRUCTIONS : BLIND_SHIP_INSTRUCTIONS,
     created_by: existing?.created_by || actor?.user_id || null, created_at: existing?.created_at || at,
     updated_by: actor?.user_id || null, updated_at: at,
   };
@@ -263,7 +269,7 @@ export function planDropShipApproval(po, {actor, order, vendor, delivery = 'quic
   if (order?.approval?.status === 'pending') return {ok: false, reason: 'Approve the customer order first.'};
   if (order?.approval?.status === 'rejected') return {ok: false, reason: 'The customer order was rejected.'};
   const at = iso(now);
-  return {ok: true, purchase_order: {...po, status: 'approved', delivery, approved_at: at, approved_by: actor.user_id, approved_by_email: String(actor.email || '').toLowerCase(), approved_by_name: actor.name || actor.email || null, updated_at: at}};
+  return {ok: true, purchase_order: {...withCustomerPickup(po, order), status: 'approved', delivery, approved_at: at, approved_by: actor.user_id, approved_by_email: String(actor.email || '').toLowerCase(), approved_by_name: actor.name || actor.email || null, updated_at: at}};
 }
 
 const TRACKING_PATTERNS = {
@@ -289,8 +295,8 @@ export function validateTrackingInput(input = {}) {
   const number = text(input.tracking_number, 60).toUpperCase().replace(/[\s-]+/g, '');
   if (!number) return {ok: false, reason: 'Enter the tracking number.'};
   const carrierName = text(input.carrier_name, 80);
-  if (['freight', 'other'].includes(carrier)) {
-    if (!carrierName) return {ok: false, reason: 'Enter the carrier name.'};
+  if (['freight', 'other'].includes(carrier) && !carrierName) return {ok: false, reason: 'Enter the carrier name.'};
+  if (['freight', 'other'].includes(carrier) || input.kind === 'freight') {
     if (!/^[A-Z0-9]{4,40}$/.test(number)) return {ok: false, reason: 'Tracking or PRO numbers use 4–40 letters and digits.'};
   } else if (!TRACKING_PATTERNS[carrier].test(number)) {
     return {ok: false, reason: `That doesn’t look like a ${carrierLabel(carrier)} tracking number. Check it and try again.`};
@@ -358,10 +364,10 @@ export function buildDropShipCustomerNotices({order, entry, organizations = [], 
     .map((row) => row.email)].filter(Boolean).map((email) => String(email).trim().toLowerCase()))];
   const number = order.source_order_number || order.order_number || order.id;
   const pickup = Boolean(entry.pickup);
-  const subject = pickup ? `Your Unite Medical order ${number} was picked up` : `Your Unite Medical order ${number} has shipped`;
+  const subject = pickup ? `Your carrier picked up Unite Medical order ${number}` : `Your Unite Medical order ${number} has shipped`;
   const lines = [
     pickup
-      ? `Your order ${number}${order.po_number ? ` (your PO ${order.po_number})` : ''} was picked up by your carrier${entry.ship_date ? ` on ${entry.ship_date}` : ''}.`
+      ? `Your carrier picked up a shipment for your order ${number}${order.po_number ? ` (your PO ${order.po_number})` : ''}${entry.ship_date ? ` on ${entry.ship_date}` : ''}.`
       : `Good news: your order ${number}${order.po_number ? ` (your PO ${order.po_number})` : ''} is on its way.`,
     '',
     `Carrier: ${entry.carrier_label}`,
