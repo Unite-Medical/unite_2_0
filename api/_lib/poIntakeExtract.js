@@ -35,15 +35,26 @@ export async function fileContent(file) {
   return [{type: 'input_text', text: `Attachment ${file.filename}:\n` + file.bytes.toString('utf8').slice(0, 60000)}];
 }
 
-export async function extractPurchaseOrder({parsed, files, env = process.env, fetchImpl = fetch}) {
+export async function extractPurchaseOrder({parsed, files, env = process.env, fetchImpl = fetch, retryDelayMs = 8000}) {
   if (!env.OPENAI_API_KEY) throw new Error('po_extraction_not_configured');
   const content = [{type: 'input_text', text: `Email from ${parsed.sender_email}\nSubject: ${parsed.subject}\n\nEmail body:\n${parsed.body_text.slice(0, 12000)}`}];
   for (const file of files) content.push(...await fileContent(file));
-  const res = await fetchImpl('https://api.openai.com/v1/responses', {
+  const request = () => fetchImpl('https://api.openai.com/v1/responses', {
     method: 'POST', headers: {Authorization: 'Bearer ' + env.OPENAI_API_KEY, 'Content-Type': 'application/json'}, signal: AbortSignal.timeout(90000),
     body: JSON.stringify({model: env.PO_INTAKE_MODEL || 'gpt-6-astra', store: false, reasoning: {effort: 'low'}, max_output_tokens: 8000, instructions: INSTRUCTIONS, input: [{role: 'user', content}], text: {format: {type: 'json_schema', name: 'purchase_order', strict: true, schema: EXTRACTION_SCHEMA}}}),
   });
-  if (!res.ok) throw new Error('po_extraction_failed_' + res.status);
+  // A busy model (429/5xx) usually clears in seconds: try twice more before failing the email.
+  let res = await request();
+  for (let attempt = 1; attempt <= 2 && (res.status === 429 || res.status >= 500); attempt++) {
+    const code = (await res.clone().json().catch(() => null))?.error?.code;
+    if (code === 'insufficient_quota') break;
+    await new Promise(resolve => setTimeout(resolve, retryDelayMs * attempt));
+    res = await request();
+  }
+  if (!res.ok) {
+    const code = (await res.json().catch(() => null))?.error?.code;
+    throw new Error('po_extraction_failed_' + res.status + (code ? '_' + String(code).replace(/[^a-z0-9_]/gi, '').slice(0, 40) : ''));
+  }
   return JSON.parse(responseText(await res.json(), 'po_extraction_empty'));
 }
 

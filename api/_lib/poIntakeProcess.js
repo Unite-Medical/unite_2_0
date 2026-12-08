@@ -9,6 +9,9 @@ import {extractPurchaseOrder, suggestProducts} from './poIntakeExtract.js';
 
 const STALE_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 3;
+// A rate-limited or unavailable reader says nothing about the email, so those keep retrying longer.
+const MAX_TRANSIENT_ATTEMPTS = 12;
+const TRANSIENT = 'po_extraction_failed_(429|5[0-9][0-9])';
 const MAX_PAGES = 10;
 
 async function storeBlob(key, bytes, contentType, env) {
@@ -20,7 +23,7 @@ async function claim(sql, id, gmailMessageId, now) {
   const row = {id, gmail_message_id: gmailMessageId, status: 'processing', attempts: 1, claimed_at: at, created_at: at, updated_at: at};
   const rows = await sql`INSERT INTO um_rows(tbl,id,data,deleted,updated_at) VALUES('po_intake',${id},${JSON.stringify(row)}::jsonb,false,now())
     ON CONFLICT(tbl,id) DO UPDATE SET data=um_rows.data||jsonb_build_object('status','processing','attempts',COALESCE((um_rows.data->>'attempts')::int,0)+1,'claimed_at',${at}::text,'error',null),updated_at=now()
-    WHERE (um_rows.data->>'status'='failed' AND COALESCE((um_rows.data->>'attempts')::int,0)<${MAX_ATTEMPTS}) OR (um_rows.data->>'status'='processing' AND um_rows.data->>'claimed_at'<${stale})
+    WHERE (um_rows.data->>'status'='failed' AND COALESCE((um_rows.data->>'attempts')::int,0)<(CASE WHEN um_rows.data->>'error' ~ ${'^' + TRANSIENT} THEN ${MAX_TRANSIENT_ATTEMPTS}::int ELSE ${MAX_ATTEMPTS}::int END)) OR (um_rows.data->>'status'='processing' AND um_rows.data->>'claimed_at'<${stale})
     RETURNING data`;
   return rows[0]?.data || null;
 }
@@ -163,7 +166,7 @@ export async function pollMailbox(sql, {env = process.env, fetchImpl = fetch, no
   const stale = now().getTime() - STALE_MS;
   const due = ids.filter(mid => {
     const row = known[intakeIdFor(mid)];
-    return !row || (row.status === 'failed' && Number(row.attempts || 0) < MAX_ATTEMPTS) || (row.status === 'processing' && Date.parse(row.claimed_at || 0) < stale);
+    return !row || (row.status === 'failed' && Number(row.attempts || 0) < (new RegExp('^' + TRANSIENT).test(row.error || '') ? MAX_TRANSIENT_ATTEMPTS : MAX_ATTEMPTS)) || (row.status === 'processing' && Date.parse(row.claimed_at || 0) < stale);
   });
   const processed = [];
   for (const mid of due) {
