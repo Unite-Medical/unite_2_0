@@ -27,7 +27,9 @@ return async function handler(req,res){
    const orderId=source.operational_order_id;
    const operational=orderId?(await sql`SELECT data FROM um_rows WHERE tbl='orders' AND id=${orderId} AND deleted=false`)[0]?.data:null;
    const accounting=orderId?(await sql`SELECT data FROM um_rows WHERE tbl='accounting_jobs' AND id=${'qbo-invoice-'+orderId} AND deleted=false`)[0]?.data:null;
-   return sendJson(res,200,{data:source,operational,accounting:live.session.role==='admin'?accounting:accounting?{status:accounting.status}:null});
+   const admin=live.session.role==='admin';
+   const shipmentInvoices=orderId?(await sql`SELECT data FROM um_rows WHERE tbl='accounting_jobs' AND deleted=false AND data->>'parent_job_id'=${'qbo-invoice-'+orderId} ORDER BY data->>'shipped_at',id`).map(({data:j})=>({label:j.shipment_label,shipped_at:j.shipped_at,total:j.total,status:j.status,invoice_number:j.invoice?.doc_number||null,invoice_url:admin?j.invoice?.url||null:null,email_status:j.invoice_email?.status||null,email_reason:admin?j.invoice_email?.reason||j.last_error||null:null,lines:j.lines})):[];
+   return sendJson(res,200,{data:source,operational,accounting:admin?accounting:accounting?{status:accounting.status}:null,shipment_invoices:shipmentInvoices});
   }
   const origin=req.headers.origin;if(!origin||new URL(origin).host!==(req.headers['x-forwarded-host']||req.headers.host))return sendJson(res,403,{error:'Use the workspace to save orders.'});
   const raw=await readRawBody(req);if(raw.length>500000)throw new Error('This order is too large.');const body=JSON.parse(raw.toString('utf8'));
