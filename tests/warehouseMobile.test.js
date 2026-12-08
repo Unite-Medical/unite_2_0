@@ -335,3 +335,10 @@ test('count submission serialization revisions do not invalidate physical stock 
   assert.equal(inventorySnapshot({...inventory,count_revision:9},[lot]),inventorySnapshot(inventory,[lot]));
   assert.notEqual(inventorySnapshot({...inventory,on_hand:29},[lot]),inventorySnapshot(inventory,[lot]));
 });
+test("a received store-catalog SKU can be counted to zero and posted", () => {
+  const catalogProduct = { id: "TEST", sku: "TEST", name: "Store item", catalog_source: "commerce_products" };
+  const counted = planMobileCount({ body: { ...body(), cases: 0, eaches: 0, units_per_case: undefined }, session, product: catalogProduct, inventory, lots: [lot], bin });
+  assert.equal(counted.ok, true, counted.reason);
+  assert.equal(counted.record.units, 0);
+  assert.equal(countPostingWrites(counted.record, inventory, [lot], { role: "admin" }, catalogProduct).ok, true);
+});
