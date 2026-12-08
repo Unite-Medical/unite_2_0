@@ -153,6 +153,14 @@ export async function sendQboInvoice({context, invoiceId, to, fetchImpl = fetch}
  return {email_status: result.Invoice.EmailStatus || 'EmailSent', delivered_at: result.Invoice.DeliveryInfo?.DeliveryTime || null};
 }
 
+export async function qboInvoiceAlreadyEmailed({context, invoiceId, fetchImpl = fetch}) {
+ const root = context.environment === 'production' ? 'https://quickbooks.api.intuit.com' : 'https://sandbox-quickbooks.api.intuit.com';
+ const response = await fetchImpl(root + '/v3/company/' + encodeURIComponent(context.realmId) + '/invoice/' + encodeURIComponent(invoiceId) + '?minorversion=75', {headers: {Authorization: 'Bearer ' + context.accessToken, Accept: 'application/json'}, signal: AbortSignal.timeout(18000)});
+ const result = await response.json().catch(() => ({}));
+ if (!response.ok || !result.Invoice) throw new Error('QuickBooks could not confirm whether the invoice was already emailed.');
+ return result.Invoice.EmailStatus === 'EmailSent';
+}
+
 // Has QuickBooks email a synced invoice to the customer once, and records the outcome for Ashley's report.
 export async function emailSyncedInvoice(sql, orderId, {getContext = qboAccessContext, fetchImpl = fetch, now = new Date()} = {}) {
  const get = async (table, id) => (await sql`SELECT data FROM um_rows WHERE tbl=${table} AND id=${id} AND deleted=false`)[0]?.data;
@@ -172,8 +180,17 @@ export async function emailSyncedInvoice(sql, orderId, {getContext = qboAccessCo
    AND (data->'invoice_email'->>'status' IN ('pending','failed') OR (data->'invoice_email'->>'status'='sending' AND updated_at<now()-interval '5 minutes')) RETURNING id`;
   if (!claimed.length) return {action: 'none'};
   try {
-   const sent = await sendQboInvoice({context: await getContext(sql), invoiceId: job.invoice.id, to: plan.to, fetchImpl});
-   record = {...record, status: 'sent', attempts, qbo_email_status: sent.email_status};
+   const context = await getContext(sql);
+   const realm = job.invoice_email?.realm_id || order.qbo_realm_id;
+   if (!realm || realm !== context.realmId) {
+    record = {...record, status: 'held', attempts, reason: 'QuickBooks is connected to a different company than the one this invoice was created in.'};
+   } else if (attempts > 1 && await qboInvoiceAlreadyEmailed({context, invoiceId: job.invoice.id, fetchImpl})) {
+    // An earlier attempt may have reached QuickBooks before timing out.
+    record = {...record, status: 'sent', attempts, qbo_email_status: 'EmailSent'};
+   } else {
+    const sent = await sendQboInvoice({context, invoiceId: job.invoice.id, to: plan.to, fetchImpl});
+    record = {...record, status: 'sent', attempts, qbo_email_status: sent.email_status};
+   }
   } catch (error) {
    record = {...record, status: attempts >= 3 ? 'held' : 'failed', attempts, reason: String(error.message || 'send_failed').slice(0, 300)};
   }
@@ -260,7 +277,7 @@ export async function syncOrderAccounting(sql, orderId, {getContext = qboAccessC
  const result = {
   ...job, ...flags, ...(createAttempt ? {create_attempt: createAttempt} : {}),
   ...(invoice ? {invoice} : {}), status, attempts: (job.attempts || 0) + 1, last_error: lastError, updated_at: updatedAt,
-  ...(status === 'synced' && !job.invoice_email ? {invoice_email: {status: 'pending'}} : {}),
+  ...(status === 'synced' && !job.invoice_email ? {invoice_email: {status: 'pending', realm_id: context?.realmId || null}} : {}),
  };
  delete result.claim;
  const resultJson = JSON.stringify(result);

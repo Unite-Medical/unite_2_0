@@ -74,3 +74,46 @@ test('report periods cover today, the week from Monday, and the calendar month',
   assert.equal(new Date(month.from).getDate(), 1);
   assert.equal(new Date(month.to).getMonth(), 0);
 });
+
+const fakeSql = (rows) => {
+  const writes = [];
+  const sql = async (strings, ...values) => {
+    const q = strings.join('?');
+    if (q.includes('purchase_orders')) return [];
+    if (q.startsWith('SELECT data FROM um_rows')) return rows[values[0] + ':' + values[1]] ? [{ data: rows[values[0] + ':' + values[1]] }] : [];
+    if (q.includes('RETURNING id')) return [{ id: values[1] }];
+    writes.push(JSON.parse(values[0]));
+    return [];
+  };
+  return { sql, writes };
+};
+const stored = (invoiceEmail) => ({ 'accounting_jobs:qbo-invoice-UM-1': { ...job, invoice: { ...invoice, bill_email: 'ap@luxe.example' }, invoice_email: invoiceEmail }, 'orders:UM-1': order });
+const ctx = async () => ({ realmId: 'R1', environment: 'sandbox', accessToken: 't' });
+
+test('an invoice from another QuickBooks company is held, never emailed', async () => {
+  const { emailSyncedInvoice } = await import('../api/_lib/orderAccounting.js');
+  const { sql, writes } = fakeSql(stored({ status: 'pending', realm_id: 'R-OLD' }));
+  const calls = [];
+  const out = await emailSyncedInvoice(sql, 'UM-1', { getContext: ctx, fetchImpl: async (url) => { calls.push(url); throw new Error('no'); }, now });
+  assert.equal(out.record.status, 'held');
+  assert.equal(calls.length, 0);
+  assert.equal(writes.at(-1).invoice_email.status, 'held');
+});
+
+test('a retry after a timed-out send checks QuickBooks and does not email twice', async () => {
+  const { emailSyncedInvoice } = await import('../api/_lib/orderAccounting.js');
+  const { sql } = fakeSql(stored({ status: 'failed', attempts: 1, realm_id: 'R1' }));
+  const methods = [];
+  const out = await emailSyncedInvoice(sql, 'UM-1', { getContext: ctx, now, fetchImpl: async (url, options) => { methods.push(options.method || 'GET'); return { ok: true, json: async () => ({ Invoice: { Id: '9001', EmailStatus: 'EmailSent' } }) }; } });
+  assert.equal(out.record.status, 'sent');
+  assert.deepEqual(methods, ['GET']);
+});
+
+test('a first attempt in the same company emails once', async () => {
+  const { emailSyncedInvoice } = await import('../api/_lib/orderAccounting.js');
+  const { sql } = fakeSql(stored({ status: 'pending', realm_id: 'R1' }));
+  const methods = [];
+  const out = await emailSyncedInvoice(sql, 'UM-1', { getContext: ctx, now, fetchImpl: async (url, options) => { methods.push(options.method || 'GET'); return { ok: true, json: async () => ({ Invoice: { Id: '9001', EmailStatus: 'EmailSent' } }) }; } });
+  assert.equal(out.record.status, 'sent');
+  assert.deepEqual(methods, ['POST']);
+});
