@@ -273,7 +273,13 @@ export async function recordPickupSchedule(sql, {poId, input, source, actorId = 
     const po = await getRow(sql, 'purchase_orders', poId);
     const order = po?.order_id ? await getRow(sql, 'orders', po.order_id) : null;
     const plan = planPickupSchedule({po, order, input, source, actorId, now});
-    if (!plan.ok || plan.duplicate) return plan;
+    if (!plan.ok) return plan;
+    if (plan.duplicate) {
+      // Resubmitting the same details retries a supplier email that never went out.
+      if (po.vendor_pickup_notice_status === 'sent' && po.vendor_pickup_notice_for === po.pickup_schedule?.scheduled_at) return plan;
+      const vendor = await emailVendorPickupScheduled(sql, po, {actorId});
+      return {...plan, purchase_order: vendor.purchase_order || po, vendor_email: vendor.ok ? 'sent' : vendor.reason};
+    }
     const saved = await sql`UPDATE um_rows SET data=${json(plan.purchase_order)}::jsonb, updated_at=now() WHERE tbl='purchase_orders' AND id=${po.id} AND deleted=false AND data=${json(po)}::jsonb RETURNING data`;
     if (!saved.length) continue;
     await audit(sql, 'drop_ship.pickup_scheduled', {refId: po.id, orderId: po.order_id, actorId, payload: {source, carrier_name: plan.schedule.carrier_name, bol_number: plan.schedule.bol_number, pickup_date: plan.schedule.pickup_date, changed: plan.changed}, at: plan.schedule.scheduled_at});
