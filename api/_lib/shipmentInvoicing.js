@@ -48,7 +48,7 @@ export function shippedParts({order, items = [], purchaseOrders = []}) {
    });
    if (!lines.length || lines.includes(null)) return parts.push({key: po.id, invalid: true});
    const pickup = (po.shipments || []).some(s => s.pickup);
-   parts.push({key: po.id, label: (pickup ? 'Picked up' : 'Shipped') + ' · PO ' + (po.qbo?.doc_number || po.doc_number || po.id), shipped_at: po.shipped_at || null,
+   parts.push({key: po.id, label: (pickup ? 'Picked up' : 'Shipped') + ', supplier PO ' + (po.qbo?.doc_number || po.doc_number || po.id), shipped_at: po.shipped_at || null,
     freight: index === 0 ? Number(order.freight || 0) : 0, lines});
   });
  } else if (SHIPPED_ORDER.includes(order.status)) {
@@ -72,6 +72,8 @@ export function planShipmentInvoices({order, items = [], purchaseOrders = [], pa
  for (const part of parts) {
   if (byKey.has(part.key)) continue;
   if (part.invalid) { issues.push({key: part.key, reason: 'shipment_quantities_do_not_match_order'}); continue; }
+  // Paid in full before it shipped (e.g. a bank payment for the whole order): billing again would double-charge.
+  if (order.payment_status === 'paid') { issues.push({key: part.key, reason: 'order_already_paid_in_full'}); continue; }
   const over = part.lines.find(l => (invoiced.get(l.order_item_id) || 0) + l.qty > Number(items.find(i => i.id === l.order_item_id)?.qty || 0));
   if (over) { issues.push({key: part.key, reason: 'would_invoice_more_than_ordered'}); continue; }
   for (const l of part.lines) invoiced.set(l.order_item_id, (invoiced.get(l.order_item_id) || 0) + l.qty);

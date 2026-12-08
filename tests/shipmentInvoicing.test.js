@@ -57,7 +57,7 @@ test('a supplier pickup invoices the purchase-order lines at each line’s price
     line_items: [{ order_item_id: 'UM-1-1', qty: 30 }, { order_item_id: 'UM-1-2', qty: 11 }] };
   const plan = planShipmentInvoices({ order: dropShip, items: items.slice(0, 2), purchaseOrders: [po, { ...po, id: 'po_ds_2', status: 'sent' }], parent, now });
   assert.equal(plan.jobs.length, 1);
-  assert.deepEqual([plan.jobs[0].total, plan.jobs[0].shipment_label, plan.complete], [30400, 'Picked up · PO 1025', true]);
+  assert.deepEqual([plan.jobs[0].total, plan.jobs[0].shipment_label, plan.complete], [30400, 'Picked up, supplier PO 1025', true]);
 });
 
 test('the QuickBooks invoice carries only the shipment, its label and the customer PO', () => {
