@@ -165,7 +165,7 @@ function DropShipDetail({ orderId }) {
           <SupplierCard data={data} form={form} setForm={setForm} editable={editable} />
           <ItemsCard items={items} form={form} setForm={setForm} editable={editable} suggestion={data.suggestions.find((s) => s.vendor_id === form.vendor_id)} />
           {toWarehouse ? <Section title="Ship to"><p className="m-0 text-ink-2">Unite Medical warehouse (receiving).</p></Section> : <ShipToCard form={form} setForm={setForm} editable={editable} order={order} />}
-          {!toWarehouse && order.customer_pickup && <PickupCard po={po} busy={busy} run={run} />}
+          {!toWarehouse && order.customer_pickup && <PickupCard key={`${po?.id}:${po?.vendor_id}:${JSON.stringify(po?.pickup_address || null)}:${po?.pickup_hours || ''}`} po={po} busy={busy} run={run} />}
           {!toWarehouse && <PackingSlipCard po={po} form={form} setForm={setForm} editable={editable} orderId={orderId} items={items} order={order} />}
           {editable && (
             <div className="flex flex-wrap gap-2">
