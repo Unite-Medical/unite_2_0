@@ -28,12 +28,14 @@ export function shippedParts({order, items = [], purchaseOrders = []}) {
  const parts = [];
  const plan = Array.isArray(order.shipment_plan) ? order.shipment_plan : [];
  if (plan.length) {
+  // Order freight is billed once: on the part that ships now, or the first part when every item comes from suppliers.
+  const freightKey = (plan.find(s => s.phase === 'now') || plan[0]).id;
   plan.forEach((s, index) => {
    if (s.status !== 'shipped') return;
    const lines = [];
    for (const a of s.items || []) { const got = take(a.sku, Number(a.qty)); if (!got) return parts.push({key: s.id, invalid: true}); lines.push(...got); }
    parts.push({key: s.id, label: 'Shipment ' + (index + 1) + ' of ' + plan.length, shipped_at: s.shipped_at || s.handoff?.at || order.shipped_at || null,
-    freight: s.phase === 'now' ? Number(order.freight || 0) : 0, lines});
+    freight: s.id === freightKey ? Number(order.freight || 0) : 0, lines});
   });
  } else if (order.fulfillment_mode === 'vendor_drop_ship') {
   const shipped = purchaseOrders

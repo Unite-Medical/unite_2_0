@@ -41,16 +41,18 @@ export function planSubmissionFulfillment({draft, stock, actor, choice = null}) 
   if (!choice?.action) return {mode: 'decision_required', stock};
   if (choice.action === 'approval') return {mode: 'approval'};
   if (choice.action !== 'split') throw new Error('Choose how to handle the missing stock.');
-  if (!stock.any_in_stock) throw new Error('Nothing on this order is in stock. Check “Drop-ship from a supplier” or send it for approval.');
   if (stock.lines.some((l) => l.issue)) throw new Error('Some items need a stock review before they can be split. Send the order for approval.');
   if (!SHORTAGE_DESTINATIONS.includes(choice.destination)) throw new Error('Choose where the supplier ships the missing stock.');
+  // Nothing in stock: buy all of it from one or more suppliers for the warehouse; it ships from stock once Darren receives it.
+  // A supplier shipping everything straight to the customer is a drop-ship order instead.
+  if (!stock.any_in_stock && choice.destination !== 'warehouse') throw new Error('Nothing on this order is in stock. To have the supplier ship it straight to the customer, check “Drop-ship from a supplier”.');
   const now = stock.lines.filter((l) => l.available > 0).map((l) => ({sku: l.sku, qty: l.available}));
   const later = stock.lines.filter((l) => l.short > 0).map((l) => ({sku: l.sku, qty: l.short}));
+  const supplier = {id: SHORTAGE_SHIPMENT_ID, items: later, phase: 'later', expected_date: null, internal_origin: 'supplier', status: 'planned', charge: {final_amount: 0, waived: true, approval_status: 'approved'}, supply: {destination: choice.destination}};
   return {
-    mode: 'split', destination: choice.destination,
-    shipment_plan: [
-      {id: 'initial', items: now, phase: 'now', expected_date: null, internal_origin: 'warehouse', status: 'planned', charge: {final_amount: 0, waived: true}},
-      {id: SHORTAGE_SHIPMENT_ID, items: later, phase: 'later', expected_date: null, internal_origin: 'supplier', status: 'planned', charge: {final_amount: 0, waived: true, approval_status: 'approved'}, supply: {destination: choice.destination}},
-    ],
+    mode: 'split', destination: choice.destination, all_from_supplier: !now.length,
+    shipment_plan: now.length
+      ? [{id: 'initial', items: now, phase: 'now', expected_date: null, internal_origin: 'warehouse', status: 'planned', charge: {final_amount: 0, waived: true}}, supplier]
+      : [supplier],
   };
 }

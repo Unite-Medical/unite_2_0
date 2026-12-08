@@ -1,6 +1,7 @@
 import {normalizePickupDetails, timeZoneLabel} from '../../src/lib/salesOrderShipping.js';
 import crypto from 'node:crypto';
 import {isOrderApprover} from './orderApproval.js';
+import {hasPlannedShipments} from './shipmentPlanShape.js';
 
 // Vendor drop-ship: a customer order fulfilled by a supplier shipping straight to the customer.
 // The order never reserves warehouse stock and the PO never enters Darren's receiving queue.
@@ -30,12 +31,19 @@ export function dropShipDocNumber(orderId) { return 'DS-' + crypto.createHash('s
 // Shortage POs cover only the out-of-stock part of a split order. The supplier ships it to the
 // warehouse (Darren receives it) or straight to the customer.
 export const SHORTAGE_SCOPE = 'shortage';
+// QuickBooks item a supplier PO's freight is booked to, found by name.
+export const QBO_FREIGHT_KEY = '__supplier_freight';
+export const QBO_FREIGHT_ITEM_NAMES = ['Freight', 'Freight In', 'Shipping'];
 export const SHORTAGE_SHIPMENT_ID = 'backorder';
 export const SHORTAGE_PO_TYPE = 'backorder';
 export const SHORTAGE_DESTINATIONS = ['warehouse', 'customer'];
 export const WAREHOUSE_ID = 'wh_unite';
 export const WAREHOUSE_SHIP_TO = {recipient: 'Receiving', company: 'Unite Medical', address1: '1487 Trae Lane', address2: '', city: 'Lithia Springs', province: 'GA', zip: '30122', country: 'US', phone: ''};
-export function shortagePoId(orderId) { return dropShipPoId(`${orderId}:${SHORTAGE_SHIPMENT_ID}`); }
+export function shortagePoId(orderId, part = 1) {
+  // The first supplier keeps the original id so existing split orders and their receiving links still match.
+  if (Number(part) > 1) return dropShipPoId(`${orderId}:${SHORTAGE_SHIPMENT_ID}:${Number(part)}`);
+  return dropShipPoId(`${orderId}:${SHORTAGE_SHIPMENT_ID}`);
+}
 // Customer arranges freight: their own carrier collects the goods from the supplier.
 export function isCustomerPickupOrder(order) { return order?.shipping_selection?.kind === 'pickup'; }
 const PICKUP_INSTRUCTIONS = 'Customer pickup. Do not ship. The customer’s carrier will collect this order from you; the address on this PO is its final destination. Pack it with only the Unite Medical packing slip. No invoice, pricing, or company paperwork with the goods. We will email you the customer’s carrier, pickup date and BOL/PRO number. Release the goods only to that carrier, then confirm the pickup at the link we emailed you.';
@@ -83,7 +91,7 @@ export function addressIssues(address, label = 'ship-to address') {
 export function dropShipEligibility(order, reservations = []) {
   if (!order) return {ok: false, reason: 'Order not found.'};
   if (CLOSED_ORDER.has(order.status)) return {ok: false, reason: 'This order is already closed or shipped.'};
-  if (order.shipment_plan?.length > 1) return {ok: false, reason: 'Split-shipment orders are handled in the shipment workspace.'};
+  if (hasPlannedShipments(order)) return {ok: false, reason: 'Split-shipment orders are handled in the shipment workspace.'};
   if (order.distributor_flow === 'blind_ship') return {ok: false, reason: 'Distributor pickup orders cannot be drop-shipped.'};
   if (reservations.some((row) => row.order_id === order.id && ['held', 'committed'].includes(row.status)) || ['inventory_reserved', 'ready_to_ship'].includes(order.status)) {
     return {ok: false, reason: 'Warehouse stock is already reserved for this order. Release it before switching to drop-ship.'};
@@ -189,7 +197,7 @@ export function packingSlipView(po, {order = {}, now = new Date()} = {}) {
   };
 }
 
-export function normalizeDropShipDraft({input = {}, order, items = [], vendor = null, existing = null, actor, shortage = null, now = new Date()} = {}) {
+export function normalizeDropShipDraft({input = {}, order, items = [], vendor = null, existing = null, actor, shortage = null, part = 1, now = new Date()} = {}) {
   if (!order) throw new DropShipError('Order not found.', 404);
   if (existing && existing.status !== 'draft') throw new DropShipError('This drop-ship PO was already approved or sent. Cancel it before making changes.', 409);
   const at = iso(now);
@@ -205,16 +213,23 @@ export function normalizeDropShipDraft({input = {}, order, items = [], vendor = 
   });
   if (inputLines.some((line) => line.order_item_id && !byId.has(line.order_item_id))) throw new DropShipError('An item no longer matches this order. Reload and try again.', 409);
   const complete = lines.length > 0 && lines.every((line) => line.cost != null);
-  const total = complete ? cents(lines.reduce((sum, line) => sum + cents(line.qty * line.cost), 0)) : null;
+  // Freight the supplier charges us is part of the cost of goods (margin), not a customer charge.
+  const rawFreight = input.supplier_freight !== undefined ? input.supplier_freight : existing?.supplier_freight;
+  const freight = rawFreight === '' || rawFreight == null ? 0 : Number(rawFreight);
+  if (!Number.isFinite(freight) || freight < 0 || freight > 1000000) throw new DropShipError('Enter a valid supplier freight amount.');
+  const total = complete ? cents(lines.reduce((sum, line) => sum + cents(line.qty * line.cost), 0) + freight) : null;
   const toWarehouse = shortage?.supply?.destination === 'warehouse';
   const shipTo = toWarehouse ? normalizeAddress(WAREHOUSE_SHIP_TO) : normalizeAddress(input.ship_to || existing?.ship_to || orderShipTo(order));
   const expected = text(input.expected_ship_date, 10);
   if (expected && !/^\d{4}-\d{2}-\d{2}$/.test(expected)) throw new DropShipError('Enter the expected ship date as YYYY-MM-DD.');
-  const id = existing?.id || (shortage ? shortagePoId(order.id) : dropShipPoId(order.id));
-  const docKey = shortage ? `${order.id}:${SHORTAGE_SHIPMENT_ID}` : order.id;
+  const supplierPart = Number(existing?.supplier_part || part) || 1;
+  const partKey = supplierPart > 1 ? `:${supplierPart}` : '';
+  const id = existing?.id || (shortage ? shortagePoId(order.id, supplierPart) : dropShipPoId(order.id + partKey));
+  const docKey = shortage ? `${order.id}:${SHORTAGE_SHIPMENT_ID}${partKey}` : order.id + partKey;
   return {
     ...(existing || {}),
     id, source: 'drop_ship', po_type: toWarehouse ? SHORTAGE_PO_TYPE : DROP_SHIP_PO_TYPE, status: 'draft',
+    supplier_part: supplierPart,
     ...(shortage ? {scope: SHORTAGE_SCOPE, shipment_id: shortage.id, destination: shortage.supply.destination} : {}),
     ...(toWarehouse ? {warehouse_id: WAREHOUSE_ID} : {}),
     revision: Number(existing?.revision || 0) + 1,
@@ -223,7 +238,7 @@ export function normalizeDropShipDraft({input = {}, order, items = [], vendor = 
     customer_id: order.customer_id || null, customer_name: order.customer_name || '', customer_po_number: order.po_number || '',
     vendor_id: vendor?.id || null, vendor_name: vendor?.name || '', vendor_email: text(vendor?.contact_email || vendor?.email, 254).toLowerCase(),
     vendor_qbo_id: vendor?.qbo_vendor_id || vendor?.qbo_id || null,
-    ship_to: shipTo, line_items: lines, total_cost: total, total_cost_confirmed: complete,
+    ship_to: shipTo, line_items: lines, supplier_freight: cents(freight), total_cost: total, total_cost_confirmed: complete,
     total_sell: cents(lines.reduce((sum, line) => sum + cents(line.qty * line.sell_price), 0)),
     currency: 'USD', payment_terms: text(input.payment_terms, 120), vendor_notes: text(input.vendor_notes, 2000),
     expected_ship_date: expected || null,
@@ -240,6 +255,67 @@ export function normalizeDropShipDraft({input = {}, order, items = [], vendor = 
     created_by: existing?.created_by || actor?.user_id || null, created_at: existing?.created_at || at,
     updated_by: actor?.user_id || null, updated_at: at,
   };
+}
+
+// A cancelled PO is reopened as a fresh draft, without its old approval, QuickBooks or supplier-link state.
+export function reopenCancelledPo(po) {
+  return po?.status === 'cancelled' ? {...po, status: 'draft', approved_at: null, approved_by: null, approved_by_email: null, approved_by_name: null, qbo: null, delivery: null, shipments: [], vendor_review_token_hash: null, vendor_link_ciphertext: null} : po;
+}
+export const supplierPart = (po) => Number(po?.supplier_part) || 1;
+const OPEN_PO = new Set(['draft', 'cancelled']);
+
+// Supplier POs for a drop-ship order, or for the missing stock of a split / all-from-supplier order: one PO per supplier.
+// Each line goes to the supplier picked for it; lines already on an approved/sent PO stay where they are.
+// A split order's customer-bound leg is one tracked shipment, so it stays with a single supplier.
+export function planSupplierPos({order, items = [], pos = [], input = {}, vendors = [], actor, shortage = null, upload = null, now = new Date()} = {}) {
+  if (!shortage && order?.fulfillment_mode !== DROP_SHIP_MODE) throw new DropShipError('Mark the order as drop-ship first.');
+  const locked = pos.filter((po) => !OPEN_PO.has(po.status));
+  const lockedIds = new Set(locked.flatMap((po) => (po.line_items || []).map((l) => l.order_item_id)));
+  const openItems = items.filter((item) => !lockedIds.has(item.id));
+  if (!openItems.length) throw new DropShipError('Every item is already on an approved supplier PO.', 409);
+  const drafts = pos.filter((po) => po.status === 'draft');
+  const inputLines = Array.isArray(input.lines) ? input.lines : [];
+  if (inputLines.some((line) => lockedIds.has(line.order_item_id))) throw new DropShipError('An item is already on an approved supplier PO. Reload and try again.', 409);
+  const groups = new Map();
+  for (const item of openItems) {
+    const given = inputLines.find((line) => line.order_item_id === item.id);
+    const current = drafts.find((po) => (po.line_items || []).some((l) => l.order_item_id === item.id));
+    const vendorId = String((given && given.vendor_id !== undefined ? given.vendor_id : current ? current.vendor_id : input.vendor_id) || '');
+    if (vendorId && !vendors.some((v) => v.id === vendorId)) throw new DropShipError('Choose a supplier from the list.');
+    if (!groups.has(vendorId)) groups.set(vendorId, []);
+    groups.get(vendorId).push(item);
+  }
+  if (shortage && shortage.supply?.destination !== 'warehouse' && groups.size + locked.length > 1) {
+    throw new DropShipError('The missing stock of a split order ships to the customer as one shipment, so pick the same supplier for every item.');
+  }
+  const editable = pos.filter((po) => OPEN_PO.has(po.status)).sort((a, b) => supplierPart(a) - supplierPart(b));
+  const used = new Set();
+  let nextPart = Math.max(0, ...pos.map(supplierPart)) + 1;
+  const writes = [];
+  for (const [vendorId, groupItems] of groups) {
+    const reuse = editable.find((po) => !used.has(po.id) && (po.vendor_id || '') === vendorId && po.status === 'draft')
+      || editable.find((po) => !used.has(po.id) && (po.vendor_id || '') === vendorId)
+      || editable.find((po) => !used.has(po.id));
+    if (reuse) used.add(reuse.id);
+    const vendor = vendors.find((v) => v.id === vendorId) || null;
+    const sameVendor = reuse && (reuse.vendor_id || '') === vendorId;
+    const lines = groupItems.map((item) => {
+      const given = inputLines.find((line) => line.order_item_id === item.id);
+      const prior = pos.flatMap((po) => po.line_items || []).find((l) => l.order_item_id === item.id) || {};
+      return {order_item_id: item.id, cost: given ? given.cost : prior.cost, supplier_sku: given ? given.supplier_sku : prior.supplier_sku};
+    });
+    const freightInput = input.freight_by_vendor && Object.hasOwn(input.freight_by_vendor, vendorId) ? input.freight_by_vendor[vendorId] : groups.size === 1 && input.supplier_freight !== undefined ? input.supplier_freight : sameVendor ? reuse.supplier_freight : 0;
+    const paymentTerms = groups.size === 1 && input.payment_terms !== undefined ? input.payment_terms : sameVendor && reuse.payment_terms ? reuse.payment_terms : vendor?.payment_terms;
+    const draft = normalizeDropShipDraft({
+      input: {...input, lines, supplier_freight: freightInput, payment_terms: paymentTerms, ship_to: input.ship_to ?? reuse?.ship_to, vendor_notes: input.vendor_notes ?? reuse?.vendor_notes, expected_ship_date: input.expected_ship_date ?? reuse?.expected_ship_date, packing_slip: input.packing_slip ?? reuse?.packing_slip},
+      order, items: groupItems, vendor, existing: reopenCancelledPo(reuse) || null, actor, shortage, part: reuse ? supplierPart(reuse) : nextPart++, now,
+    });
+    if (upload && !writes.length) draft.customer_po_file = upload;
+    writes.push({po: draft, previous: reuse || null});
+  }
+  const at = iso(now);
+  const cancels = drafts.filter((po) => !used.has(po.id)).map((po) => ({previous: po, po: {...po, status: 'cancelled', cancelled_at: at, cancelled_by: actor?.user_id || null, cancel_reason: 'items_moved_to_another_supplier', updated_at: at}}));
+  return {writes, cancels};
 }
 
 export function dropShipIssues(po, {vendor = null, order = null} = {}) {
@@ -267,8 +343,9 @@ export function dropShipMargin(po) {
   });
   const sell = cents(lines.reduce((n, l) => n + l.sell, 0));
   const known = lines.every((l) => l.cost != null);
-  const cost = known ? cents(lines.reduce((n, l) => n + l.cost, 0)) : null;
-  return {lines, sell, cost, margin: cost == null ? null : cents(sell - cost), margin_pct: cost == null || !sell ? null : Math.round(((sell - cost) / sell) * 1000) / 10, below_cost: lines.some((l) => l.below_cost)};
+  const freight = Number(po?.supplier_freight || 0);
+  const cost = known ? cents(lines.reduce((n, l) => n + l.cost, 0) + freight) : null;
+  return {lines, sell, freight, cost, margin: cost == null ? null : cents(sell - cost), margin_pct: cost == null || !sell ? null : Math.round(((sell - cost) / sell) * 1000) / 10, below_cost: lines.some((l) => l.below_cost)};
 }
 
 // The first approver wins. The conditional UPDATE in the API removes it from every queue at once.
@@ -323,7 +400,7 @@ export function validateTrackingInput(input = {}) {
 }
 
 // Records a tracking number on the PO. The first one marks the customer's order shipped.
-export function planDropShipTracking({po, order, input, source = 'vendor', actorId = null, now = new Date()} = {}) {
+export function planDropShipTracking({po, order, input, source = 'vendor', actorId = null, siblings = [], now = new Date()} = {}) {
   if (!isOrderSupplierPo(po)) return {ok: false, reason: 'Drop-ship purchase order not found.'};
   const inbound = isWarehouseShortagePo(po);
   if (!(inbound ? ['sent', 'partial'] : ['sent', 'shipped']).includes(po.status)) return {ok: false, reason: inbound && po.status === 'received' ? 'The warehouse already received this purchase order.' : 'This purchase order has not been sent to the supplier yet.'};
@@ -356,6 +433,9 @@ export function planDropShipTracking({po, order, input, source = 'vendor', actor
       const plan = (order.shipment_plan || []).map((s) => (s.id === po.shipment_id ? {...s, status: 'shipped', carrier: entry.carrier_label, tracking_number: entry.tracking_number, shipped_at: at, drop_ship_po_id: po.id} : s));
       const allShipped = plan.every((s) => ['shipped', 'cancelled'].includes(s.status));
       nextOrder = {...order, shipment_plan: plan, ...(allShipped ? {status: 'shipped', fulfillment_status: 'fulfilled', shipped_at: at} : {}), tracking_number: order.tracking_number || entry.tracking_number, carrier: order.carrier || entry.carrier_label};
+    } else if (siblings.some((p) => p.id !== po.id && p.status !== 'cancelled' && p.status !== 'shipped')) {
+      // Several suppliers: the customer hears about this one's shipment, and the order is shipped once the last supplier ships.
+      nextOrder = {...order, fulfillment_status: 'partially_fulfilled', tracking_number: order.tracking_number || entry.tracking_number, carrier: order.carrier || entry.carrier_label, drop_ship_po_id: po.id};
     } else {
       nextOrder = {...order, status: 'shipped', fulfillment_status: 'fulfilled', tracking_number: entry.tracking_number, carrier: entry.carrier_label, shipped_at: at, drop_ship_po_id: po.id};
     }
@@ -420,7 +500,7 @@ export function sanitizeDropShipPoForVendor(po = {}) {
     warehouse_delivery: po.vendor_delivery_instructions || null,
     expected_delivery: po.expected_ship_date || null,
     line_items: (po.line_items || []).map((line) => ({sku: line.sku, supplier_sku: line.supplier_sku || null, name: line.name || line.sku, qty: Number(line.qty || 0), cost: Number(line.cost || 0)})),
-    total_cost: Number(po.total_cost || 0), currency: po.currency || 'USD',
+    supplier_freight: Number(po.supplier_freight || 0), total_cost: Number(po.total_cost || 0), currency: po.currency || 'USD',
     vendor_response: po.vendor_response || 'pending', vendor_response_note: po.vendor_response_note || null, vendor_responded_at: po.vendor_responded_at || null,
     sent_at: po.sent_at || null,
     shipments: (po.shipments || []).map((s) => ({carrier_label: s.carrier_label, tracking_number: s.tracking_number, kind: s.kind, ship_date: s.ship_date, reported_at: s.reported_at})),
@@ -443,6 +523,7 @@ export function staffDropShipView(po, {canApprove = false, order = null} = {}) {
 export function buildQboDropShipPo(po, {vendorQboId, itemIds = {}, txnDate} = {}) {
   if (!vendorQboId) throw new DropShipError('Map the supplier to a QuickBooks vendor.');
   const missing = (po.line_items || []).filter((line) => !itemIds[line.sku]).map((line) => line.sku);
+  if (Number(po.supplier_freight) > 0 && !itemIds[QBO_FREIGHT_KEY]) missing.push(QBO_FREIGHT_ITEM_NAMES[0]);
   if (missing.length) throw new DropShipError(`Map these SKUs to QuickBooks items: ${missing.join(', ')}.`);
   const a = po.ship_to || {};
   const lines = [a.recipient, a.company, a.address1, a.address2].filter(Boolean);
@@ -459,7 +540,10 @@ export function buildQboDropShipPo(po, {vendorQboId, itemIds = {}, txnDate} = {}
     Line: (po.line_items || []).map((line) => ({
       Amount: cents(line.qty * line.cost), Description: `${line.name}${line.supplier_sku ? ` (supplier SKU ${line.supplier_sku})` : ''}`.slice(0, 4000),
       DetailType: 'ItemBasedExpenseLineDetail', ItemBasedExpenseLineDetail: {ItemRef: {value: String(itemIds[line.sku])}, Qty: line.qty, UnitPrice: line.cost},
-    })),
+    })).concat(Number(po.supplier_freight) > 0 ? [{
+      Amount: cents(po.supplier_freight), Description: 'Supplier freight',
+      DetailType: 'ItemBasedExpenseLineDetail', ItemBasedExpenseLineDetail: {ItemRef: {value: String(itemIds[QBO_FREIGHT_KEY])}, Qty: 1, UnitPrice: cents(po.supplier_freight)},
+    }] : []),
   };
 }
 
