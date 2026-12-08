@@ -249,7 +249,8 @@ export default async function handler(req, res) {
     if (action === "count" || action === "opening_count") {
       const inventory = await storedRow(sql, "inventory", body.inventory_id),
         lots = await rows(sql, "lots");
-      const product = (await rows(sql, "products")).find(
+      // Store SKUs get stock records when received, so they can be counted too.
+      const product = (await loadWarehouseProducts(sql)).find(
         (p) => p.sku === inventory?.sku,
       );
       const bin = await storedRow(sql, "bins", body.bin_id);
@@ -296,7 +297,7 @@ export default async function handler(req, res) {
       }
       checks.push(
         { table: "inventory", id: inventory.id, before: inventory },
-        { table: "products", id: product.id, before: product },
+        ...(product.catalog_source ? [] : [{ table: "products", id: product.id, before: product }]),
         ...(action === 'opening_count' ? openingBins.filter(b=>body.allocations.some(a=>a.bin_id===b.id)).map(b=>({table:'bins',id:b.id,before:b})) : [{ table: "bins", id: bin.id, before: bin }]),
         ...lots
           .filter(
@@ -328,7 +329,7 @@ export default async function handler(req, res) {
       if (!record) return failure(res, "count_not_found");
       const inventory = await storedRow(sql, "inventory", record.inventory_id),
         lots = await rows(sql, "lots"),
-        product = (await rows(sql, "products")).find(
+        product = (await loadWarehouseProducts(sql)).find(
           (p) => p.sku === record.sku,
         );
       if (!inventory || !product)
