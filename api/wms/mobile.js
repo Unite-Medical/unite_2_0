@@ -16,6 +16,7 @@ import {
   inventorySnapshot,
   planMobileCount,
   planOpeningCount,
+  planStockRecord,
   countPostingWrites,
   safeMap,
   quantityFrom,
@@ -55,7 +56,7 @@ async function save(sql, writes, checks, session, action, requestId) {
     created_at: new Date().toISOString(),
     ref_id: requestId,
     changes: writes
-      .filter((w) => w.table === "warehouse_containers")
+      .filter((w) => w.table === "warehouse_containers" || (action === "stock_record" && w.table === "inventory"))
       .map((w) => ({
         table: w.table,
         id: w.data.id,
@@ -433,6 +434,21 @@ export default async function handler(req, res) {
       result = {
         message:
           "Container recorded. Opening or registering packaging does not add stock.",
+      };
+    } else if (action === "stock_record") {
+      const plan = planStockRecord({
+        body,
+        session,
+        inventory: await rows(sql, "inventory"),
+        products: await rows(sql, "products"),
+        warehouses: await rows(sql, "warehouses"),
+      });
+      if (!plan.ok)
+        return failure(res, plan.reason, plan.reason === "manager_access_required" ? 403 : 400);
+      writes.push({ table: "inventory", before: null, data: plan.record });
+      result = {
+        inventory_id: plan.record.id,
+        message: "Stock record started at 0. Submit the opening count for review to set the balance.",
       };
     } else if (action === "map") {
       if (!manager(session))
