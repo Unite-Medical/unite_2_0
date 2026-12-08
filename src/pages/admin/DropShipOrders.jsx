@@ -165,7 +165,7 @@ function DropShipDetail({ orderId }) {
           <SupplierCard data={data} form={form} setForm={setForm} editable={editable} />
           <ItemsCard items={items} form={form} setForm={setForm} editable={editable} suggestion={data.suggestions.find((s) => s.vendor_id === form.vendor_id)} />
           {toWarehouse ? <Section title="Ship to"><p className="m-0 text-ink-2">Unite Medical warehouse (receiving).</p></Section> : <ShipToCard form={form} setForm={setForm} editable={editable} order={order} />}
-          {!toWarehouse && order.customer_pickup && <PickupCard key={`${po?.id}:${po?.vendor_id}:${JSON.stringify(po?.pickup_address || null)}:${po?.pickup_hours || ''}`} po={po} busy={busy} run={run} />}
+          {!toWarehouse && order.customer_pickup && <PickupCard po={po} busy={busy} run={run} />}
           {!toWarehouse && <PackingSlipCard po={po} form={form} setForm={setForm} editable={editable} orderId={orderId} items={items} order={order} />}
           {editable && (
             <div className="flex flex-wrap gap-2">
@@ -410,6 +410,12 @@ function PickupCard({ po, busy, run }) {
   const [address, setAddress] = useState(() => ({ address1: '', address2: '', city: '', province: '', zip: '', country: 'US', ...(po?.pickup_address || {}) }));
   const [hours, setHours] = useState(po?.pickup_hours || '');
   const [sched, setSched] = useState({ carrier_name: '', bol_number: '', pickup_date: '', contact_name: '', contact_phone: '', note: '' });
+  const savedDock = JSON.stringify([po?.vendor_id, po?.pickup_address || null, po?.pickup_hours || '']);
+  // Reload the dock fields when the saved PO changes (e.g. a new supplier), without touching the schedule form.
+  useEffect(() => {
+    setAddress({ address1: '', address2: '', city: '', province: '', zip: '', country: 'US', ...(po?.pickup_address || {}) });
+    setHours(po?.pickup_hours || '');
+  }, [savedDock]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!po) return <Section title="Customer pickup"><p className="m-0 text-ink-2">Save the purchase order first, then enter the pickup address.</p></Section>;
   const locked = ['cancelled', 'shipped'].includes(po.status);
   const s = po.pickup_schedule;
