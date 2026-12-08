@@ -261,3 +261,8 @@ test('Signature logos never crowd the PO document out of the attachment limit', 
   assert.ok(!intake.attachments.find(a => a.filename === 'PO-4500.pdf').skipped);
   assert.equal(intake.attachments.filter(a => a.skipped === 'too_many_attachments').length, 2);
 });
+
+test('An image attached as a file with a Content-ID is not treated as a signature logo', () => {
+  const parsed = parseGmailMessage(message({parts: [{mimeType: 'image/jpeg', filename: 'po-scan.jpg', headers: [{name: 'Content-Disposition', value: 'attachment; filename="po-scan.jpg"'}, {name: 'Content-ID', value: '<scan>'}], body: {attachmentId: 'a', size: 10}}, {mimeType: 'image/png', filename: 'image001.png', headers: [{name: 'Content-ID', value: '<logo>'}], body: {attachmentId: 'b', size: 10}}]}));
+  assert.deepEqual(parsed.attachments.map(a => a.inline), [false, true]);
+});
