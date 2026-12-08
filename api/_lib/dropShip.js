@@ -1,3 +1,4 @@
+import {normalizePickupDetails, timeZoneLabel} from '../../src/lib/salesOrderShipping.js';
 import crypto from 'node:crypto';
 import {isOrderApprover} from './orderApproval.js';
 
@@ -43,7 +44,8 @@ const BLIND_SHIP_INSTRUCTIONS = 'Blind drop-ship. Ship directly to the address o
 export function withCustomerPickup(po, order) {
   if (!po || isWarehouseShortagePo(po)) return po;
   const pickup = isCustomerPickupOrder(order);
-  return {...po, customer_pickup: pickup, vendor_delivery_instructions: pickup ? PICKUP_INSTRUCTIONS : BLIND_SHIP_INSTRUCTIONS};
+  const site = pickup ? orderPickupSite(order) : null;
+  return {...po, customer_pickup: pickup, ...(site ? {pickup_site: site} : {}), vendor_delivery_instructions: pickup ? PICKUP_INSTRUCTIONS : BLIND_SHIP_INSTRUCTIONS};
 }
 export function isOrderSupplierPo(po) { return po?.source === 'drop_ship' || isDropShipPo(po); }
 export function isWarehouseShortagePo(po) { return po?.po_type === SHORTAGE_PO_TYPE && po?.destination === 'warehouse'; }
@@ -223,8 +225,9 @@ export function normalizeDropShipDraft({input = {}, order, items = [], vendor = 
     customer_pickup: !toWarehouse && isCustomerPickupOrder(order),
     ...(!toWarehouse && isCustomerPickupOrder(order) ? {
       // A different supplier means a different dock: fall back to the new supplier's address, not the old one.
-      pickup_address: normalizePickupAddress(input.pickup_address || (existing?.vendor_id === (vendor?.id || null) ? existing?.pickup_address : null) || vendor?.pickup_address || vendor?.address),
-      pickup_hours: text(input.pickup_hours ?? (existing?.vendor_id === (vendor?.id || null) ? existing?.pickup_hours : ''), 300),
+      pickup_address: normalizePickupAddress(input.pickup_address || (existing?.vendor_id === (vendor?.id || null) ? existing?.pickup_address : null) || orderPickupAddress(order) || vendor?.pickup_address || vendor?.address),
+      pickup_hours: text(input.pickup_hours ?? (existing?.vendor_id === (vendor?.id || null) ? existing?.pickup_hours : null) ?? orderPickupHours(order), 300),
+      ...(orderPickupSite(order) ? {pickup_site: orderPickupSite(order)} : {}),
     } : {}),
     vendor_delivery_instructions: toWarehouse
       ? 'Ship to the Unite Medical warehouse at the address on this PO. Put the PO number on the packing list.'
@@ -418,6 +421,8 @@ export function sanitizeDropShipPoForVendor(po = {}) {
     shipments: (po.shipments || []).map((s) => ({carrier_label: s.carrier_label, tracking_number: s.tracking_number, kind: s.kind, ship_date: s.ship_date, reported_at: s.reported_at})),
     packing_slip_available: !isWarehouseShortagePo(po), tracking_requested: true, customer_pickup: Boolean(po.customer_pickup),
     pickup_schedule: po.customer_pickup && po.pickup_schedule ? scheduleView(po.pickup_schedule) : null,
+    pickup_site: po.customer_pickup && po.pickup_site ? siteView(po.pickup_site, {includeEmail: true}) : null,
+    pickup_address: po.customer_pickup && po.pickup_address ? normalizePickupAddress(po.pickup_address) : null, pickup_hours: po.customer_pickup ? po.pickup_hours || null : null,
   };
 }
 
@@ -555,6 +560,64 @@ export function pickupAddressLines(address) {
   const a = address || {};
   return [a.address1, a.address2, [a.city, [a.province, a.zip].filter(Boolean).join(' ')].filter(Boolean).join(', '), a.country && a.country !== 'US' ? a.country : ''].filter(Boolean);
 }
+// Pickup details the rep entered on the order (address, hours, dock, contacts, trailer), carried onto the supplier PO.
+function orderPickupDetails(order) {
+  const p = isCustomerPickupOrder(order) ? order?.shipping_selection?.pickup : null;
+  return p ? normalizePickupDetails(p) : null;
+}
+function orderPickupAddress(order) {
+  const p = orderPickupDetails(order);
+  return p?.address1 ? p : null;
+}
+function orderPickupHours(order) {
+  const p = orderPickupDetails(order);
+  return p?.hours ? [p.hours, timeZoneLabel(p.time_zone)].filter(Boolean).join(' · ') : '';
+}
+const SITE_KEYS = ['time_zone', 'site_first_name', 'site_last_name', 'site_phone', 'site_email', 'loading_dock', 'appointment_required', 'liftgate', 'trailer_type', 'instructions'];
+export function orderPickupSite(order) {
+  const p = orderPickupDetails(order);
+  if (!p || !SITE_KEYS.some((key) => p[key])) return null;
+  return Object.fromEntries(SITE_KEYS.map((key) => [key, p[key] || '']));
+}
+// The on-site contact's email usually carries the supplier's domain, so the customer never gets it.
+function siteView(site = {}, {includeEmail = false} = {}) {
+  const view = Object.fromEntries(SITE_KEYS.map((key) => [key, site[key] || '']));
+  view.time_zone_label = timeZoneLabel(view.time_zone);
+  view.site_contact_name = [view.site_first_name, view.site_last_name].filter(Boolean).join(' ');
+  if (!includeEmail) delete view.site_email;
+  return view;
+}
+const yesNoLabel = (value) => (value === 'yes' ? 'Yes' : value === 'no' ? 'No' : '');
+export function pickupSiteLines(site, {includeEmail = false} = {}) {
+  if (!site) return [];
+  const v = siteView(site, {includeEmail});
+  return [
+    ...(v.site_contact_name || v.site_phone || v.site_email ? [`On-site contact: ${[v.site_contact_name, v.site_phone, includeEmail ? v.site_email : ''].filter(Boolean).join(', ')}`] : []),
+    ...(v.loading_dock ? [`Loading dock: ${yesNoLabel(v.loading_dock)}`] : []),
+    ...(v.appointment_required ? [`Appointment / call ahead required: ${yesNoLabel(v.appointment_required)}`] : []),
+    ...(v.liftgate ? [`Liftgate needed: ${yesNoLabel(v.liftgate)}`] : []),
+    ...(v.trailer_type ? [`Equipment: ${v.trailer_type}`] : []),
+    ...(v.instructions ? [`Special instructions: ${v.instructions}`] : []),
+  ];
+}
+// Where an individual order stands in the customer-pickup flow; copied onto the order so staff see it there.
+export function orderPickupStatus(po = {}, now = new Date()) {
+  const shipment = (po.shipments || []).at(-1);
+  const s = po.pickup_schedule;
+  const state = shipment || po.status === 'shipped' ? 'picked_up' : s ? 'scheduled' : po.customer_pickup_request_status === 'sent' ? 'awaiting_details' : po.status === 'sent' ? 'link_not_sent' : 'po_not_sent';
+  return {
+    state, purchase_order_id: po.id || null,
+    carrier_name: shipment?.carrier_label || s?.carrier_name || null, bol_number: shipment?.tracking_number || s?.bol_number || null,
+    pickup_date: s?.pickup_date || null, picked_up_on: shipment ? shipment.ship_date || String(shipment.reported_at || '').slice(0, 10) || null : null,
+    link_sent_at: po.customer_pickup_emailed_at || null, supplier_notified_at: po.vendor_pickup_notice_status === 'sent' ? po.vendor_pickup_notice_at || null : null,
+    updated_at: iso(now),
+  };
+}
+// The order's contact plus the customer's freight contact entered on the order, who usually books the truck.
+export function pickupRequestRecipients({order, organizations = [], notificationRecipients = []} = {}) {
+  const freight = orderPickupDetails(order)?.freight_contact_email;
+  return [...new Set([...customerNoticeRecipients({order, organizations, notificationRecipients}), ...(freight ? [freight] : [])])];
+}
 function scheduleView(s = {}) {
   return {carrier_name: s.carrier_name, bol_number: s.bol_number, pickup_date: s.pickup_date, contact_name: s.contact_name || null, contact_phone: s.contact_phone || null, note: s.note || null, scheduled_at: s.scheduled_at || null};
 }
@@ -614,6 +677,7 @@ export function customerPickupView(po = {}, order = {}) {
     id: po.id, order_number: po.order_number || order.source_order_number || order.id, customer_po_number: po.customer_po_number || order.po_number || null,
     status: shipments.length || po.status === 'shipped' ? 'picked_up' : po.pickup_schedule ? 'scheduled' : 'awaiting_details',
     pickup_address: po.pickup_address ? normalizePickupAddress(po.pickup_address) : null, pickup_hours: po.pickup_hours || null,
+    site: po.pickup_site ? siteView(po.pickup_site) : null,
     deliver_to: po.ship_to ? normalizeAddress(po.ship_to) : null,
     items: (po.line_items || []).map((line) => ({sku: line.sku, name: line.name || line.sku, qty: Number(line.qty || 0)})),
     schedule: po.pickup_schedule ? scheduleView(po.pickup_schedule) : null,
@@ -631,6 +695,7 @@ export function customerPickupRequestEmail({po, order = {}, link, reminder = fal
       '',
       ...pickupAddressLines(po.pickup_address),
       ...(po.pickup_hours ? [`Pickup hours: ${po.pickup_hours}`] : []),
+      ...pickupSiteLines(po.pickup_site),
       '',
       'Once your pickup is booked, send us the carrier, pickup date and BOL or PRO number here so we can release the order to your driver:',
       link,

@@ -5,7 +5,7 @@ import {buildOrderShippedEvent, resolveOrderIntercomRecipient, trackIntercomEven
 import {qboAccessContext} from './qboTokens.js';
 import {qboPoRequest} from './qboPurchaseOrders.js';
 import {decryptVendorToken, encryptVendorToken, hashCustomerPickupToken, hashVendorReviewToken, publicAppOrigin} from './vendorPoLinks.js';
-import {buildDropShipCustomerNotices, buildQboDropShipPo, customerNoticeRecipients, customerPickupRequestEmail, DropShipError, isWarehouseShortagePo, pickupAddressIssues, planDropShipTracking, planPickupSchedule, vendorPickupScheduledEmail, vendorTrackingEmail} from './dropShip.js';
+import {buildDropShipCustomerNotices, buildQboDropShipPo, customerPickupRequestEmail, orderPickupStatus, pickupRequestRecipients, DropShipError, isWarehouseShortagePo, pickupAddressIssues, planDropShipTracking, planPickupSchedule, vendorPickupScheduledEmail, vendorTrackingEmail} from './dropShip.js';
 
 const SUPPLIER_FROM = 'purchasing@unitemedical.net';
 const CUSTOMER_FROM = 'support@unitemedical.net';
@@ -174,6 +174,7 @@ export async function recordDropShipTracking(sql, {poId, input, source, actorId 
       tx`INSERT INTO um_rows(tbl,id,data,deleted,updated_at) SELECT 'audit_log',${auditRow.id},${json(auditRow)}::jsonb,false,now() WHERE EXISTS (SELECT 1 FROM um_rows WHERE tbl='purchase_orders' AND id=${po.id} AND data->'shipments' @> ${json([{id: plan.entry.id}])}::jsonb) ON CONFLICT(tbl,id) DO NOTHING`,
     ]);
     if (!results[0]?.length) continue;
+    if (plan.purchase_order?.customer_pickup) await syncOrderPickupStatus(sql, plan.purchase_order, now);
     if (notices.length && !customerIoConfigured()) await sendQueuedNoticesDirect(sql, notices);
     if (plan.first && plan.order_changed) {
       try {
@@ -220,12 +221,13 @@ export async function emailCustomerPickupRequest(sql, po, {reminder = false, act
   const at = new Date(now).toISOString();
   if (pickupAddressIssues(po.pickup_address).length) {
     const updated = await patchPo(sql, po.id, {customer_pickup_request_status: 'needs_pickup_address'});
+    await syncOrderPickupStatus(sql, updated || po, now);
     return {ok: false, reason: 'pickup_address_required', purchase_order: updated || po};
   }
   const order = po.order_id ? await getRow(sql, 'orders', po.order_id) : null;
   if (!order) return {ok: false, reason: 'order_not_found', purchase_order: po};
   const [organizations, notificationRecipients] = await noticeContacts(sql);
-  const recipients = customerNoticeRecipients({order, organizations, notificationRecipients});
+  const recipients = pickupRequestRecipients({order, organizations, notificationRecipients});
   if (!recipients.length) {
     const updated = await patchPo(sql, po.id, {customer_pickup_request_status: 'no_customer_email'});
     return {ok: false, reason: 'no_customer_email', purchase_order: updated || po};
@@ -248,7 +250,20 @@ export async function emailCustomerPickupRequest(sql, po, {reminder = false, act
     : {customer_pickup_request_status: 'failed', customer_pickup_request_error: reason};
   const updated = await patchPo(sql, current.id, patch);
   await audit(sql, reminder ? 'drop_ship.customer_pickup_reminded' : 'drop_ship.customer_pickup_requested', {refId: current.id, orderId: current.order_id, actorId, payload: {ok, reason, recipients: recipients.length}, at});
+  await syncOrderPickupStatus(sql, updated || current, now);
   return {ok, reason, purchase_order: updated || current};
+}
+
+// Copies the pickup state onto the order (and its order-workspace record) so the order page shows where it stands.
+export async function syncOrderPickupStatus(sql, po, now = new Date()) {
+  if (!po?.customer_pickup || !po.order_id) return null;
+  const status = orderPickupStatus(po, now);
+  try {
+    const rows = await sql`UPDATE um_rows SET data=data || ${json({pickup_status: status})}::jsonb, updated_at=now() WHERE tbl='orders' AND id=${po.order_id} AND deleted=false RETURNING data->>'commerce_order_id' AS commerce_order_id`;
+    const commerceId = rows[0]?.commerce_order_id;
+    if (commerceId) await sql`UPDATE um_rows SET data=data || ${json({pickup_status: status})}::jsonb, updated_at=now() WHERE tbl='commerce_orders' AND id=${commerceId} AND deleted=false`;
+  } catch { /* the PO remains the source of truth; the order copy refreshes on the next pickup event */ }
+  return status;
 }
 
 async function emailVendorPickupScheduled(sql, po, {actorId = null} = {}) {
@@ -278,12 +293,14 @@ export async function recordPickupSchedule(sql, {poId, input, source, actorId = 
       // Resubmitting the same details retries a supplier email that never went out.
       if (po.vendor_pickup_notice_status === 'sent' && po.vendor_pickup_notice_for === po.pickup_schedule?.scheduled_at) return plan;
       const vendor = await emailVendorPickupScheduled(sql, po, {actorId});
+      await syncOrderPickupStatus(sql, vendor.purchase_order || po, now);
       return {...plan, purchase_order: vendor.purchase_order || po, vendor_email: vendor.ok ? 'sent' : vendor.reason};
     }
     const saved = await sql`UPDATE um_rows SET data=${json(plan.purchase_order)}::jsonb, updated_at=now() WHERE tbl='purchase_orders' AND id=${po.id} AND deleted=false AND data=${json(po)}::jsonb RETURNING data`;
     if (!saved.length) continue;
     await audit(sql, 'drop_ship.pickup_scheduled', {refId: po.id, orderId: po.order_id, actorId, payload: {source, carrier_name: plan.schedule.carrier_name, bol_number: plan.schedule.bol_number, pickup_date: plan.schedule.pickup_date, changed: plan.changed}, at: plan.schedule.scheduled_at});
     const vendor = await emailVendorPickupScheduled(sql, saved[0].data, {actorId});
+    await syncOrderPickupStatus(sql, vendor.purchase_order || saved[0].data, now);
     return {...plan, purchase_order: vendor.purchase_order || saved[0].data, vendor_email: vendor.ok ? 'sent' : vendor.reason};
   }
   return {ok: false, reason: 'This order changed. Try again.'};

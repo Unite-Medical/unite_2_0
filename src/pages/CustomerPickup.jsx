@@ -63,6 +63,14 @@ export function CustomerPickup() {
         <h2 style={h2}>Pickup address</h2>
         {a ? <address style={{ fontStyle: 'normal', lineHeight: 1.6 }}>{[a.address1, a.address2, [a.city, [a.province, a.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).map((line) => <div key={line}>{line}</div>)}</address> : <p style={{ margin: 0 }}>We’ll email you the pickup address shortly.</p>}
         {pickup.pickup_hours && <p style={{ margin: '8px 0 0' }}><strong>Pickup hours:</strong> {pickup.pickup_hours}</p>}
+{pickup.site && <dl style={{ margin: '10px 0 0', display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '4px 14px', fontSize: 14 }}>
+          {pickup.site.site_contact_name && <><dt style={label}>ON-SITE CONTACT</dt><dd style={{ margin: 0 }}>{[pickup.site.site_contact_name, pickup.site.site_phone].filter(Boolean).join(', ')}</dd></>}
+          {pickup.site.loading_dock && <><dt style={label}>LOADING DOCK</dt><dd style={{ margin: 0 }}>{pickup.site.loading_dock === 'yes' ? 'Yes' : 'No'}</dd></>}
+          {pickup.site.appointment_required && <><dt style={label}>APPOINTMENT</dt><dd style={{ margin: 0 }}>{pickup.site.appointment_required === 'yes' ? 'Required — call ahead' : 'Not required'}</dd></>}
+          {pickup.site.liftgate && <><dt style={label}>LIFTGATE</dt><dd style={{ margin: 0 }}>{pickup.site.liftgate === 'yes' ? 'Needed' : 'Not needed'}</dd></>}
+          {pickup.site.trailer_type && <><dt style={label}>EQUIPMENT</dt><dd style={{ margin: 0 }}>{pickup.site.trailer_type}</dd></>}
+          {pickup.site.instructions && <><dt style={label}>INSTRUCTIONS</dt><dd style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{pickup.site.instructions}</dd></>}
+        </dl>}
         <p style={{ margin: '12px 0 0', color: D.ink2, fontSize: 13 }}>Your carrier collects the order here. Tell the driver to reference your PO{pickup.customer_po_number ? ` ${pickup.customer_po_number}` : ''} and the BOL number below.</p>
       </section>
 

@@ -226,6 +226,16 @@ function DropShipPanel({ po, id, token, onSaved }) {
             {scheduled.note && <><dt style={label}>NOTE</dt><dd style={{ margin: 0 }}>{scheduled.note}</dd></>}
           </dl>
         ) : <p style={{ margin: '14px 0 0', color: D.ink2 }}>The customer is booking the truck. We’ll email you their carrier, pickup date and BOL/PRO number as soon as they send them.</p>}
+        {(po.pickup_address || po.pickup_site) && <div style={{ marginTop: 14, fontSize: 14 }}>
+          <div style={label}>PICKUP DETAILS WE GAVE THE CUSTOMER</div>
+          {po.pickup_address && <div>{[po.pickup_address.address1, po.pickup_address.address2, [po.pickup_address.city, po.pickup_address.province, po.pickup_address.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')}</div>}
+          {po.pickup_hours && <div>Hours: {po.pickup_hours}</div>}
+          {po.pickup_site?.site_contact_name && <div>On-site contact: {[po.pickup_site.site_contact_name, po.pickup_site.site_phone, po.pickup_site.site_email].filter(Boolean).join(', ')}</div>}
+          {po.pickup_site?.loading_dock && <div>Loading dock: {po.pickup_site.loading_dock === 'yes' ? 'Yes' : 'No'} · Appointment: {po.pickup_site.appointment_required === 'yes' ? 'Required' : 'Not required'} · Liftgate: {po.pickup_site.liftgate === 'yes' ? 'Needed' : 'Not needed'}</div>}
+          {po.pickup_site?.trailer_type && <div>Equipment: {po.pickup_site.trailer_type}</div>}
+          {po.pickup_site?.instructions && <div style={{ whiteSpace: 'pre-wrap' }}>Instructions: {po.pickup_site.instructions}</div>}
+          <div style={{ color: D.ink2, fontSize: 12, marginTop: 4 }}>If any of this is wrong, reply to our email so we can correct it before the truck arrives.</div>
+        </div>}
         <a href={slipUrl} style={{ ...primary, display: 'inline-block', marginTop: 14, textDecoration: 'none' }}>Download packing slip (PDF)</a>
       </div> : <div style={{ padding: 18, border: `2px solid ${D.plum}`, borderRadius: 10, background: D.card }}>
         <h2 style={{ fontSize: 18, margin: '0 0 8px' }}>Blind drop-ship order</h2>

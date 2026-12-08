@@ -424,6 +424,7 @@ function PickupCard({ po, busy, run }) {
   return (
     <Section title="Customer pickup">
       {po.status !== 'cancelled' && !po.pickup_address?.address1 && <p className="m-0 mb-2 text-warn">Enter the pickup address. The customer can’t be sent their pickup link without it.</p>}
+      {po.pickup_site && <p className="m-0 mb-2">From the order: {[[po.pickup_site.site_first_name, po.pickup_site.site_last_name].filter(Boolean).join(' '), po.pickup_site.site_phone].filter(Boolean).join(', ')}{po.pickup_site.trailer_type ? ` · ${po.pickup_site.trailer_type}` : ''}{po.pickup_site.loading_dock ? ` · dock ${po.pickup_site.loading_dock}` : ''}{po.pickup_site.appointment_required === 'yes' ? ' · appointment required' : ''}{po.pickup_site.liftgate === 'yes' ? ' · liftgate' : ''}{po.pickup_site.instructions ? ` · ${po.pickup_site.instructions}` : ''}</p>}
       <p className="m-0 mb-2 text-ink-2">Where the customer’s carrier collects it, usually the supplier’s dock. The customer sees only this street address and the hours, never the supplier’s name.</p>
       <div className="grid gap-3 md:grid-cols-2">
         {input('address1', 'Pickup address', 'md:col-span-2')}{input('address2', 'Address line 2', 'md:col-span-2')}
