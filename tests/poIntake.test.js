@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildIntakeDraft, draftIdFor, duplicateOf, intakeFlags, intakeIdFor, looksLikePatientInformation, matchCustomer, matchLine, parseGmailMessage, publicIntake, sanitizeExtraction, senderAuthentication} from '../api/_lib/poIntake.js';
-import {processMessage} from '../api/_lib/poIntakeProcess.js';
+import {pollMailbox, processMessage} from '../api/_lib/poIntakeProcess.js';
 import {createOrderDraftHandler} from '../api/admin/order-drafts.js';
 import {draftInScope} from '../api/_lib/operationalScope.js';
 
@@ -171,6 +171,7 @@ test('An emailed PO draft cannot be submitted until staff confirm they checked i
   const writes = [];
   const sql = async (strings, ...v) => {
     const q = strings.join('?');
+    if (q.startsWith("SELECT data FROM um_rows WHERE tbl='commerce_orders' AND deleted=false AND id<>")) return [...rows.entries()].filter(([k, r]) => k.startsWith('commerce_orders:') && r.id !== v[0] && r.customer_id === v[1] && String(r.po_number || '').trim().toLowerCase() === v[2]).map(([, data]) => ({data}));
     if (q.startsWith('SELECT data FROM um_rows WHERE tbl=')) return rows.has(v[0] + ':' + v[1]) ? [{data: rows.get(v[0] + ':' + v[1])}] : [];
     if (q.startsWith('UPDATE um_rows SET data=')) { rows.set('commerce_orders:' + id, JSON.parse(v[0])); return [{id}]; }
     if (q.startsWith('INSERT INTO um_rows(tbl,id,data) SELECT')) { writes.push(v[0]); rows.set(v[0] + ':' + v[1], JSON.parse(v[2])); return []; }
@@ -179,7 +180,12 @@ test('An emailed PO draft cannot be submitted until staff confirm they checked i
   sql.transaction = async cb => Promise.all(cb(sql));
   const sales = {user_id: 'jacobe-id', email: 'rep@example.test', role: 'sales'};
   const handler = createOrderDraftHandler({getSql: () => sql, authorize: async () => ({ok: true, session: sales}), scopeFor: async () => ['c1'], syncAccounting: async () => ({})});
+  rows.set('commerce_orders:old', {id: 'old', number: 'UM-9', customer_id: 'c1', po_number: 'PO-77', draft: false});
   let out = res();
+  await handler(req({action: 'submit', id, revision: 1, draft: {...input, po_number: 'po-77 '}, intake_verified: true}), out);
+  assert.equal(out.statusCode, 400);
+  assert.match(out.body.error, /already on order UM-9/);
+  out = res();
   await handler(req({action: 'submit', id, revision: 1, draft: input}), out);
   assert.equal(out.statusCode, 400);
   assert.match(out.body.error, /checked this against the PO/);
@@ -196,4 +202,42 @@ test('Unassigned emailed PO drafts are visible to order-entry staff; other unass
   const session = {user_id: 'u1'};
   assert.equal(draftInScope([], {draft: true, customer_id: '', created_by: 'po_intake', intake: {source: 'email'}}, session), true);
   assert.equal(draftInScope([], {draft: true, customer_id: '', created_by: 'someone-else'}, session), false);
+});
+
+test('A PO line with no price uses the Unite price instead of $0', () => {
+  const x = extraction({lines: [{sku: 'GLV-100', quantity: 2, unit_price: null, line_total: null}], po_total: null});
+  assert.equal(x.lines[0].unit_price, null);
+  const built = buildIntakeDraft({draftId: draftIdFor('gmail-p'), parsed: parseGmailMessage(message()), extraction: x, customer, products});
+  assert.equal(built.lines[0].price_status, 'missing');
+  assert.equal(built.draft.lines[0].unit_price, 20);
+  assert.equal(built.draft.pricing_issues.length, 0);
+});
+
+test('Patient details in the email body are held before anything is sent for reading', async () => {
+  const db = intakeDb();
+  const msg = message({parts: [{mimeType: 'text/plain', body: {data: b64('PO 4500. Patient name: Jane Doe')}}]});
+  let extracted = 0;
+  const out = await processMessage(db.sql, gmail(msg), 'msg123', {env: {}, extract: async () => { extracted++; return extraction(); }, store: async () => {}});
+  assert.equal(out.status, 'held_patient_info');
+  assert.equal(extracted, 0);
+});
+
+test('Polling pages past the first page of the inbox so older POs are still read', async () => {
+  const pages = {undefined: {messages: [{id: 'new1'}], nextPageToken: 't2'}, t2: {messages: [{id: 'old1'}]}};
+  const seen = [];
+  const sql = async (strings, ...v) => { const q = strings.join('?'); if (q.includes('id=ANY(')) { seen.push(...v[0]); return [{id: 'gmail-new1', data: {status: 'draft_created'}}]; } return []; };
+  const fetchImpl = async url => {
+    const u = new URL(url);
+    if (u.host === 'oauth2.googleapis.com') return new Response(JSON.stringify({access_token: 'a'}));
+    return new Response(JSON.stringify(pages[u.searchParams.get('pageToken') ?? undefined]));
+  };
+  const {encryptQboSecret} = await import('../api/_lib/qboTokens.js');
+  const key = Buffer.alloc(32, 1).toString('base64');
+  const credential = {id: 'po_intake_gmail', status: 'connected', refresh_token_sealed: encryptQboSecret('r', key)};
+  const processed = [];
+  const result = await pollMailbox(sql, {env: {QBO_TOKEN_ENCRYPTION_KEY: key}, fetchImpl, credential, limit: 0});
+  assert.equal(result.ok, true);
+  assert.deepEqual(seen, ['gmail-old1', 'gmail-new1']);
+  assert.equal(result.remaining, 1);
+  assert.deepEqual(processed, []);
 });

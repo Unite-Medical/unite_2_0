@@ -11,7 +11,8 @@ import {mappingIdFor, normalizePart, publicIntake} from '../_lib/poIntake.js';
 
 // Emailed POs review queue. Staff see what arrived in po-intake@, open the prepared draft, download the
 // original attachments, match unknown items and dismiss non-orders. Nothing here submits an order.
-const visible = (scope, row) => !row.customer_id || customerInScope(scope, row.customer_id);
+// Once staff pick a customer on the draft, that customer decides who can see the emailed PO.
+const visible = (scope, row, draftCustomer) => { const customer = row.customer_id || draftCustomer; return !customer || customerInScope(scope, customer); };
 
 export function createPoIntakeHandler({getSql = () => process.env.DATABASE_URL ? neon(process.env.DATABASE_URL) : null, authorize = authorizeLiveRequest, scopeFor = operationalCustomerScope, poll = pollMailbox, readBlob = get, env = process.env} = {}) {
   return async function handler(req, res) {
@@ -24,7 +25,7 @@ export function createPoIntakeHandler({getSql = () => process.env.DATABASE_URL ?
       if (!live.ok) return sendJson(res, live.reason === 'authentication_required' ? 401 : 403, {error: 'Sign in with an order-entry role.'});
       const scope = await scopeFor(sql, live.session, req);
       const admin = live.session.role === 'admin';
-      const load = async id => { const row = (await sql`SELECT data FROM um_rows WHERE tbl='po_intake' AND id=${String(id || '')} AND deleted=false`)[0]?.data; return row && visible(scope, row) ? row : null; };
+      const load = async id => { const hit = (await sql`SELECT p.data, o.data->>'customer_id' AS draft_customer FROM um_rows p LEFT JOIN um_rows o ON o.tbl='commerce_orders' AND o.id=p.data->>'draft_id' AND o.deleted=false WHERE p.tbl='po_intake' AND p.id=${String(id || '')} AND p.deleted=false`)[0]; return hit && visible(scope, hit.data, hit.draft_customer) ? hit.data : null; };
       if (req.method === 'GET') {
         if (req.query.id && req.query.attachment != null) {
           const row = await load(req.query.id), a = row?.attachments?.[Number(req.query.attachment)];
@@ -43,7 +44,7 @@ export function createPoIntakeHandler({getSql = () => process.env.DATABASE_URL ?
           if (!row) return sendJson(res, 404, {error: 'Emailed PO not found.'});
           return sendJson(res, 200, {data: {...publicIntake(row), body_excerpt: row.body_excerpt || ''}});
         }
-        const rows = (await sql`SELECT data FROM um_rows WHERE tbl='po_intake' AND deleted=false ORDER BY COALESCE(data->>'received_at',data->>'created_at') DESC LIMIT 200`).map(r => r.data).filter(r => visible(scope, r));
+        const rows = (await sql`SELECT p.data, o.data->>'customer_id' AS draft_customer FROM um_rows p LEFT JOIN um_rows o ON o.tbl='commerce_orders' AND o.id=p.data->>'draft_id' AND o.deleted=false WHERE p.tbl='po_intake' AND p.deleted=false ORDER BY COALESCE(p.data->>'received_at',p.data->>'created_at') DESC LIMIT 200`).filter(r => visible(scope, r.data, r.draft_customer)).map(r => r.data);
         return sendJson(res, 200, {rows: rows.map(publicIntake), connection: {...connectionSummary(await readCredential(sql)), configured: oauthConfigured(env), can_connect: admin}});
       }
       const origin = req.headers.origin;
@@ -72,7 +73,7 @@ export function createPoIntakeHandler({getSql = () => process.env.DATABASE_URL ?
       if (body.action === 'create_draft') {
         if (!['duplicate', 'needs_review'].includes(row.status) || !row.extraction) return sendJson(res, 409, {error: 'A draft can’t be created for this email.'});
         const customer = row.customer_id ? (await sql`SELECT data FROM um_rows WHERE tbl='commerce_customers' AND id=${row.customer_id} AND deleted=false`)[0]?.data : null;
-        const created = await createIntakeDraft(sql, row, {customer, attempt: 1 + Number(row.forced_drafts || 0)});
+        const created = await createIntakeDraft(sql, row, {customer, attempt: 1 + Number(row.forced_drafts || 0), duplicateAcknowledged: row.status === 'duplicate'});
         await sql`UPDATE um_rows SET data=data||${JSON.stringify({status: customer ? 'draft_created' : 'needs_customer', draft_id: created.draft.id, draft_number: created.draft.number, lines: created.lines, total: created.draft.total, forced_drafts: Number(row.forced_drafts || 0) + 1, updated_at: at})}::jsonb,updated_at=now() WHERE tbl='po_intake' AND id=${row.id}`;
         await audit('po_intake.draft_forced', {draft_id: created.draft.id});
         return sendJson(res, 200, {ok: true, draft_id: created.draft.id});
@@ -85,7 +86,7 @@ export function createPoIntakeHandler({getSql = () => process.env.DATABASE_URL ?
         if (!product || product.status !== 'active') return sendJson(res, 400, {error: 'Choose an active product.'});
         const customerId = String(body.customer_id || row.customer_id || '');
         if (customerId && !customerInScope(scope, customerId)) return sendJson(res, 404, {error: 'Customer not found in your scope.'});
-        if (normalizePart(external).length >= 3) {
+        if (normalizePart(external).length >= 3 && (customerId || admin)) {
           const mapping = {id: mappingIdFor(customerId, external), customer_id: customerId || null, external_sku: external, product_id: product.id, sku: product.sku, learned_by: live.session.user_id, learned_at: at, source: 'emailed_po'};
           await sql`INSERT INTO um_rows(tbl,id,data,deleted,updated_at) VALUES('po_sku_mappings',${mapping.id},${JSON.stringify(mapping)}::jsonb,false,now()) ON CONFLICT(tbl,id) DO UPDATE SET data=EXCLUDED.data,deleted=false,updated_at=now()`;
         }

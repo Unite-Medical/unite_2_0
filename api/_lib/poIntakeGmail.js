@@ -46,7 +46,7 @@ export function gmailClient(accessToken, fetchImpl = fetch) {
   };
   return {
     profile: () => call('/profile'),
-    list: ({q, maxResults = 25}) => call('/messages', {q, maxResults}),
+    list: ({q, maxResults = 25, pageToken}) => call('/messages', {q, maxResults, pageToken}),
     message: id => call('/messages/' + encodeURIComponent(id), {format: 'full'}),
     attachment: (messageId, attachmentId) => call('/messages/' + encodeURIComponent(messageId) + '/attachments/' + encodeURIComponent(attachmentId)),
   };

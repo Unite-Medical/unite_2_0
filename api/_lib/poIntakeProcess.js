@@ -9,6 +9,7 @@ import {extractPurchaseOrder} from './poIntakeExtract.js';
 
 const STALE_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 3;
+const MAX_PAGES = 10;
 
 async function storeBlob(key, bytes, contentType, env) {
   await put(key, bytes, {access: 'private', contentType, addRandomSuffix: false, allowOverwrite: true, token: env.BLOB_READ_WRITE_TOKEN});
@@ -50,15 +51,17 @@ async function schedulesFor(sql, customer) {
 }
 
 // Creates (or re-creates for "Create draft anyway") the draft for an intake that has an extraction.
-export async function createIntakeDraft(sql, intake, {customer, now = new Date(), attempt = 0}) {
+export async function createIntakeDraft(sql, intake, {customer, now = new Date(), attempt = 0, duplicateAcknowledged = false}) {
   const {products, mappings} = await loadCatalog(sql);
   const schedules = await schedulesFor(sql, customer);
   const draftId = draftIdFor(intake.id, attempt);
   const built = buildIntakeDraft({intakeId: intake.id, draftId, parsed: intake, extraction: intake.extraction, customer, products, schedules, mappings, now});
-  const record = intakeDraftRecord(built.draft, intake);
+  const record = intakeDraftRecord(built.draft, intake, {duplicateAcknowledged});
   await sql`INSERT INTO um_rows(tbl,id,data,deleted,updated_at) VALUES('commerce_orders',${draftId},${JSON.stringify(record)}::jsonb,false,now()) ON CONFLICT(tbl,id) DO NOTHING`;
   return {draft: record, lines: built.lines, shipFromAccount: built.shipFromAccount};
 }
+
+const HELD_REASON = 'Possible patient information. Not processed until clinical/HIPAA approvals are complete.';
 
 export async function processMessage(sql, gmail, messageId, {env = process.env, now = new Date(), extract = extractPurchaseOrder, store = storeBlob} = {}) {
   const id = intakeIdFor(messageId);
@@ -75,6 +78,10 @@ export async function processMessage(sql, gmail, messageId, {env = process.env, 
       await finish(sql, id, {...base, status: 'blocked_sender', flags: [flag('sender_unverified')]}, 'po_intake.blocked_sender', now);
       return {id, status: 'blocked_sender'};
     }
+    if (looksLikePatientInformation((parsed.subject || '') + '\n' + parsed.body_text)) {
+      await finish(sql, id, {...base, status: 'held_patient_info', reason: HELD_REASON}, 'po_intake.held_patient_info', now);
+      return {id, status: 'held_patient_info'};
+    }
     const files = [];
     for (const a of parsed.attachments) {
       if (!a.supported) continue;
@@ -89,8 +96,8 @@ export async function processMessage(sql, gmail, messageId, {env = process.env, 
     }
     base.attachments = parsed.attachments.map(attachmentMeta);
     const extraction = sanitizeExtraction(await extract({parsed, files, env}));
-    if (extraction.contains_patient_information || looksLikePatientInformation(parsed.body_text)) {
-      await finish(sql, id, {...base, status: 'held_patient_info', reason: 'Possible patient information. Not processed until clinical/HIPAA approvals are complete.'}, 'po_intake.held_patient_info', now);
+    if (extraction.contains_patient_information) {
+      await finish(sql, id, {...base, status: 'held_patient_info', reason: HELD_REASON}, 'po_intake.held_patient_info', now);
       return {id, status: 'held_patient_info'};
     }
     if (!extraction.is_purchase_order) {
@@ -142,8 +149,14 @@ export async function pollMailbox(sql, {env = process.env, fetchImpl = fetch, no
     return {ok: false, reason: error.message, processed: []};
   }
   const days = Math.min(30, Math.max(1, Number(env.PO_INTAKE_LOOKBACK_DAYS) || 7));
-  const list = await gmail.list({q: `in:inbox newer_than:${days}d`, maxResults: 50});
-  const ids = (list.messages || []).map(m => m.id).reverse();
+  const ids = [];
+  let pageToken;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const list = await gmail.list({q: `in:inbox newer_than:${days}d`, maxResults: 100, pageToken});
+    ids.push(...(list.messages || []).map(m => m.id));
+    if (!(pageToken = list.nextPageToken)) break;
+  }
+  ids.reverse();
   const known = ids.length ? Object.fromEntries((await sql`SELECT id,data FROM um_rows WHERE tbl='po_intake' AND id=ANY(${ids.map(intakeIdFor)}::text[])`).map(r => [r.id, r.data])) : {};
   const stale = now().getTime() - STALE_MS;
   const due = ids.filter(mid => {

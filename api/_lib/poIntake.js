@@ -158,7 +158,7 @@ export function matchLine(line, products, mappings = {}, customerId = '') {
 const PATIENT_PATTERNS = [/\b(date of birth|d\.?o\.?b\.?)\s*[:#]/i, /\bpatient\s*(name|id|#|:)/i, /\b(mrn|medical record( number)?)\s*[:#]/i, /\b(member|policy)\s*(id|#)\s*[:#]/i, /\bicd-?10\b/i];
 export const looksLikePatientInformation = value => PATIENT_PATTERNS.some(p => p.test(String(value || '')));
 
-const money = value => { const n = Number(value); return Number.isFinite(n) && n >= 0 && n < 100000000 ? Math.round(n * 100) / 100 : null; };
+const money = value => { if (value == null || value === '') return null; const n = Number(value); return Number.isFinite(n) && n >= 0 && n < 100000000 ? Math.round(n * 100) / 100 : null; };
 const quantity = value => { const n = Number(value); return Number.isInteger(n) && n >= 1 && n <= 100000 ? n : null; };
 const address = a => a ? Object.fromEntries(['recipient', 'company', 'address1', 'address2', 'city', 'province', 'zip', 'country', 'phone'].map(k => [k, text(a[k], 250)])) : null;
 const addressComplete = a => Boolean(a?.address1 && a.city && a.zip && (a.recipient || a.company));
@@ -262,8 +262,8 @@ export function buildIntakeDraft({draftId, parsed, extraction, customer, product
   return {draft, lines, shipFromAccount};
 }
 
-export function intakeDraftRecord(draft, intake) {
-  return {...draft, intake: {source: 'email', intake_id: intake.id, gmail_message_id: intake.gmail_message_id, sender_email: intake.sender_email, subject: intake.subject, received_at: intake.received_at}, events: [...draft.events.slice(0, -1), {...draft.events.at(-1), text: 'Draft created from an emailed PO. Check it against the original PO before submitting.'}]};
+export function intakeDraftRecord(draft, intake, {duplicateAcknowledged = false} = {}) {
+  return {...draft, intake: {source: 'email', intake_id: intake.id, gmail_message_id: intake.gmail_message_id, sender_email: intake.sender_email, subject: intake.subject, received_at: intake.received_at, ...(duplicateAcknowledged ? {duplicate_acknowledged: true} : {})}, events: [...draft.events.slice(0, -1), {...draft.events.at(-1), text: 'Draft created from an emailed PO. Check it against the original PO before submitting.'}]};
 }
 
 export function duplicateOf(rows, {customerId, poNumber, excludeId}) {
