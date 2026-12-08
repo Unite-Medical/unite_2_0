@@ -6,8 +6,14 @@ const emailOf=(actor)=>String(actor?.email||'').trim().toLowerCase();
 // Staff-entered orders wait for one of these people. ORDER_APPROVER_EMAILS adds more (comma-separated).
 export function orderApproverEmails(env=process.env){return new Set([DAMON_APPROVER_EMAIL,...String(env.ORDER_APPROVER_EMAILS||'').split(',')].map(e=>e.trim().toLowerCase()).filter(Boolean));}
 export function isOrderApprover(actor,env=process.env){return ['admin','finance'].includes(actor?.role)&&orderApproverEmails(env).has(emailOf(actor));}
+// Postgres jsonb stores object keys shortest-first, then bytewise, so nested objects (tax_basis,
+// ship_from, shipping_package) come back reordered. Hash them in that order so a stored order still matches.
+const jsonbKeyOrder=(a,b)=>Buffer.byteLength(a)-Buffer.byteLength(b)||Buffer.compare(Buffer.from(a),Buffer.from(b));
+const jsonbOrdered=(value)=>Array.isArray(value)?value.map(jsonbOrdered):value&&typeof value==='object'
+  ?Object.fromEntries(Object.keys(value).sort(jsonbKeyOrder).map((k)=>[k,jsonbOrdered(value[k])])):value;
+const nestedJsonbOrdered=(fields)=>Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,jsonbOrdered(v)]));
 export function orderApprovalFingerprint(order) {
-  return crypto.createHash('sha256').update(JSON.stringify({id:order.id,customer_id:order.customer_id,total:Number(order.total),subtotal:Number(order.subtotal||0),freight:Number(order.freight||order.shipping_cost||0),tax:Number(order.tax||0),po_number:order.po_number,ship_to_address_id:order.ship_to_address_id,request_hash:order.request_hash||null,payment_method:order.payment_method,ship_from:order.ship_from,shipping_package:order.shipping_package,tax_basis:order.tax_basis,commercial_revision:Number(order.commercial_revision||0)})).digest('hex');
+  return crypto.createHash('sha256').update(JSON.stringify(nestedJsonbOrdered({id:order.id,customer_id:order.customer_id,total:Number(order.total),subtotal:Number(order.subtotal||0),freight:Number(order.freight||order.shipping_cost||0),tax:Number(order.tax||0),po_number:order.po_number,ship_to_address_id:order.ship_to_address_id,request_hash:order.request_hash||null,payment_method:order.payment_method,ship_from:order.ship_from,shipping_package:order.shipping_package,tax_basis:order.tax_basis,commercial_revision:Number(order.commercial_revision||0)}))).digest('hex');
 }
 export function orderApprovalGate(order) {
   if (!order) return {ok:false,reason:'order_not_found'};

@@ -26,8 +26,11 @@ test('a supplier PO for a store-catalog SKU can be received at the warehouse', (
   assert.equal(plan.ok, true, plan.reason);
 });
 
-test('a catalog SKU that is a legacy pack variant keeps the legacy product and its tracking rules', () => {
-  const legacy = [{ id: 'p1', sku: 'UNIT', variants: [{ sku: 'UNIT CS' }], tracking: { serial: 'required' } }];
-  const merged = mergeWarehouseProducts(legacy, [{ sku: 'UNIT CS', name: 'Case', status: 'active' }]);
-  assert.deepEqual(merged.map((p) => p.sku), ['UNIT']);
+test('a catalog case SKU that is a legacy pack variant keeps the legacy product; other variant SKUs still join', () => {
+  const legacy = [{ id: 'p1', sku: 'UMRA9-E02802', variants: [{ sku: 'UMRA9-E02802-C' }, { sku: 'OTHER-VARIANT' }] }];
+  const merged = mergeWarehouseProducts(legacy, [
+    { sku: 'UMRA9-E02802-C', name: 'Case', status: 'active' },
+    { sku: 'OTHER-VARIANT', name: 'Other', status: 'active' },
+  ]);
+  assert.deepEqual(merged.map((p) => p.sku), ['UMRA9-E02802', 'OTHER-VARIANT']);
 });

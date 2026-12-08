@@ -99,6 +99,7 @@ export function mobileProduct(p) {
     pack_verified:
       Boolean(casePack) || p.pack_verified === true || p.pack_conversion_verified === true,
     policy: trackingPolicyForProduct(p),
+    ...(p.catalog_source === 'commerce_products' ? { catalog_only: true } : {}),
   };
 }
 export function catalogCaseVariants(products) {
