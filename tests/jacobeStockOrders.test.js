@@ -25,9 +25,11 @@ test('stock check reports what the warehouse can ship and what is short', () => 
   assert.equal(stockOf(0).any_in_stock, false);
 });
 
-test('only Jacobe skips approval; everyone else still goes to Damon or Ashley', () => {
+test('only Jacobe (or Damon) skips approval; everyone else still goes to Damon or Ashley', () => {
+  const rep = {...jacobe, user_id: 'u_rep', email: 'rep@unitemedical.net'};
   assert.equal(planSubmissionFulfillment({draft: draft(), stock: stockOf(20), actor: jacobe}).mode, 'in_stock');
-  assert.equal(planSubmissionFulfillment({draft: draft(damon), stock: stockOf(20), actor: damon}).mode, 'approval');
+  assert.equal(planSubmissionFulfillment({draft: draft(damon), stock: stockOf(20), actor: damon}).mode, 'in_stock');
+  assert.equal(planSubmissionFulfillment({draft: draft(rep), stock: stockOf(20), actor: rep}).mode, 'approval');
   assert.equal(planSubmissionFulfillment({draft: draft(), stock: stockOf(10), actor: jacobe}).mode, 'decision_required');
   assert.equal(planSubmissionFulfillment({draft: draft(), stock: stockOf(10), actor: jacobe, choice: {action: 'approval'}}).mode, 'approval');
   assert.equal(planSubmissionFulfillment({draft: {fulfillment_mode: 'vendor_drop_ship'}, stock: null, actor: jacobe}).mode, 'drop_ship');
@@ -48,7 +50,9 @@ test('in-stock Jacobe orders over $10,000 are released without Damon, and edits 
   assert.equal(orderApprovalGate({...plan.order, total: plan.order.total + 1}).reason, 'damon_approval_required');
   const pending = planAdminOrderSubmission(draft(), customer, jacobe, at);
   assert.equal(pending.order.approval.status, 'pending');
-  const forged = planAdminOrderSubmission(draft(damon), customer, damon, at, {autoApprove: true});
+  assert.equal(isInStockAutoApproval(planAdminOrderSubmission(draft(damon), customer, damon, at, {autoApprove: true}).order), true);
+  const rep = {...jacobe, user_id: 'u_rep', email: 'rep@unitemedical.net'};
+  const forged = planAdminOrderSubmission(draft(rep), customer, rep, at, {autoApprove: true});
   assert.equal(isInStockAutoApproval(forged.order), false);
 });
 
