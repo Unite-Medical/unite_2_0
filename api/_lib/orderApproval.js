@@ -1,6 +1,5 @@
 import crypto from 'node:crypto';
-import { DAMON_EMAIL, JACOBE_EMAIL } from './launchPolicy.js';
-const JACOBE_ROLE_EMAILS=[JACOBE_EMAIL,DAMON_EMAIL];
+import { JACOBE_AUTHORITY_EMAILS as JACOBE_ROLE_EMAILS } from './launchPolicy.js';
 export const DAMON_APPROVER_EMAIL = 'damon@unitemedical.net';
 export const ORDER_APPROVAL_THRESHOLD = 10000;
 const emailOf=(actor)=>String(actor?.email||'').trim().toLowerCase();

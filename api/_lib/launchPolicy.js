@@ -1,6 +1,8 @@
 // September 16, 2026 handoff. Existing migrated agreements are preserved.
 export const DAMON_EMAIL = 'damon@unitemedical.net';
 export const JACOBE_EMAIL = 'jacobe@unitemedical.net';
+// Approvals recorded by either of these count as Jacobe's.
+export const JACOBE_AUTHORITY_EMAILS = [JACOBE_EMAIL, DAMON_EMAIL];
 export const NEW_PRICE_MARGIN = 0.35;
 export const emailOf = actor => String(actor?.email || '').trim().toLowerCase();
 export const isDamon = actor => actor?.role === 'admin' && emailOf(actor) === DAMON_EMAIL;
