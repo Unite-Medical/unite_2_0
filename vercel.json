@@ -51,6 +51,10 @@
       "destination": "/workspace.html"
     },
     {
+      "source": "/pickup/:path*",
+      "destination": "/workspace.html"
+    },
+    {
       "source": "/sales/:path*",
       "destination": "/workspace.html"
     },
@@ -889,7 +893,7 @@
       ]
     },
     {
-      "source": "/(admin|staff|account|dashboard|cart|checkout|orders|invoices|quotes|q|vendor|sales|rep|warehouse|work|distributor|activate|login|register)(.*)",
+      "source": "/(admin|staff|account|dashboard|cart|checkout|orders|invoices|quotes|q|vendor|pickup|sales|rep|warehouse|work|distributor|activate|login|register)(.*)",
       "headers": [
         {
           "key": "X-Robots-Tag",

@@ -27,3 +27,6 @@ export function publicAppOrigin() {
 export function hashVendorReviewToken(token, poId, revision = 1) {
   return crypto.createHash('sha256').update(`${poId}:${revision}:${token}`).digest('hex');
 }
+export function hashCustomerPickupToken(token, poId) {
+  return crypto.createHash('sha256').update(`customer_pickup:${poId}:${token}`).digest('hex');
+}

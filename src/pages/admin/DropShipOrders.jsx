@@ -165,6 +165,7 @@ function DropShipDetail({ orderId }) {
           <SupplierCard data={data} form={form} setForm={setForm} editable={editable} />
           <ItemsCard items={items} form={form} setForm={setForm} editable={editable} suggestion={data.suggestions.find((s) => s.vendor_id === form.vendor_id)} />
           {toWarehouse ? <Section title="Ship to"><p className="m-0 text-ink-2">Unite Medical warehouse (receiving).</p></Section> : <ShipToCard form={form} setForm={setForm} editable={editable} order={order} />}
+          {!toWarehouse && order.customer_pickup && <PickupCard po={po} busy={busy} run={run} />}
           {!toWarehouse && <PackingSlipCard po={po} form={form} setForm={setForm} editable={editable} orderId={orderId} items={items} order={order} />}
           {editable && (
             <div className="flex flex-wrap gap-2">
@@ -340,7 +341,7 @@ function ShipToCard({ form, setForm, editable, order }) {
   const input = (key, label, cls = '') => <label className={cn('text-ink-2', cls)}>{label}<input className={field} disabled={!editable} value={a[key] || ''} onChange={(e) => set({ [key]: e.target.value })} /></label>;
   return (
     <Section title="Ship to" aside={editable && <Button size="sm" variant="ghost" onClick={() => setForm({ ...form, ship_to: shipFromOrder(order) })}>Use order address</Button>}>
-      <p className="m-0 mb-2 text-ink-2">The supplier ships here. Change it to drop-ship to another location.</p>
+      <p className="m-0 mb-2 text-ink-2">{order?.customer_pickup ? <><strong>Customer arranges freight.</strong> The supplier doesn’t ship: the customer’s carrier collects it at the pickup address below and the customer sends us the BOL/PRO number. This is the final destination.</> : 'The supplier ships here. Change it to drop-ship to another location.'}</p>
       <div className="grid gap-3 md:grid-cols-2">
         {input('recipient', 'Recipient')}{input('company', 'Company')}{input('address1', 'Address', 'md:col-span-2')}{input('address2', 'Address line 2', 'md:col-span-2')}
         {input('city', 'City')}{input('province', 'State')}{input('zip', 'ZIP')}{input('country', 'Country')}{input('phone', 'Phone')}
@@ -397,6 +398,63 @@ function LinkExistingCard({ busy, run }) {
         <label className="text-ink-2">QuickBooks PO number<input className={field} value={number} onChange={(e) => setNumber(e.target.value)} /></label>
         <Button type="submit" disabled={!!busy || !number.trim()}>Link and email tracking link</Button>
       </form>
+    </Section>
+  );
+}
+
+const PICKUP_REQUEST = { sent: 'pickup link emailed', failed: 'email failed', needs_pickup_address: 'waiting on the pickup address', no_customer_email: 'no customer email on file' };
+
+// Customer-arranged freight: where the truck goes (street address only; the customer never sees the supplier's name),
+// the customer's pickup link, and their carrier, date and BOL/PRO.
+function PickupCard({ po, busy, run }) {
+  const [address, setAddress] = useState(() => ({ address1: '', address2: '', city: '', province: '', zip: '', country: 'US', ...(po?.pickup_address || {}) }));
+  const [hours, setHours] = useState(po?.pickup_hours || '');
+  const [sched, setSched] = useState({ carrier_name: '', bol_number: '', pickup_date: '', contact_name: '', contact_phone: '', note: '' });
+  const savedDock = JSON.stringify([po?.vendor_id, po?.pickup_address || null, po?.pickup_hours || '']);
+  // Reload the dock fields when the saved PO changes (e.g. a new supplier), without touching the schedule form.
+  useEffect(() => {
+    setAddress({ address1: '', address2: '', city: '', province: '', zip: '', country: 'US', ...(po?.pickup_address || {}) });
+    setHours(po?.pickup_hours || '');
+  }, [savedDock]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!po) return <Section title="Customer pickup"><p className="m-0 text-ink-2">Save the purchase order first, then enter the pickup address.</p></Section>;
+  const locked = ['cancelled', 'shipped'].includes(po.status);
+  const s = po.pickup_schedule;
+  const input = (key, label, cls = '') => <label className={cn('text-ink-2', cls)}>{label}<input className={field} disabled={locked} value={address[key] || ''} onChange={(e) => setAddress({ ...address, [key]: e.target.value })} /></label>;
+  const sinput = (key, label, type = 'text') => <label className="text-ink-2">{label}<input type={type} className={field} value={sched[key]} onChange={(e) => setSched({ ...sched, [key]: e.target.value })} /></label>;
+  return (
+    <Section title="Customer pickup">
+      {po.status !== 'cancelled' && !po.pickup_address?.address1 && <p className="m-0 mb-2 text-warn">Enter the pickup address. The customer can’t be sent their pickup link without it.</p>}
+      {po.pickup_site && <p className="m-0 mb-2">From the order: {[[po.pickup_site.site_first_name, po.pickup_site.site_last_name].filter(Boolean).join(' '), po.pickup_site.site_phone].filter(Boolean).join(', ')}{po.pickup_site.trailer_type ? ` · ${po.pickup_site.trailer_type}` : ''}{po.pickup_site.loading_dock ? ` · dock ${po.pickup_site.loading_dock}` : ''}{po.pickup_site.appointment_required === 'yes' ? ' · appointment required' : ''}{po.pickup_site.liftgate === 'yes' ? ' · liftgate' : ''}{po.pickup_site.instructions ? ` · ${po.pickup_site.instructions}` : ''}</p>}
+      <p className="m-0 mb-2 text-ink-2">Where the customer’s carrier collects it, usually the supplier’s dock. The customer sees only this street address and the hours, never the supplier’s name.</p>
+      <div className="grid gap-3 md:grid-cols-2">
+        {input('address1', 'Pickup address', 'md:col-span-2')}{input('address2', 'Address line 2', 'md:col-span-2')}
+        {input('city', 'City')}{input('province', 'State')}{input('zip', 'ZIP')}{input('country', 'Country')}
+        <label className="text-ink-2 md:col-span-2">Pickup hours<input className={field} disabled={locked} value={hours} onChange={(e) => setHours(e.target.value)} placeholder="e.g. Mon–Fri 8am–3pm, call ahead" /></label>
+      </div>
+      {!locked && <Button className="mt-3" disabled={!!busy} onClick={() => run('pickup', { action: 'save_pickup', pickup_address: address, pickup_hours: hours }, (json) => `Pickup address saved.${json.customer_pickup_request === 'sent' ? ' The customer was emailed the pickup link.' : ''}`)}>Save pickup address</Button>}
+      {po.status === 'sent' && (
+        <div className="mt-4 border-t border-line pt-3">
+          <p className="m-0">Customer link: {PICKUP_REQUEST[po.customer_pickup_request_status] || 'not sent'}{po.customer_pickup_emailed_at ? ` ${when(po.customer_pickup_emailed_at)}` : ''}{po.customer_pickup_reminder_at ? ` · reminded ${when(po.customer_pickup_reminder_at)}` : ''}</p>
+          <Button className="mt-2" disabled={!!busy} onClick={() => run('pickup_email', { action: 'email_customer_pickup' }, 'Pickup link emailed to the customer.')}>{po.customer_pickup_emailed_at ? 'Resend pickup link to the customer' : 'Email the customer for pickup details'}</Button>
+        </div>
+      )}
+      {s && (
+        <dl className="m-0 mt-4 grid gap-x-6 gap-y-1 md:grid-cols-2">
+          <div><dt className="inline text-ink-2">Carrier: </dt><dd className="inline m-0">{s.carrier_name}</dd></div>
+          <div><dt className="inline text-ink-2">BOL / PRO: </dt><dd className="inline m-0 font-mono">{s.bol_number}</dd></div>
+          <div><dt className="inline text-ink-2">Pickup date: </dt><dd className="inline m-0">{s.pickup_date}</dd></div>
+          <div><dt className="inline text-ink-2">From: </dt><dd className="inline m-0">{[s.contact_name, s.contact_phone].filter(Boolean).join(', ')} ({s.source === 'staff' ? 'entered by staff' : 'customer link'}) {when(s.scheduled_at)}</dd></div>
+          <div><dt className="inline text-ink-2">Supplier told: </dt><dd className="inline m-0">{po.vendor_pickup_notice_status === 'sent' ? when(po.vendor_pickup_notice_at) : po.vendor_pickup_notice_status === 'failed' ? 'email failed' : 'not yet'}</dd></div>
+        </dl>
+      )}
+      {po.status === 'sent' && (
+        <form className="mt-4 grid gap-2 md:grid-cols-3 md:items-end" onSubmit={(e) => { e.preventDefault(); run('pickup_schedule', { action: 'record_pickup_schedule', ...sched }, (json) => json.duplicate ? 'Those pickup details are already saved.' : `Pickup details saved.${json.vendor_email === 'sent' ? ' The supplier has them.' : ''}`); }}>
+          <p className="m-0 text-ink-2 md:col-span-3">Customer sent the details by email or phone? Enter them here{s ? ' to replace the ones above' : ''}.</p>
+          {sinput('carrier_name', 'Carrier')}{sinput('bol_number', 'BOL / PRO number')}{sinput('pickup_date', 'Pickup date', 'date')}
+          {sinput('contact_name', 'Customer contact')}{sinput('contact_phone', 'Phone')}{sinput('note', 'Note')}
+          <Button type="submit" disabled={!!busy || !sched.bol_number}>Save pickup details</Button>
+        </form>
+      )}
     </Section>
   );
 }

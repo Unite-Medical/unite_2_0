@@ -4,10 +4,12 @@ import {customerIoConfigured, sendTransactionalEmail} from './transactionalEmail
 import {buildOrderShippedEvent, resolveOrderIntercomRecipient, trackIntercomEvent} from './intercomEvents.js';
 import {qboAccessContext} from './qboTokens.js';
 import {qboPoRequest} from './qboPurchaseOrders.js';
-import {decryptVendorToken, encryptVendorToken, hashVendorReviewToken, publicAppOrigin} from './vendorPoLinks.js';
-import {buildDropShipCustomerNotices, buildQboDropShipPo, DropShipError, planDropShipTracking, vendorTrackingEmail} from './dropShip.js';
+import {decryptVendorToken, encryptVendorToken, hashCustomerPickupToken, hashVendorReviewToken, publicAppOrigin} from './vendorPoLinks.js';
+import {buildDropShipCustomerNotices, buildQboDropShipPo, customerPickupRequestEmail, orderPickupStatus, pickupRequestRecipients, DropShipError, isWarehouseShortagePo, pickupAddressIssues, planDropShipTracking, planPickupSchedule, vendorPickupScheduledEmail, vendorTrackingEmail} from './dropShip.js';
 
 const SUPPLIER_FROM = 'purchasing@unitemedical.net';
+const CUSTOMER_FROM = 'support@unitemedical.net';
+const buildCustomerPickupLink = ({poId, token, origin}) => `${new URL(origin).origin}/pickup/${encodeURIComponent(poId)}?token=${encodeURIComponent(token)}`;
 const buildVendorPurchaseOrderReviewLink = ({poId, token, origin}) => `${new URL(origin).origin}/vendor/purchase-orders/${encodeURIComponent(poId)}?token=${encodeURIComponent(token)}`;
 const json = (value) => JSON.stringify(value);
 const sha = (value) => crypto.createHash('sha256').update(String(value)).digest('hex');
@@ -131,7 +133,8 @@ export async function deliverDropShipPo(sql, poId, {actorId = null, vendor = nul
     po = await patchPo(sql, po.id, {status: 'sent', sent_at: po.sent_at || sentAt, delivery_error: null, delivery_claim: null}, {status: 'approved'}) || po;
     await audit(sql, 'drop_ship.po_sent', {refId: po.id, orderId: po.order_id, actorId, payload: {delivery: po.delivery, qbo_po_id: po.qbo?.po_id || null}});
     const email = await emailVendorTrackingLink(sql, po, {actorId});
-    return {ok: true, purchase_order: email.purchase_order || po, vendor_email: email.ok ? 'sent' : 'failed', vendor_email_reason: email.reason};
+    const pickup = po.customer_pickup ? await emailCustomerPickupRequest(sql, email.purchase_order || po, {actorId}) : null;
+    return {ok: true, purchase_order: pickup?.purchase_order || email.purchase_order || po, vendor_email: email.ok ? 'sent' : 'failed', vendor_email_reason: email.reason, customer_pickup_request: pickup ? (pickup.ok ? 'sent' : pickup.reason) : null};
   } catch (error) {
     const message = error instanceof DropShipError ? error.message : `QuickBooks error: ${String(error.message || error).slice(0, 300)}`;
     po = await patchPo(sql, poId, {delivery_error: message, delivery_claim: null, qbo: {...(po.qbo || {}), status: po.qbo?.po_id ? 'created' : 'failed', error: message}});
@@ -171,6 +174,7 @@ export async function recordDropShipTracking(sql, {poId, input, source, actorId 
       tx`INSERT INTO um_rows(tbl,id,data,deleted,updated_at) SELECT 'audit_log',${auditRow.id},${json(auditRow)}::jsonb,false,now() WHERE EXISTS (SELECT 1 FROM um_rows WHERE tbl='purchase_orders' AND id=${po.id} AND data->'shipments' @> ${json([{id: plan.entry.id}])}::jsonb) ON CONFLICT(tbl,id) DO NOTHING`,
     ]);
     if (!results[0]?.length) continue;
+    if (plan.purchase_order?.customer_pickup) await syncOrderPickupStatus(sql, plan.purchase_order, now);
     if (notices.length && !customerIoConfigured()) await sendQueuedNoticesDirect(sql, notices);
     if (plan.first && plan.order_changed) {
       try {
@@ -193,4 +197,111 @@ async function sendQueuedNoticesDirect(sql, notices) {
     await sql`UPDATE um_rows SET data=data || ${json({status: 'sent', provider: result.provider, provider_message_id: result.provider_message_id || null, attempts: 1, last_attempt_at: at, next_retry_at: null, updated_at: at})}::jsonb, updated_at=now()
       WHERE tbl='customerio_outbox' AND id=${row.id} AND data->>'status'='queued'`.catch(() => null);
   }
+}
+
+async function customerPickupLink(sql, po) {
+  if (po.customer_pickup_link_ciphertext) {
+    try { return {link: buildCustomerPickupLink({poId: po.id, token: decryptVendorToken(po.customer_pickup_link_ciphertext), origin: publicAppOrigin()}), po}; } catch { /* rotate below */ }
+  }
+  const token = crypto.randomBytes(32).toString('base64url');
+  const updated = await patchPo(sql, po.id, {customer_pickup_token_hash: hashCustomerPickupToken(token, po.id), customer_pickup_link_ciphertext: encryptVendorToken(token)});
+  return {link: buildCustomerPickupLink({poId: po.id, token, origin: publicAppOrigin()}), po: updated || po};
+}
+
+async function noticeContacts(sql) {
+  return Promise.all([
+    sql`SELECT data FROM um_rows WHERE tbl='organizations' AND deleted=false`.then((rows) => rows.map((row) => row.data)),
+    sql`SELECT data FROM um_rows WHERE tbl='account_notification_recipients' AND deleted=false`.then((rows) => rows.map((row) => row.data)).catch(() => []),
+  ]);
+}
+
+// Emails the customer a Unite-branded link to send their carrier, pickup date and BOL/PRO. Never names the supplier.
+export async function emailCustomerPickupRequest(sql, po, {reminder = false, actorId = null, now = new Date()} = {}) {
+  if (!po?.customer_pickup || isWarehouseShortagePo(po)) return {ok: false, reason: 'not_customer_pickup', purchase_order: po};
+  const at = new Date(now).toISOString();
+  if (pickupAddressIssues(po.pickup_address).length) {
+    const updated = await patchPo(sql, po.id, {customer_pickup_request_status: 'needs_pickup_address'});
+    await syncOrderPickupStatus(sql, updated || po, now);
+    return {ok: false, reason: 'pickup_address_required', purchase_order: updated || po};
+  }
+  const order = po.order_id ? await getRow(sql, 'orders', po.order_id) : null;
+  if (!order) return {ok: false, reason: 'order_not_found', purchase_order: po};
+  const [organizations, notificationRecipients] = await noticeContacts(sql);
+  const recipients = pickupRequestRecipients({order, organizations, notificationRecipients});
+  if (!recipients.length) {
+    const updated = await patchPo(sql, po.id, {customer_pickup_request_status: 'no_customer_email'});
+    return {ok: false, reason: 'no_customer_email', purchase_order: updated || po};
+  }
+  const {link, po: current} = await customerPickupLink(sql, po);
+  const message = customerPickupRequestEmail({po: current, order, link, reminder});
+  const count = Number(current.customer_pickup_email_count || 0) + 1;
+  const results = [];
+  for (const to of recipients) {
+    results.push(await sendTransactionalEmail({
+      to, transactional_message_id: 'customer_pickup_request', from: CUSTOMER_FROM, ...message,
+      message_data: {order_id: order.id, order_number: current.order_number, pickup_link: link, reminder},
+      idempotency_key: `customer_pickup:${current.id}:${count}:${sha(to).slice(0, 12)}`,
+    }));
+  }
+  const ok = results.some((result) => result.ok);
+  const reason = ok ? null : String(results.find((result) => result.reason)?.reason || 'send_failed').slice(0, 200);
+  const patch = ok
+    ? {customer_pickup_request_status: 'sent', customer_pickup_requested_at: current.customer_pickup_requested_at || at, customer_pickup_emailed_at: at, customer_pickup_email_count: count, customer_pickup_recipients: recipients, ...(reminder ? {customer_pickup_reminder_at: at} : {})}
+    : {customer_pickup_request_status: 'failed', customer_pickup_request_error: reason};
+  const updated = await patchPo(sql, current.id, patch);
+  await audit(sql, reminder ? 'drop_ship.customer_pickup_reminded' : 'drop_ship.customer_pickup_requested', {refId: current.id, orderId: current.order_id, actorId, payload: {ok, reason, recipients: recipients.length}, at});
+  await syncOrderPickupStatus(sql, updated || current, now);
+  return {ok, reason, purchase_order: updated || current};
+}
+
+// Copies the pickup state onto the order (and its order-workspace record) so the order page shows where it stands.
+export async function syncOrderPickupStatus(sql, po, now = new Date()) {
+  if (!po?.customer_pickup || !po.order_id) return null;
+  const status = orderPickupStatus(po, now);
+  try {
+    const rows = await sql`UPDATE um_rows SET data=data || ${json({pickup_status: status})}::jsonb, updated_at=now() WHERE tbl='orders' AND id=${po.order_id} AND deleted=false RETURNING data->>'commerce_order_id' AS commerce_order_id`;
+    const commerceId = rows[0]?.commerce_order_id;
+    if (commerceId) await sql`UPDATE um_rows SET data=data || ${json({pickup_status: status})}::jsonb, updated_at=now() WHERE tbl='commerce_orders' AND id=${commerceId} AND deleted=false`;
+  } catch { /* the PO remains the source of truth; the order copy refreshes on the next pickup event */ }
+  return status;
+}
+
+async function emailVendorPickupScheduled(sql, po, {actorId = null} = {}) {
+  if (!po.vendor_email) return {ok: false, reason: 'no_vendor_email', purchase_order: po};
+  const {link, po: current} = await vendorLink(sql, po);
+  const message = vendorPickupScheduledEmail({po: current, link});
+  const result = await sendTransactionalEmail({
+    to: current.vendor_email, transactional_message_id: 'supplier_pickup_scheduled', from: SUPPLIER_FROM, ...message,
+    message_data: {purchase_order_id: current.id, purchase_order_number: current.qbo?.doc_number || current.doc_number, bol_number: current.pickup_schedule.bol_number},
+    // Every change to the booking (carrier, BOL, date, contact) gets a new scheduled_at, so the supplier always hears about it.
+    idempotency_key: `pickup_scheduled:${current.id}:${current.pickup_schedule.scheduled_at}:${current.vendor_pickup_notice_failures || 0}`,
+  });
+  const at = new Date().toISOString();
+  const updated = await patchPo(sql, current.id, result.ok ? {vendor_pickup_notice_status: 'sent', vendor_pickup_notice_at: at, vendor_pickup_notice_for: current.pickup_schedule.scheduled_at} : {vendor_pickup_notice_status: 'failed', vendor_pickup_notice_failures: (current.vendor_pickup_notice_failures || 0) + 1, vendor_pickup_notice_error: String(result.reason || 'send_failed').slice(0, 200)});
+  await audit(sql, 'drop_ship.vendor_pickup_notified', {refId: current.id, orderId: current.order_id, actorId, payload: {ok: Boolean(result.ok), reason: result.reason || null}, at});
+  return {ok: Boolean(result.ok), reason: result.reason || null, purchase_order: updated || current};
+}
+
+// Saves the customer's carrier, pickup date and BOL/PRO on the PO, then passes them to the supplier.
+export async function recordPickupSchedule(sql, {poId, input, source, actorId = null, now = new Date()}) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const po = await getRow(sql, 'purchase_orders', poId);
+    const order = po?.order_id ? await getRow(sql, 'orders', po.order_id) : null;
+    const plan = planPickupSchedule({po, order, input, source, actorId, now});
+    if (!plan.ok) return plan;
+    if (plan.duplicate) {
+      // Resubmitting the same details retries a supplier email that never went out.
+      if (po.vendor_pickup_notice_status === 'sent' && po.vendor_pickup_notice_for === po.pickup_schedule?.scheduled_at) return plan;
+      const vendor = await emailVendorPickupScheduled(sql, po, {actorId});
+      await syncOrderPickupStatus(sql, vendor.purchase_order || po, now);
+      return {...plan, purchase_order: vendor.purchase_order || po, vendor_email: vendor.ok ? 'sent' : vendor.reason};
+    }
+    const saved = await sql`UPDATE um_rows SET data=${json(plan.purchase_order)}::jsonb, updated_at=now() WHERE tbl='purchase_orders' AND id=${po.id} AND deleted=false AND data=${json(po)}::jsonb RETURNING data`;
+    if (!saved.length) continue;
+    await audit(sql, 'drop_ship.pickup_scheduled', {refId: po.id, orderId: po.order_id, actorId, payload: {source, carrier_name: plan.schedule.carrier_name, bol_number: plan.schedule.bol_number, pickup_date: plan.schedule.pickup_date, changed: plan.changed}, at: plan.schedule.scheduled_at});
+    const vendor = await emailVendorPickupScheduled(sql, saved[0].data, {actorId});
+    await syncOrderPickupStatus(sql, vendor.purchase_order || saved[0].data, now);
+    return {...plan, purchase_order: vendor.purchase_order || saved[0].data, vendor_email: vendor.ok ? 'sent' : vendor.reason};
+  }
+  return {ok: false, reason: 'This order changed. Try again.'};
 }

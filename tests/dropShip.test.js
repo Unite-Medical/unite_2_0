@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildDropShipCustomerNotices, buildQboDropShipPo, dropShipEligibility, dropShipFollowUp, dropShipIssues, dropShipMargin,
   normalizeDropShipDraft, packingSlipView, planDropShipApproval, planDropShipTracking, sanitizeDropShipPoForVendor,
-  staffDropShipView, suggestDropShipVendors, validateTrackingInput,
+  staffDropShipView, suggestDropShipVendors, validateTrackingInput, vendorTrackingEmail,
 } from '../api/_lib/dropShip.js';
 import { validateCustomerPoUpload } from '../api/admin/drop-ship.js';
 import { authorizeVendorPurchaseOrder, hashVendorReviewToken, sanitizePurchaseOrderForVendor } from '../api/vendor/purchase-orders/review.js';
@@ -216,4 +216,45 @@ test('drop-ship orders cannot be split into warehouse shipments and stay shipped
   assert.equal(paid.ok, true);
   assert.equal(paid.order.status, 'shipped');
   assert.equal(paid.order.payment_status, 'paid');
+});
+
+test('customer-arranged freight: the supplier is told not to ship, records the BOL/PRO, and the customer hears "picked up"', () => {
+  const pickupOrder = { ...order, shipping_selection: { kind: 'pickup', source: 'staff_review', note: 'Customer truck collects from supplier' } };
+  const po = normalizeDropShipDraft({ input: { lines: [{ order_item_id: 'oi1', cost: 40 }, { order_item_id: 'oi2', cost: 30 }] }, order: pickupOrder, items, vendor: ford, actor: jacobe, now });
+  assert.equal(po.customer_pickup, true);
+  assert.match(po.vendor_delivery_instructions, /Do not ship/);
+  assert.equal(draft().customer_pickup, false);
+  const memo = buildQboDropShipPo(po, { vendorQboId: '77', itemIds: { 'GLV-100': '5', 'MSK-200': '6' }, txnDate: '2026-12-07' }).Memo;
+  assert.match(memo, /CUSTOMER PICKUP: do not ship/);
+  assert.ok(!/BLIND DROP-SHIP/.test(memo));
+  const email = vendorTrackingEmail({ po, link: 'https://example.test/link' });
+  assert.match(email.subject, /customer pickup/);
+  assert.match(email.body, /BOL or PRO number/);
+  assert.equal(sanitizeDropShipPoForVendor(po).customer_pickup, true);
+  const sent = { ...po, status: 'sent', sent_at: '2026-12-01T15:00:00Z' };
+  const plan = planDropShipTracking({ po: sent, order: pickupOrder, input: { responder: 'Ford', carrier: 'freight', carrier_name: 'Luxe Freight', tracking_number: 'BOL 778812', kind: 'freight', ship_date: '2026-12-09' }, now });
+  assert.equal(plan.ok, true);
+  assert.equal(plan.entry.pickup, true);
+  assert.equal(plan.order.status, 'shipped');
+  const [notice] = buildDropShipCustomerNotices({ order: plan.order, entry: plan.entry, now });
+  assert.match(notice.args.subject, /carrier picked up Unite Medical order UM-LUX1/);
+  assert.match(notice.args.body, /picked up a shipment for your order UM-LUX1 \(your PO LUX-778\) on 2026-12-09/);
+  assert.match(notice.args.body, /BOL \/ PRO number: BOL778812/);
+  for (const secret of ['Ford', 'ford.example', '"40"', 'supplier']) assert.ok(!JSON.stringify(notice).includes(secret), secret);
+});
+
+test('a draft saved before the order switched to customer pickup gets pickup instructions at approval', () => {
+  const pickupOrder = { ...order, approval: { status: 'approved' }, shipping_selection: { kind: 'pickup' } };
+  const plan = planDropShipApproval(draft(), { actor: damon, order: pickupOrder, vendor: ford, env, now });
+  assert.equal(plan.ok, true);
+  assert.equal(plan.purchase_order.customer_pickup, true);
+  assert.match(buildQboDropShipPo(plan.purchase_order, { vendorQboId: '77', itemIds: { 'GLV-100': '5', 'MSK-200': '6' }, txnDate: '2026-12-07' }).Memo, /CUSTOMER PICKUP/);
+  assert.equal(validateTrackingInput({ responder: 'Ford', carrier: 'fedex', tracking_number: 'BOL778812', kind: 'freight' }).ok, true);
+  assert.equal(validateTrackingInput({ responder: 'Ford', carrier: 'fedex', tracking_number: 'BOL778812' }).ok, false);
+});
+
+test('a freight PRO/BOL from a parcel carrier gets no parcel tracking link', () => {
+  const plan = planDropShipTracking({ po: { ...draft(), status: 'sent', sent_at: '2026-12-01T15:00:00Z' }, order, input: { responder: 'Ford', carrier: 'fedex', tracking_number: 'BOL778812', kind: 'freight' }, now });
+  assert.equal(plan.ok, true);
+  assert.equal(plan.entry.tracking_url, null);
 });
