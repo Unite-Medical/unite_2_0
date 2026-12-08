@@ -35,6 +35,8 @@ export const SHORTAGE_DESTINATIONS = ['warehouse', 'customer'];
 export const WAREHOUSE_ID = 'wh_unite';
 export const WAREHOUSE_SHIP_TO = {recipient: 'Receiving', company: 'Unite Medical', address1: '1487 Trae Lane', address2: '', city: 'Lithia Springs', province: 'GA', zip: '30122', country: 'US', phone: ''};
 export function shortagePoId(orderId) { return dropShipPoId(`${orderId}:${SHORTAGE_SHIPMENT_ID}`); }
+// Customer arranges freight: their own carrier collects the goods from the supplier.
+export function isCustomerPickupOrder(order) { return order?.shipping_selection?.kind === 'pickup'; }
 export function isOrderSupplierPo(po) { return po?.source === 'drop_ship' || isDropShipPo(po); }
 export function isWarehouseShortagePo(po) { return po?.po_type === SHORTAGE_PO_TYPE && po?.destination === 'warehouse'; }
 export function shortageShipment(order) { return (order?.shipment_plan || []).find((s) => s.id === SHORTAGE_SHIPMENT_ID && s.supply) || null; }
@@ -210,9 +212,12 @@ export function normalizeDropShipDraft({input = {}, order, items = [], vendor = 
     currency: 'USD', payment_terms: text(input.payment_terms, 120), vendor_notes: text(input.vendor_notes, 2000),
     expected_ship_date: expected || null,
     packing_slip: normalizePackingSlip(input.packing_slip || existing?.packing_slip || {}, defaultPackingSlip(order, items)),
+    customer_pickup: !toWarehouse && isCustomerPickupOrder(order),
     vendor_delivery_instructions: toWarehouse
       ? 'Ship to the Unite Medical warehouse at the address on this PO. Put the PO number on the packing list.'
-      : 'Blind drop-ship. Ship directly to the address on this PO. Include only the Unite Medical packing slip. Do not include your invoice, pricing, or company paperwork in the box.',
+      : !toWarehouse && isCustomerPickupOrder(order)
+        ? 'Customer pickup. Do not ship. The customer’s carrier will collect this order from you; the address on this PO is its final destination. Pack it with only the Unite Medical packing slip. No invoice, pricing, or company paperwork with the goods. Enter the pickup date and BOL/PRO number at the link we emailed you.'
+        : 'Blind drop-ship. Ship directly to the address on this PO. Include only the Unite Medical packing slip. Do not include your invoice, pricing, or company paperwork in the box.',
     created_by: existing?.created_by || actor?.user_id || null, created_at: existing?.created_at || at,
     updated_by: actor?.user_id || null, updated_at: at,
   };
@@ -316,6 +321,7 @@ export function planDropShipTracking({po, order, input, source = 'vendor', actor
     carrier: valid.carrier, carrier_name: valid.carrier_name, carrier_label: carrierLabel(valid.carrier, valid.carrier_name),
     tracking_number: valid.tracking_number, tracking_url: trackingUrl(valid.carrier, valid.tracking_number), kind: valid.kind,
     ship_date: valid.ship_date, reported_by: valid.reporter, reported_by_user: actorId, source, note: valid.note, reported_at: at,
+    ...(po.customer_pickup ? {pickup: true} : {}),
   };
   const first = !(po.shipments || []).length;
   if (inbound) {
@@ -351,12 +357,15 @@ export function buildDropShipCustomerNotices({order, entry, organizations = [], 
     .filter((row) => (row.events || ['order_placed', 'shipped', 'delivered', 'invoice', 'backorder']).includes('shipped'))
     .map((row) => row.email)].filter(Boolean).map((email) => String(email).trim().toLowerCase()))];
   const number = order.source_order_number || order.order_number || order.id;
-  const subject = `Your Unite Medical order ${number} has shipped`;
+  const pickup = Boolean(entry.pickup);
+  const subject = pickup ? `Your Unite Medical order ${number} was picked up` : `Your Unite Medical order ${number} has shipped`;
   const lines = [
-    `Good news: your order ${number}${order.po_number ? ` (your PO ${order.po_number})` : ''} is on its way.`,
+    pickup
+      ? `Your order ${number}${order.po_number ? ` (your PO ${order.po_number})` : ''} was picked up by your carrier${entry.ship_date ? ` on ${entry.ship_date}` : ''}.`
+      : `Good news: your order ${number}${order.po_number ? ` (your PO ${order.po_number})` : ''} is on its way.`,
     '',
     `Carrier: ${entry.carrier_label}`,
-    `Tracking number: ${entry.tracking_number}`,
+    `${pickup ? 'BOL / PRO number' : 'Tracking number'}: ${entry.tracking_number}`,
     ...(entry.tracking_url ? [`Track it: ${entry.tracking_url}`] : []),
     '',
     'Questions? Reply to this email or contact support@unitemedical.net.',
@@ -369,7 +378,7 @@ export function buildDropShipCustomerNotices({order, entry, organizations = [], 
       idempotency_key: `order:${order.id}:drop_ship:${entry.tracking_number}:${crypto.createHash('sha256').update(to).digest('hex').slice(0, 12)}`,
       to, transactional_message_id: 'order_shipped', subject, body: lines.join('\n'),
       ref_type: 'order', ref_id: order.id,
-      message_data: {order_id: order.id, order_number: number, tracking_number: entry.tracking_number, carrier: entry.carrier_label, tracking_url: entry.tracking_url || null},
+      message_data: {order_id: order.id, order_number: number, tracking_number: entry.tracking_number, carrier: entry.carrier_label, tracking_url: entry.tracking_url || null, customer_pickup: pickup},
       now,
     },
   }));
@@ -389,7 +398,7 @@ export function sanitizeDropShipPoForVendor(po = {}) {
     vendor_response: po.vendor_response || 'pending', vendor_response_note: po.vendor_response_note || null, vendor_responded_at: po.vendor_responded_at || null,
     sent_at: po.sent_at || null,
     shipments: (po.shipments || []).map((s) => ({carrier_label: s.carrier_label, tracking_number: s.tracking_number, kind: s.kind, ship_date: s.ship_date, reported_at: s.reported_at})),
-    packing_slip_available: !isWarehouseShortagePo(po), tracking_requested: true,
+    packing_slip_available: !isWarehouseShortagePo(po), tracking_requested: true, customer_pickup: Boolean(po.customer_pickup),
   };
 }
 
@@ -414,7 +423,9 @@ export function buildQboDropShipPo(po, {vendorQboId, itemIds = {}, txnDate} = {}
     ShipAddr: {...Object.fromEntries(lines.slice(0, 4).map((value, index) => [`Line${index + 1}`, value])), City: a.city, CountrySubDivisionCode: a.province, PostalCode: a.zip, Country: a.country},
     Memo: (isWarehouseShortagePo(po)
       ? `Ship to the Unite Medical warehouse above. Enter tracking at the link we emailed you.${po.vendor_notes ? ' ' + po.vendor_notes : ''}`
-      : `BLIND DROP-SHIP: ship directly to the address above. Include only the Unite Medical packing slip from the tracking link we emailed you. No invoice, pricing or supplier paperwork in the box.${po.vendor_notes ? ' ' + po.vendor_notes : ''}`).slice(0, 4000),
+      : po.customer_pickup
+        ? `CUSTOMER PICKUP: do not ship. The customer's carrier will collect this order from you; the address above is its final destination. Pack it with only the Unite Medical packing slip from the link we emailed you. No invoice, pricing or supplier paperwork with the goods. Enter the pickup date and BOL/PRO number at that link.${po.vendor_notes ? ' ' + po.vendor_notes : ''}`
+        : `BLIND DROP-SHIP: ship directly to the address above. Include only the Unite Medical packing slip from the tracking link we emailed you. No invoice, pricing or supplier paperwork in the box.${po.vendor_notes ? ' ' + po.vendor_notes : ''}`).slice(0, 4000),
     PrivateNote: `Unite ${po.shipment_id ? 'backorder' : 'drop-ship'} for order ${po.order_number} (${po.id}).`.slice(0, 4000),
     Line: (po.line_items || []).map((line) => ({
       Amount: cents(line.qty * line.cost), Description: `${line.name}${line.supplier_sku ? ` (supplier SKU ${line.supplier_sku})` : ''}`.slice(0, 4000),
@@ -453,6 +464,27 @@ export function vendorTrackingEmail({po, link, reminder = false}) {
         '', 'Ship it to our warehouse at the address on the purchase order.', '',
         'When it ships, enter the carrier and tracking number (or PRO/BOL for freight) here:', link, '',
         'You can also reply to this email with the tracking number.', '', 'Thank you,', 'Unite Medical Purchasing',
+      ].join('\n'),
+    };
+  }
+  if (po.customer_pickup) {
+    return {
+      subject: reminder ? `Reminder: pickup details needed for Unite Medical PO ${number}` : `Unite Medical PO ${number}: customer pickup`,
+      body: [
+        reminder ? `We haven’t received pickup details for purchase order ${number} yet.` : `Unite Medical has issued purchase order ${number}${po.delivery === 'quickbooks' ? ' (sent separately from QuickBooks)' : ''}.`,
+        '',
+        'This is a CUSTOMER PICKUP order:',
+        '- Do not ship it. The customer’s carrier will collect it from you.',
+        '- Pack it with only the Unite Medical packing slip (download it from the link below).',
+        '- Do not include your invoice, pricing, or company paperwork with the goods.',
+        '',
+        'Once it’s picked up, enter the pickup date, the carrier and the BOL or PRO number here:',
+        link,
+        '',
+        'You can also reply to this email with the pickup details, or with the weight and dimensions if the carrier needs them.',
+        '',
+        'Thank you,',
+        'Unite Medical Purchasing',
       ].join('\n'),
     };
   }

@@ -66,6 +66,26 @@ test('rejecting, losing the approval write, or approving other orders leaves the
   assert.equal((await decide({ ...pending, approval: { ...pending.approval, requested_by: 'other@example.test' } }, { releaseOrder })).body.warehouse_release, null);
 });
 
+test('rejecting a pending order cancels its unsent supplier PO draft; approving does not', async () => {
+  async function writes(action) {
+    let texts = [];
+    const sql = async () => [{ data: pending }];
+    sql.transaction = async (build) => {
+      texts = build((query) => query.join('?'));
+      return [[{ id: pending.id }]];
+    };
+    const handler = createOrderApprovalHandler({ getSql: () => sql, authorize: async () => ({ ok: true, session: damon }), syncAccounting: async () => ({ status: 'synced' }), releaseOrder: async () => ({ ok: true }) });
+    const res = { setHeader() {}, end(body) { this.body = JSON.parse(body); } };
+    await handler({ method: 'POST', body: { action, reason: 'Customer cancelled', order_id: pending.id } }, res);
+    assert.equal(res.body.ok, true);
+    return texts.filter(text => text.includes("tbl='purchase_orders'"));
+  }
+  const rejected = await writes('reject');
+  assert.equal(rejected.length, 1);
+  assert.match(rejected[0], /data->>'source'='drop_ship' AND data->>'status'='draft'/);
+  assert.deepEqual(await writes('approve'), []);
+});
+
 function releaseFixture(order, { limit = 500, stock = 10, reservations = [] } = {}) {
   let writes = [];
   const tables = {

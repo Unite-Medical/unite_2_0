@@ -9,6 +9,7 @@ import {
   dropShipEligibility, dropShipIssues, dropShipPoId, isDropShipOrder, normalizeDropShipDraft, packingSlipView,
   shortagePoId, shortageShipment, shortageItems,
   planDropShipApproval, staffDropShipView, suggestDropShipVendors,
+  isCustomerPickupOrder,
 } from '../_lib/dropShip.js';
 import {renderPackingSlipPdf} from '../_lib/dropShipPackingSlip.js';
 import {audit, deliverDropShipPo, emailVendorTrackingLink, getRow, patchPo, qboPrecheck, recordDropShipTracking, rowsWhere} from '../_lib/dropShipStore.js';
@@ -83,7 +84,7 @@ async function detailView(sql, live, req, orderId) {
   const vendor = po?.vendor_id ? vendors.find((v) => v.id === po.vendor_id) : null;
   return {
     ok: true, can_approve: canApprove, carriers: CARRIERS,
-    order: {id: order.id, number: order.source_order_number || order.id, customer_name: order.customer_name || '', po_number: order.po_number || '', status: order.status, total: Number(order.total) || 0, approval: order.approval || null, fulfillment_mode: order.fulfillment_mode || null, shipping_address: order.shipping_address || null, created_at: order.created_at},
+    order: {id: order.id, number: order.source_order_number || order.id, customer_name: order.customer_name || '', po_number: order.po_number || '', status: order.status, total: Number(order.total) || 0, approval: order.approval || null, fulfillment_mode: order.fulfillment_mode || null, shipping_address: order.shipping_address || null, customer_pickup: isCustomerPickupOrder(order), created_at: order.created_at},
     items: items.map((i) => ({id: i.id, sku: i.sku || i.inventory_sku || '', name: i.name || i.title || i.sku || '', qty: Number(i.qty ?? i.quantity) || 0, unit_price: Number(i.unit_price ?? i.price) || 0})),
     shortage: shortage ? {destination: shortage.supply.destination, items: shortage.items, shipped: shortage.status === 'shipped'} : null,
     eligibility: isDropShipOrder(order) || shortage ? {ok: true} : dropShipEligibility(order, reservations),

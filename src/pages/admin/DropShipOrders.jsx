@@ -340,7 +340,7 @@ function ShipToCard({ form, setForm, editable, order }) {
   const input = (key, label, cls = '') => <label className={cn('text-ink-2', cls)}>{label}<input className={field} disabled={!editable} value={a[key] || ''} onChange={(e) => set({ [key]: e.target.value })} /></label>;
   return (
     <Section title="Ship to" aside={editable && <Button size="sm" variant="ghost" onClick={() => setForm({ ...form, ship_to: shipFromOrder(order) })}>Use order address</Button>}>
-      <p className="m-0 mb-2 text-ink-2">The supplier ships here. Change it to drop-ship to another location.</p>
+      <p className="m-0 mb-2 text-ink-2">{order?.customer_pickup ? <><strong>Customer arranges freight.</strong> The supplier doesn’t ship: the customer’s carrier picks it up, and the supplier enters the BOL/PRO number. This is the final destination.</> : 'The supplier ships here. Change it to drop-ship to another location.'}</p>
       <div className="grid gap-3 md:grid-cols-2">
         {input('recipient', 'Recipient')}{input('company', 'Company')}{input('address1', 'Address', 'md:col-span-2')}{input('address2', 'Address line 2', 'md:col-span-2')}
         {input('city', 'City')}{input('province', 'State')}{input('zip', 'ZIP')}{input('country', 'Country')}{input('phone', 'Phone')}
