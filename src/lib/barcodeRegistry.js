@@ -6,10 +6,14 @@ export function buildBarcodeRegistry(products){
  const conflicts=[...byValue.entries()].filter(([,rows])=>new Set(rows.map((row)=>row.sku)).size>1).map(([value,rows])=>({value,skus:[...new Set(rows.map((row)=>row.sku))],variant_ids:rows.map((row)=>row.variant_id),status:'conflict'}));
  return {variant_count:variantCount,identifiers,missing,conflicts};
 }
+// UPC-A, EAN-13 and GTIN-8/14 are the same code once zero-padded to 14 digits.
+const gtinKey=(value)=>/^(\d{8}|\d{12,14})$/.test(value)?value.padStart(14,'0'):null;
+const sameCode=(a,b)=>a===b||(gtinKey(a)!==null&&gtinKey(a)===gtinKey(b));
 export function resolveBarcode(registry,value){
  const normalized=normalizeBarcode(value);if(!normalized)return {ok:false,reason:'barcode_required'};
- if((registry.conflicts||[]).some((conflict)=>conflict.value===normalized))return {ok:false,reason:'barcode_conflict'};
- const matches=(registry.identifiers||[]).filter((identifier)=>identifier.value===normalized);
+ if((registry.conflicts||[]).some((conflict)=>sameCode(conflict.value,normalized)))return {ok:false,reason:'barcode_conflict'};
+ const matches=(registry.identifiers||[]).filter((identifier)=>sameCode(identifier.value,normalized));
+ if(new Set(matches.map((identifier)=>identifier.sku)).size>1)return {ok:false,reason:'barcode_conflict'};
  if(!matches.length)return {ok:false,reason:'barcode_unknown'};
  const active=matches.filter((identifier)=>identifier.active!==false);if(!active.length)return {ok:false,reason:'barcode_inactive'};
  const identifier=active[0];return {ok:true,sku:identifier.sku,variant_id:identifier.variant_id,units_per_scan:identifier.units_per_scan,packaging_level:identifier.packaging_level,source:identifier.source};

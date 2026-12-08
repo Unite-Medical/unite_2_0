@@ -1,6 +1,6 @@
 /** Server-authoritative PO receiving. */
 import crypto from 'node:crypto';
-import { handleWmsRoute } from '../_lib/wms.js';
+import { handleWmsRoute, loadWarehouseProducts } from '../_lib/wms.js';
 import { casePackForSku, hasVerifiedPackLot, stockUnitForSku } from '../../src/lib/wms/stockUnits.js';
 import { QBO_RECEIVING_SOURCE } from '../_lib/qboReceiving.js';
 import { isWarehouseShortagePo } from '../_lib/dropShip.js';
@@ -241,8 +241,8 @@ export default function handler(req, res) {
     const duplicateRows = await sql`SELECT data FROM um_rows WHERE tbl='po_receipts' AND deleted=false AND data->>'idempotency_key'=${String(body.idempotency_key)} LIMIT 1`;
     if (duplicateRows[0]?.data) return { ok: true, duplicate: true, receipt: duplicateRows[0].data };
     const poRows = await sql`SELECT data FROM um_rows WHERE tbl='purchase_orders' AND id=${String(body.ref_id)} AND deleted=false LIMIT 1`;
-    const productRows = await sql`SELECT data FROM um_rows WHERE tbl='products' AND deleted=false`;
-    const plan = planPurchaseOrderReceipt({ po: poRows[0]?.data || null, products: productRows.map((row) => row.data), body, session });
+    const products = await loadWarehouseProducts(sql);
+    const plan = planPurchaseOrderReceipt({ po: poRows[0]?.data || null, products, body, session });
     if (!plan.ok) return plan;
 
     const nonce = crypto.randomBytes(16).toString('hex');
