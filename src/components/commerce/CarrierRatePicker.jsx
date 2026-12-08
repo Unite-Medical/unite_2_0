@@ -23,7 +23,7 @@ export function CarrierRatePicker({draft, value, onChange}) {
     finally { setBusy(false); }
   }
   function choose(o) {
-    onChange({shipping: o.charge, shipping_name: o.label, shipping_quote: {carrier: o.carrier, service: o.service, label: o.label, carrier_cost: o.carrier_cost, charge: o.charge, markup_pct: o.markup_pct, handling: o.handling, package_count: quote.package_count, total_weight_lb: quote.total_weight_lb, quoted_at: quote.quoted_at, key: carrierQuoteKey(draft)}});
+    onChange({shipping: o.charge, shipping_name: o.label, shipping_quote: {carrier: o.carrier, service: o.service, label: o.label, carrier_cost: o.carrier_cost, charge: o.charge, per_box: o.per_box, package_count: quote.package_count, total_weight_lb: quote.total_weight_lb, quoted_at: quote.quoted_at, key: carrierQuoteKey(draft)}});
   }
   return <div className="co-shipping-fields co-carrier-rates">
     <button type="button" onClick={getRates} disabled={busy || !draft.lines.length}>{busy ? 'Getting rates…' : quote || selected ? 'Refresh UPS rates' : 'Get UPS rates'}</button>
@@ -37,7 +37,7 @@ export function CarrierRatePicker({draft, value, onChange}) {
       <table className="cw-table"><thead><tr><th/><th>Service</th><th>Our cost</th><th>Customer charge</th></tr></thead>
         <tbody>{quote.options.map(o => <tr key={o.id}><td><input type="radio" name="carrier-rate" aria-label={o.label} checked={selected?.carrier === o.carrier && selected?.service === o.service} onChange={() => choose(o)}/></td><td>{o.label}</td><td>{money(o.carrier_cost)}</td><td>{money(o.charge)}</td></tr>)}</tbody>
       </table>
-      <p className="cw-muted">{quote.package_count} box{quote.package_count === 1 ? '' : 'es'}, {quote.total_weight_lb} lb, from the items on this order. Customer charge is our cost + {quote.options[0].markup_pct}% + {money(quote.options[0].handling)} handling.</p>
+      <p className="cw-muted">{quote.package_count} box{quote.package_count === 1 ? '' : 'es'}, {quote.total_weight_lb} lb, from the items on this order. Customer charge is a flat {money(quote.options[0].per_box)} per box shipped.</p>
       {quote.large && <p className="text-warn">Large shipment: LTL freight may be cheaper. You can enter a custom charge below.</p>}
     </>}
     {selected && <>

@@ -49,7 +49,7 @@ export function carrierQuoteIssue(d={}){
 export function normalizeCarrierQuote(q={}){
  const cost=quoteAmount(q?.carrier_cost),charge=quoteAmount(q?.charge);
  if(cost==null||charge==null||!q?.service)throw new Error('Get UPS rates and choose a service.');
- return {carrier:String(q.carrier||'ups').slice(0,40),service:String(q.service).slice(0,80),label:String(q.label||q.service).slice(0,100),carrier_cost:cost,charge,markup_pct:quoteAmount(q.markup_pct)??20,handling:quoteAmount(q.handling)??15,package_count:Math.max(1,Math.round(Number(q.package_count)||1)),total_weight_lb:quoteAmount(q.total_weight_lb),quoted_at:String(q.quoted_at||'').slice(0,40),key:String(q.key||'').slice(0,20000)};
+ return {carrier:String(q.carrier||'ups').slice(0,40),service:String(q.service).slice(0,80),label:String(q.label||q.service).slice(0,100),carrier_cost:cost,charge,per_box:quoteAmount(q.per_box)??15,package_count:Math.max(1,Math.round(Number(q.package_count)||1)),total_weight_lb:quoteAmount(q.total_weight_lb),quoted_at:String(q.quoted_at||'').slice(0,40),key:String(q.key||'').slice(0,20000)};
 }
 export function reviewedSalesShipping(input={}){
  const kind=input.shipping_kind||'manual';
