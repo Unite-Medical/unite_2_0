@@ -161,6 +161,21 @@ export function matchLine(line, products, mappings = {}, customerId = '') {
   return {product: null, method: 'none'};
 }
 
+const STOP_WORDS = new Set(['the', 'and', 'of', 'for', 'with', 'per', 'case', 'cases', 'box', 'boxes', 'pack', 'each', 'ea', 'cs', 'bx', 'test', 'tests', 'kit', 'kits', 'at', 'home']);
+const words = value => String(value || '').toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length >= 2 && !STOP_WORDS.has(w));
+const commonPrefix = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return i; };
+
+// Catalog products that look like the same item, for an item number Unite doesn't know yet.
+export function shortlistProducts(line, products, limit = 12) {
+  const want = new Set(words([line.description, line.sku, line.manufacturer_part_number].join(' ')));
+  const keys = [line.sku, line.manufacturer_part_number].map(normalizePart).filter(k => k.length >= 4);
+  return products.filter(p => p && p.status === 'active').map(p => {
+    const have = new Set(words([p.name, p.variant, p.sku].join(' ')));
+    const prefix = Math.max(0, ...keys.map(k => commonPrefix(k, normalizePart(p.sku).replace(/^UM/, ''))));
+    return {p, score: [...want].filter(w => have.has(w)).length + (prefix >= 5 ? prefix / 2 : 0)};
+  }).filter(x => x.score >= 2).sort((a, b) => b.score - a.score).slice(0, limit).map(x => x.p);
+}
+
 const PATIENT_PATTERNS = [/\b(date of birth|d\.?o\.?b\.?)\s*[:#]/i, /\bpatient\s*(name|id|#|:)/i, /\b(mrn|medical record( number)?)\s*[:#]/i, /\b(member|policy)\s*(id|#)\s*[:#]/i, /\bicd-?10\b/i];
 export const looksLikePatientInformation = value => PATIENT_PATTERNS.some(p => p.test(String(value || '')));
 
@@ -198,6 +213,7 @@ const FLAG_TEXT = {
   no_po_number: 'No PO number found on the document.',
   no_lines: 'No order lines could be read from the PO.',
   unmatched_items: 'Some PO items do not match a Unite product. Match them below.',
+  suggested_items: 'Some PO item numbers aren’t in Unite, so the closest Unite product was picked. Confirm or change each suggested item.',
   quantity_unclear: 'Some quantities could not be read. Check them against the PO.',
   price_differs: 'The PO price differs from the customer’s Unite price on some items.',
   price_missing: 'Some items have no price on the PO; the customer’s Unite price is used.',
@@ -218,6 +234,7 @@ export function intakeFlags({parsed, extraction, customerMatch, lines, shipFromA
   if (!extraction.po_number) codes.push('no_po_number');
   if (!lines.length) codes.push('no_lines');
   if (lines.some(l => !l.product_id)) codes.push('unmatched_items');
+  if (lines.some(l => l.match_method === 'suggested')) codes.push('suggested_items');
   if (lines.some(l => !l.quantity)) codes.push('quantity_unclear');
   if (lines.some(l => l.price_status === 'differs')) codes.push('price_differs');
   if (lines.some(l => l.product_id && l.unit_price == null)) codes.push('price_missing');
@@ -234,10 +251,12 @@ const PAYMENT_METHODS = ['due_on_receipt', 'ach', 'card', 'net15', 'net30', 'net
 
 // Builds the unsubmitted draft through the same normalization staff drafts use. PO prices are kept
 // as requested prices; anything outside pricing authority stays a pricing issue for staff to resolve.
-export function buildIntakeDraft({draftId, parsed, extraction, customer, products, schedules = [], mappings = {}, now = new Date()}) {
+export function buildIntakeDraft({draftId, parsed, extraction, customer, products, schedules = [], mappings = {}, suggestions = {}, now = new Date()}) {
   const matched = extraction.lines.map(line => {
     const match = matchLine(line, products, mappings, customer?.id || '');
-    return {...line, product_id: match.product?.id || null, product_sku: match.product?.sku || null, product_name: match.product?.name || null, match_method: match.method, candidates: match.candidates || []};
+    const suggested = !match.product && suggestions[line.index] ? products.find(p => p.id === suggestions[line.index] && p.status === 'active') : null;
+    const product = match.product || suggested;
+    return {...line, product_id: product?.id || null, product_sku: product?.sku || null, product_name: product?.name || null, match_method: suggested ? 'suggested' : match.method, candidates: match.candidates || []};
   });
   const usable = matched.filter(l => l.product_id && l.quantity);
   const savedAddress = customer?.addresses?.find(a => a.is_default && !a.archived) || customer?.addresses?.find(a => !a.archived) || null;

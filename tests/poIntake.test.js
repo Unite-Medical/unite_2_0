@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildIntakeDraft, draftIdFor, duplicateOf, intakeFlags, intakeIdFor, looksLikePatientInformation, matchCustomer, matchLine, parseGmailMessage, publicIntake, sanitizeExtraction, senderAuthentication} from '../api/_lib/poIntake.js';
+import {buildIntakeDraft, draftIdFor, duplicateOf, intakeFlags, intakeIdFor, looksLikePatientInformation, matchCustomer, matchLine, parseGmailMessage, publicIntake, sanitizeExtraction, senderAuthentication, shortlistProducts} from '../api/_lib/poIntake.js';
+import {suggestProducts} from '../api/_lib/poIntakeExtract.js';
 import {pollMailbox, processMessage} from '../api/_lib/poIntakeProcess.js';
 import {createOrderDraftHandler} from '../api/admin/order-drafts.js';
 import {draftInScope} from '../api/_lib/operationalScope.js';
@@ -269,4 +270,43 @@ test('A PO scan is read before signature logos, however the logos are attached',
   let read = [];
   await processMessage(db.sql, gmail(msg), 'msg123', {env: {}, extract: async ({files}) => { read = files.map(f => f.filename); return extraction(); }, store: async () => {}});
   assert.equal(read[0], 'po-scan.jpg');
+});
+
+const tyfast = [
+  {id: 'p-tf1', sku: 'ACT21002-1 OTC 1', name: 'CorDx TyFast Flu A/B & COVID-19 | 1 Test', variant: 'Box (1 Test)', variant_id: 'v3', retail: 14.95, cost: 4, status: 'active'},
+  {id: 'p-tf150', sku: 'ACT21002-1 OTC 1-CASE', name: 'CorDx TyFast Flu A/B & COVID-19 | 1 Test', variant: 'Case (150 Tests)', variant_id: 'v4', retail: 2242.5, cost: 600, status: 'active'},
+];
+const tyfastLine = {sku: 'ACT21002110-CDX', manufacturer_part_number: null, description: 'CorDx Tyfast Flu A/B & COVID-19 At Home Multiplex Rapid Test; Case of 150', quantity: 9000, unit_of_measure: 'EA', unit_price: 5.45, line_total: 49050};
+
+test('A customer item number Unite does not know gets the closest product as a flagged suggestion, at the PO quantity and price', () => {
+  const catalog = [...products, ...tyfast];
+  assert.deepEqual(shortlistProducts({index: 0, ...tyfastLine}, catalog).map(p => p.id).sort(), ['p-tf1', 'p-tf150']);
+  const ext = extraction({lines: [tyfastLine], po_total: 49050});
+  const args = {intakeId: 'gmail-x', draftId: draftIdFor('gmail-x'), parsed: parseGmailMessage(message()), extraction: ext, customer, products: catalog};
+  const built = buildIntakeDraft({...args, suggestions: {0: 'p-tf1'}});
+  assert.equal(built.lines[0].product_id, 'p-tf1');
+  assert.equal(built.lines[0].match_method, 'suggested');
+  assert.equal(built.draft.lines[0].quantity, 9000);
+  assert.equal(built.draft.lines[0].requested_unit_price, 5.45);
+  const codes = intakeFlags({parsed: args.parsed, extraction: ext, customerMatch: {customer, method: 'email'}, lines: built.lines, shipFromAccount: false}).map(f => f.code);
+  assert.ok(codes.includes('suggested_items'));
+  assert.equal(codes.includes('unmatched_items'), false);
+  assert.equal(buildIntakeDraft({...args, suggestions: {0: 'not-in-catalog'}}).lines[0].product_id, null);
+});
+
+test('Suggestions only come from each line’s shortlist, and a failed suggestion step still creates the draft', async () => {
+  const fake = body => async () => ({ok: true, json: async () => ({output_text: JSON.stringify(body)})});
+  const lines = [{line: {index: 0, ...tyfastLine}, candidates: tyfast}];
+  assert.deepEqual(await suggestProducts({lines, env: {OPENAI_API_KEY: 'k'}, fetchImpl: fake({matches: [{line_index: 0, product_id: 'p-tf1'}]})}), {0: 'p-tf1'});
+  assert.deepEqual(await suggestProducts({lines, env: {OPENAI_API_KEY: 'k'}, fetchImpl: fake({matches: [{line_index: 0, product_id: 'p-glove'}]})}), {});
+  const ext = extraction({lines: [{sku: 'CUST-GLV', manufacturer_part_number: null, description: 'Nitrile gloves', quantity: 4, unit_of_measure: 'BX', unit_price: 20, line_total: 80}], po_total: 80});
+  let asked = null;
+  const db = intakeDb();
+  const ok = await processMessage(db.sql, gmail(), 'msg123', {env: {}, extract: async () => ext, suggest: async ({lines: l}) => { asked = l.map(x => [x.line.index, x.candidates.map(p => p.id)]); return {0: 'p-glove'}; }, store: async () => {}});
+  assert.deepEqual(asked, [[0, ['p-glove']]]);
+  assert.equal(db.rows.get('commerce_orders:' + ok.draft_id).lines[0].product_id, 'p-glove');
+  const db2 = intakeDb();
+  const failed = await processMessage(db2.sql, gmail(), 'msg124', {env: {}, extract: async () => ext, suggest: async () => { throw new Error('down'); }, store: async () => {}});
+  assert.equal(failed.status, 'draft_created');
+  assert.equal(db2.rows.get('commerce_orders:' + failed.draft_id).lines.length, 0);
 });

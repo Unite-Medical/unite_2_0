@@ -2,10 +2,10 @@ import crypto from 'node:crypto';
 import {put} from '@vercel/blob';
 import {
   MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, attachmentOrder, INTERNAL_DOMAIN, attachmentKey, buildIntakeDraft, draftIdFor, duplicateOf, emailDomain, extensionFor,
-  flag, intakeDraftRecord, intakeFlags, intakeIdFor, looksLikePatientInformation, matchCustomer, parseGmailMessage, sanitizeExtraction,
+  flag, intakeDraftRecord, intakeFlags, intakeIdFor, looksLikePatientInformation, matchCustomer, matchLine, parseGmailMessage, sanitizeExtraction, shortlistProducts,
 } from './poIntake.js';
 import {accessTokenFor, gmailClient, groupAddress, mailboxAddress, readCredential} from './poIntakeGmail.js';
-import {extractPurchaseOrder} from './poIntakeExtract.js';
+import {extractPurchaseOrder, suggestProducts} from './poIntakeExtract.js';
 
 const STALE_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 3;
@@ -55,7 +55,7 @@ export async function createIntakeDraft(sql, intake, {customer, now = new Date()
   const {products, mappings} = await loadCatalog(sql);
   const schedules = await schedulesFor(sql, customer);
   const draftId = draftIdFor(intake.id, attempt);
-  const built = buildIntakeDraft({intakeId: intake.id, draftId, parsed: intake, extraction: intake.extraction, customer, products, schedules, mappings, now});
+  const built = buildIntakeDraft({intakeId: intake.id, draftId, parsed: intake, extraction: intake.extraction, customer, products, schedules, mappings, suggestions: intake.suggestions || {}, now});
   const record = intakeDraftRecord(built.draft, intake, {duplicateAcknowledged});
   await sql`INSERT INTO um_rows(tbl,id,data,deleted,updated_at) VALUES('commerce_orders',${draftId},${JSON.stringify(record)}::jsonb,false,now()) ON CONFLICT(tbl,id) DO NOTHING`;
   return {draft: record, lines: built.lines, shipFromAccount: built.shipFromAccount};
@@ -63,7 +63,7 @@ export async function createIntakeDraft(sql, intake, {customer, now = new Date()
 
 const HELD_REASON = 'Possible patient information. Not processed until clinical/HIPAA approvals are complete.';
 
-export async function processMessage(sql, gmail, messageId, {env = process.env, now = new Date(), extract = extractPurchaseOrder, store = storeBlob} = {}) {
+export async function processMessage(sql, gmail, messageId, {env = process.env, now = new Date(), extract = extractPurchaseOrder, suggest = suggestProducts, store = storeBlob} = {}) {
   const id = intakeIdFor(messageId);
   const claimed = await claim(sql, id, messageId, now);
   if (!claimed) return {id, skipped: true};
@@ -110,12 +110,14 @@ export async function processMessage(sql, gmail, messageId, {env = process.env, 
     const customers = (await sql`SELECT data FROM um_rows WHERE tbl='commerce_customers' AND deleted=false`).map(r => r.data);
     const customerMatch = matchCustomer({senderEmail: parsed.sender_email, extraction, customers});
     const customer = customerMatch.customer;
-    const intake = {...claimed, ...base, attachments: stored, id, gmail_message_id: messageId, extraction, body_excerpt: parsed.body_text.slice(0, 4000), customer_id: customer?.id || null, customer_name: customer?.company || customer?.name || null, customer_match_method: customerMatch.method, customer_candidates: customerMatch.candidates, po_number: extraction.po_number, forwarded_by_staff: emailDomain(parsed.sender_email) === INTERNAL_DOMAIN};
+    const {products, mappings} = await loadCatalog(sql);
+    const unmatched = extraction.lines.filter(l => !matchLine(l, products, mappings, customer?.id || '').product).slice(0, 20).map(line => ({line, candidates: shortlistProducts(line, products)})).filter(x => x.candidates.length);
+    const suggestions = unmatched.length ? await suggest({lines: unmatched, env}).catch(error => { console.error('po_intake_suggest_failed', id, String(error?.message || error).slice(0, 120)); return {}; }) : {};
+    const intake = {...claimed, suggestions, ...base, attachments: stored, id, gmail_message_id: messageId, extraction, body_excerpt: parsed.body_text.slice(0, 4000), customer_id: customer?.id || null, customer_name: customer?.company || customer?.name || null, customer_match_method: customerMatch.method, customer_candidates: customerMatch.candidates, po_number: extraction.po_number, forwarded_by_staff: emailDomain(parsed.sender_email) === INTERNAL_DOMAIN};
     const duplicates = customer && extraction.po_number ? (await sql`SELECT data FROM um_rows WHERE tbl='commerce_orders' AND deleted=false AND data->>'customer_id'=${customer.id} AND lower(trim(data->>'po_number'))=${extraction.po_number.trim().toLowerCase()}`).map(r => r.data) : [];
     const duplicate = duplicateOf(duplicates, {customerId: customer?.id, poNumber: extraction.po_number});
     if (duplicate) {
-      const {products, mappings} = await loadCatalog(sql);
-      const preview = buildIntakeDraft({intakeId: id, draftId: draftIdFor(id), parsed: intake, extraction, customer, products, schedules: await schedulesFor(sql, customer), mappings, now});
+      const preview = buildIntakeDraft({intakeId: id, draftId: draftIdFor(id), parsed: intake, extraction, customer, products, schedules: await schedulesFor(sql, customer), mappings, suggestions, now});
       const flags = [{code: 'duplicate_po', text: `PO ${extraction.po_number} is already on ${duplicate.draft ? 'draft' : 'order'} ${duplicate.number}. If this is a revised PO, update that order instead.`}, ...intakeFlags({parsed, extraction, customerMatch, lines: preview.lines, shipFromAccount: preview.shipFromAccount})];
       await finish(sql, id, {...intake, status: 'duplicate', duplicate_of: {id: duplicate.id, number: duplicate.number, draft: duplicate.draft === true}, lines: preview.lines, flags}, 'po_intake.duplicate', now);
       return {id, status: 'duplicate'};

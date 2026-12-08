@@ -12,7 +12,7 @@ export function IntakeDetail({row: r, onMatch, draftProductIds}) {
     {r.lines?.length > 0 && <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead><tr><th>PO item</th><th>Description</th><th>Qty</th><th>PO price</th><th>Unite price</th><th>Unite product</th></tr></thead><tbody>{r.lines.map((l, i) => <tr key={i} className="border-t border-line">
       <td className="py-1 font-mono">{l.sku || l.manufacturer_part_number || '—'}</td><td>{l.description}</td><td>{l.quantity ?? <span className="text-warn">{l.raw_quantity || '?'}</span>} {l.unit_of_measure}</td>
       <td className={l.price_status === 'differs' ? 'text-warn' : ''}>{money(l.unit_price) || '—'}</td><td>{money(l.catalog_unit_price)}</td>
-      <td>{l.product_id && (!draftProductIds || draftProductIds.includes(l.product_id)) ? <span>{l.product_sku}{l.match_method === 'staff' ? ' (matched by staff)' : ''}</span> : onMatch ? <button className="cw-text-button" onClick={() => onMatch(i, l)}>Match product</button> : <span className="text-warn">Not matched</span>}</td>
+      <td>{l.product_id && (!draftProductIds || draftProductIds.includes(l.product_id)) ? l.match_method === 'suggested' ? <span className="text-warn">{l.product_sku} (suggested, check it){onMatch && <> <button className="cw-text-button" onClick={() => onMatch(i, l, true)}>Confirm</button> <button className="cw-text-button" onClick={() => onMatch(i, l)}>Change</button></>}</span> : <span>{l.product_sku}{l.match_method === 'staff' ? ' (matched by staff)' : ''}</span> : onMatch ? <button className="cw-text-button" onClick={() => onMatch(i, l)}>Match product</button> : <span className="text-warn">Not matched</span>}</td>
     </tr>)}</tbody></table></div>}
   </div>;
 }
