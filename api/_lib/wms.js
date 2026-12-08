@@ -21,6 +21,22 @@ const VALID_REASONS = new Set([
   'transfer_in', 'count_variance', 'reservation_commit', 'return_restock', 'opening_count',
 ]);
 
+// Warehouse product list: legacy WMS products plus the store catalog, so stock
+// bought for store SKUs (supplier POs) can be received and picked. Legacy rows
+// keep their tracking policies and win when both have the SKU.
+export function mergeWarehouseProducts(legacy = [], catalog = []) {
+  const seen = new Set(legacy.map((p) => p?.sku).filter(Boolean));
+  const extra = catalog
+    .filter((p) => p?.sku && p.status !== 'archived' && !seen.has(p.sku) && seen.add(p.sku))
+    .map((p) => ({ id: p.sku, sku: p.sku, name: p.name || p.sku, ...(p.barcode ? { upc: String(p.barcode) } : {}), catalog_source: 'commerce_products' }));
+  return [...legacy, ...extra];
+}
+
+export async function loadWarehouseProducts(sql) {
+  const rows = await sql`SELECT tbl, data FROM um_rows WHERE tbl IN ('products','commerce_products') AND deleted=false`;
+  return mergeWarehouseProducts(rows.filter((r) => r.tbl === 'products').map((r) => r.data), rows.filter((r) => r.tbl === 'commerce_products').map((r) => r.data));
+}
+
 export function wmsClient() {
   const url = process.env.DATABASE_URL;
   return url ? neon(url) : null;
