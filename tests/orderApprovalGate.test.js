@@ -18,3 +18,13 @@ test('another admin cannot approve, rejection and missing reasons hold order',()
  assert.equal(planOrderApproval({order,actor,action:'approve',reason:''}).ok,false);
  assert.equal(orderApprovalGate(planOrderApproval({order,actor,action:'reject',reason:'Unconfirmed price'}).order).reason,'order_rejected');
 });
+
+test('approval fingerprint survives Postgres jsonb reordering nested object keys', async () => {
+  const { orderApprovalFingerprint } = await import('../api/_lib/orderApproval.js');
+  const base = { id: 'UM-1', customer_id: 'c1', total: 49950, subtotal: 49050, freight: 900, tax: 0, po_number: 'PO1', payment_method: 'net30' };
+  const submitted = { ...base, tax_basis: { source: 'staff_review', note: 'No tax on PO.', reviewed_by: 'usr_admin' } };
+  const stored = { ...base, tax_basis: { note: 'No tax on PO.', source: 'staff_review', reviewed_by: 'usr_admin' } };
+  assert.equal(orderApprovalFingerprint(submitted), orderApprovalFingerprint(stored));
+  // Unchanged for orders already stored in jsonb order, so existing approvals still match.
+  assert.equal(orderApprovalFingerprint({ ...base, tax_basis: { note: 'a', source: 'b', reviewed_by: 'c' } }), 'cf86c55b56f1e2399f76440e4ee0912190b9bcb79b2176ea55f8298a7da4568d');
+});
