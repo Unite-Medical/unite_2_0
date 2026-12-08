@@ -1,0 +1,199 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {buildIntakeDraft, draftIdFor, duplicateOf, intakeFlags, intakeIdFor, looksLikePatientInformation, matchCustomer, matchLine, parseGmailMessage, publicIntake, sanitizeExtraction, senderAuthentication} from '../api/_lib/poIntake.js';
+import {processMessage} from '../api/_lib/poIntakeProcess.js';
+import {createOrderDraftHandler} from '../api/admin/order-drafts.js';
+import {draftInScope} from '../api/_lib/operationalScope.js';
+
+const b64 = value => Buffer.from(value).toString('base64url');
+const customer = {id: 'cust-1', name: 'Pat Buyer', company: 'Synthetic Clinic LLC', email: 'buyer@clinic.example', status: 'active', terms: 'due_on_receipt', tax_exempt: false, price_lists: [], addresses: [{id: 'a1', is_default: true, recipient: 'Pat Buyer', company: 'Synthetic Clinic', address1: '1 Dock Way', city: 'Testville', province: 'NY', zip: '10001', country: 'US'}]};
+const products = [
+  {id: 'p-each', sku: 'UMRA9-E02802', name: 'Rapid test 2-pack', variant_id: 'v1', retail: 10, cost: 5, status: 'active', barcode: '810143620122'},
+  {id: 'p-glove', sku: 'GLV-100', name: 'Gloves', variant_id: 'v2', retail: 20, cost: 8, status: 'active'},
+];
+const message = ({from = 'Pat Buyer <buyer@clinic.example>', extraHeaders = [], auth = 'mx.google.com; dkim=pass; spf=pass; dmarc=pass', parts} = {}) => ({
+  id: 'msg123', threadId: 'thr1', internalDate: String(Date.parse('2026-12-08T17:00:00Z')),
+  payload: {mimeType: 'multipart/mixed', headers: [{name: 'From', value: from}, {name: 'Subject', value: 'PO 4500 attached'}, {name: 'Authentication-Results', value: auth}, ...extraHeaders], parts: parts || [
+    {mimeType: 'text/plain', body: {data: b64('Please see attached PO.')}},
+    {mimeType: 'application/octet-stream', filename: 'PO-4500.pdf', body: {attachmentId: 'att1', size: 1200}},
+    {mimeType: 'application/zip', filename: 'extra.zip', body: {attachmentId: 'att2', size: 50}},
+  ]},
+});
+const extraction = (patch = {}) => sanitizeExtraction({is_purchase_order: true, contains_patient_information: false, po_number: '4500', customer_name: 'Synthetic Clinic', customer_email: null, ship_to: {recipient: 'Receiving', company: 'Synthetic Clinic', address1: '9 Main St', address2: null, city: 'Testville', province: 'NY', zip: '10001', country: 'US', phone: null}, po_total: 230, confidence: 'high', notes: '', lines: [{sku: 'RA9-E02802', manufacturer_part_number: null, description: 'COVID test 2pk', quantity: 3, unit_of_measure: 'EA', unit_price: 10, line_total: 30}, {sku: 'GLV100', manufacturer_part_number: null, description: 'Gloves', quantity: 10, unit_of_measure: 'BX', unit_price: 18, line_total: 180}, {sku: 'ZZ-UNKNOWN', manufacturer_part_number: null, description: 'Mystery item', quantity: 1, unit_of_measure: 'EA', unit_price: 20, line_total: 20}], ...patch});
+
+test('Gmail message parsing keeps metadata and attachment types without trusting declared MIME', () => {
+  const parsed = parseGmailMessage(message());
+  assert.equal(parsed.sender_email, 'buyer@clinic.example');
+  assert.equal(parsed.body_text, 'Please see attached PO.');
+  assert.equal(parsed.attachments[0].mime_type, 'application/pdf');
+  assert.equal(parsed.attachments[0].supported, true);
+  assert.equal(parsed.attachments[1].supported, false);
+  assert.equal(parsed.sender_authentication, 'pass');
+});
+
+test('Group-rewritten senders resolve to the original customer address', () => {
+  const parsed = parseGmailMessage(message({from: "'Pat Buyer' via orders <orders@unitemedical.net>", extraHeaders: [{name: 'X-Original-Sender', value: 'buyer@clinic.example'}]}));
+  assert.equal(parsed.sender_email, 'buyer@clinic.example');
+  assert.equal(parsed.sender_source, 'original_sender');
+});
+
+test('Sender authentication fails closed only on an explicit DMARC failure', () => {
+  assert.equal(senderAuthentication([{name: 'Authentication-Results', value: 'dmarc=fail (p=reject)'}]), 'fail');
+  assert.equal(senderAuthentication([]), 'unknown');
+});
+
+test('Customer matching prefers exact email, never guesses between several accounts, and ignores free domains', () => {
+  const other = {...customer, id: 'cust-2', email: 'ap@clinic.example'};
+  assert.equal(matchCustomer({senderEmail: 'BUYER@clinic.example', customers: [customer]}).method, 'email');
+  assert.equal(matchCustomer({senderEmail: 'someone@clinic.example', customers: [customer]}).method, 'domain');
+  assert.equal(matchCustomer({senderEmail: 'someone@clinic.example', customers: [customer, other]}).customer, null);
+  assert.equal(matchCustomer({senderEmail: 'x@gmail.com', customers: [{...customer, email: 'y@gmail.com'}]}).method, 'none');
+  assert.equal(matchCustomer({senderEmail: 'jacobe@unitemedical.net', extraction: {customer_name: 'Synthetic Clinic'}, customers: [customer]}).method, 'name');
+  assert.equal(matchCustomer({senderEmail: 'buyer@clinic.example', customers: [{...customer, status: 'archived'}]}).customer, null);
+});
+
+test('PO items match by learned mapping, Unite SKU, manufacturer number and barcode only', () => {
+  assert.equal(matchLine({sku: 'RA9-E02802'}, products).product.id, 'p-each');
+  assert.equal(matchLine({sku: 'glv 100'}, products).method, 'sku');
+  assert.equal(matchLine({sku: '810143620122'}, products).method, 'barcode');
+  assert.equal(matchLine({sku: 'CUST-77'}, products, {'cust-1:CUST77': {product_id: 'p-glove'}}, 'cust-1').product.id, 'p-glove');
+  assert.equal(matchLine({sku: 'ZZ-UNKNOWN', description: 'Gloves'}, products).product, null);
+});
+
+test('Emailed PO drafts keep PO quantities and prices, flag differences and stay unsubmitted', () => {
+  const parsed = parseGmailMessage(message());
+  const built = buildIntakeDraft({intakeId: intakeIdFor('msg123'), draftId: draftIdFor(intakeIdFor('msg123')), parsed, extraction: extraction(), customer, products});
+  assert.equal(built.draft.draft, true);
+  assert.equal(built.draft.workflow_state, 'needs_review');
+  assert.equal(built.draft.po_number, '4500');
+  assert.equal(built.draft.lines.length, 2);
+  assert.deepEqual(built.draft.lines.map(l => l.quantity), [3, 10]);
+  assert.equal(built.draft.lines[1].requested_unit_price, 18);
+  assert.equal(built.draft.pricing_issues.length, 1, 'a price outside pricing authority waits for Jacobe or Damon');
+  assert.equal(built.draft.shipping_confirmed, false);
+  assert.equal(built.draft.tax_confirmed, false);
+  assert.equal(built.draft.shipping_address.address1, '9 Main St');
+  const codes = intakeFlags({parsed, extraction: extraction(), customerMatch: {customer, method: 'email'}, lines: built.lines, shipFromAccount: false}).map(f => f.code);
+  assert.ok(codes.includes('unmatched_items'));
+  assert.ok(codes.includes('price_differs'));
+  assert.ok(codes.includes('unsupported_attachment'));
+  assert.equal(codes.includes('customer_not_found'), false);
+});
+
+test('Draft ids are stable UUIDs per Gmail message and duplicate POs are detected per customer', () => {
+  const id = draftIdFor(intakeIdFor('msg123'));
+  assert.match(id, /^[0-9a-f-]{36}$/);
+  assert.equal(id, draftIdFor(intakeIdFor('msg123')));
+  assert.notEqual(id, draftIdFor(intakeIdFor('msg123'), 1));
+  assert.equal(duplicateOf([{id: 'o1', customer_id: 'cust-1', po_number: ' 4500 '}], {customerId: 'cust-1', poNumber: '4500'}).id, 'o1');
+  assert.equal(duplicateOf([{id: 'o1', customer_id: 'cust-1', po_number: '4500', cancelled_at: 'x'}], {customerId: 'cust-1', poNumber: '4500'}), null);
+  assert.equal(duplicateOf([{id: 'o1', customer_id: 'cust-2', po_number: '4500'}], {customerId: 'cust-1', poNumber: '4500'}), null);
+});
+
+test('Patient information is detected and list views never expose bodies or storage keys', () => {
+  assert.equal(looksLikePatientInformation('Patient name: Jane Doe, DOB: 01/02/1950'), true);
+  assert.equal(looksLikePatientInformation('PO 4500 for gloves'), false);
+  const view = publicIntake({id: 'x', body_excerpt: 'secret', attachments: [{filename: 'a.pdf', storage_key: 'po-intake/x/0.pdf'}]});
+  assert.equal(view.body_excerpt, undefined);
+  assert.equal(view.attachments[0].storage_key, undefined);
+  assert.equal(view.attachments[0].stored, true);
+});
+
+function intakeDb({existingOrders = []} = {}) {
+  const rows = new Map(), writes = [];
+  const sql = async (strings, ...v) => {
+    const q = strings.join('?');
+    if (q.includes("VALUES('po_intake'")) { if (rows.has('po_intake:' + v[0])) return []; const row = JSON.parse(v[1]); rows.set('po_intake:' + v[0], row); return [{data: row}]; }
+    if (q.startsWith('UPDATE um_rows SET data=data||') && q.includes("tbl='po_intake'")) { const key = 'po_intake:' + v[1]; rows.set(key, {...rows.get(key), ...JSON.parse(v[0])}); return []; }
+    if (q.includes("VALUES('audit_log'")) { writes.push('audit_log'); return []; }
+    if (q.includes("tbl='commerce_customers'")) return [{data: customer}];
+    if (q.includes("tbl='commerce_products'")) return products.map(data => ({data}));
+    if (q.includes("tbl='po_sku_mappings'")) return [];
+    if (q.startsWith("SELECT data FROM um_rows WHERE tbl='commerce_orders'")) return existingOrders.map(data => ({data}));
+    if (q.includes("VALUES('commerce_orders'")) { rows.set('commerce_orders:' + v[0], JSON.parse(v[1])); writes.push('commerce_orders'); return [{id: v[0]}]; }
+    throw new Error('Unexpected SQL: ' + q);
+  };
+  return {sql, rows, writes};
+}
+const gmail = (msg = message()) => ({message: async () => msg, attachment: async () => ({data: b64('%PDF-1.4 synthetic')})});
+
+test('Processing a message creates exactly one draft, stores evidence, and a retry is a no-op', async () => {
+  const db = intakeDb(), stored = [];
+  const deps = {env: {}, extract: async ({files}) => { assert.equal(files.length, 1); return extraction(); }, store: async key => stored.push(key)};
+  const first = await processMessage(db.sql, gmail(), 'msg123', deps);
+  assert.equal(first.status, 'draft_created');
+  const again = await processMessage(db.sql, gmail(), 'msg123', deps);
+  assert.equal(again.skipped, true);
+  assert.equal(db.writes.filter(t => t === 'commerce_orders').length, 1);
+  const intake = db.rows.get('po_intake:gmail-msg123');
+  assert.equal(intake.draft_id, first.draft_id);
+  assert.match(stored[0], /^po-intake\/gmail-msg123\/0-[0-9a-f]{16}\.pdf$/);
+  assert.equal(intake.attachments[0].storage_key, stored[0]);
+  const draft = db.rows.get('commerce_orders:' + first.draft_id);
+  assert.equal(draft.draft, true);
+  assert.equal(draft.intake.source, 'email');
+  assert.equal(draft.created_by, 'po_intake');
+  assert.equal(draft.workflow_state, 'needs_review');
+});
+
+test('Duplicate POs, non-orders, patient information and spoofed senders never create drafts', async () => {
+  const cases = [
+    [intakeDb({existingOrders: [{id: 'o1', number: 'UM-1', customer_id: 'cust-1', po_number: '4500', draft: false}]}), message(), extraction(), 'duplicate'],
+    [intakeDb(), message(), extraction({is_purchase_order: false}), 'not_an_order'],
+    [intakeDb(), message(), extraction({contains_patient_information: true}), 'held_patient_info'],
+    [intakeDb(), message({auth: 'dmarc=fail'}), extraction(), 'blocked_sender'],
+  ];
+  for (const [db, msg, result, status] of cases) {
+    const stored = [];
+    const out = await processMessage(db.sql, gmail(msg), 'msg123', {env: {}, extract: async () => result, store: async key => stored.push(key)});
+    assert.equal(out.status, status);
+    assert.equal(db.writes.includes('commerce_orders'), false, status);
+    if (status !== 'duplicate') assert.equal(stored.length, 0, status + ' stores no attachments');
+  }
+});
+
+test('Extraction failures are recorded for retry without creating anything', async () => {
+  const db = intakeDb();
+  const out = await processMessage(db.sql, gmail(), 'msg123', {env: {}, extract: async () => { throw new Error('po_extraction_failed_500'); }, store: async () => {}});
+  assert.equal(out.status, 'failed');
+  assert.equal(db.rows.get('po_intake:gmail-msg123').error, 'po_extraction_failed_500');
+  assert.equal(db.writes.includes('commerce_orders'), false);
+});
+
+const res = () => ({setHeader() {}, end(value) { this.body = JSON.parse(value); }});
+const req = body => ({method: 'POST', query: {}, headers: {host: 'localhost', origin: 'https://localhost'}, body});
+test('An emailed PO draft cannot be submitted until staff confirm they checked it against the PO', async () => {
+  const id = '22222222-2222-4222-8222-222222222222';
+  const product = {id: 'p1', sku: 'QA-1', name: 'Item', variant_id: 'v', status: 'active', retail: 10, cost: null};
+  const buyer = {id: 'c1', name: 'Clinic', email: 'b@example.test', status: 'active', tax_exempt: true, price_lists: [], terms: 'due_on_receipt'};
+  const input = {id, customer_id: 'c1', lines: [{id: 'l1', product_id: 'p1', quantity: 1}], shipping: 0, shipping_confirmed: true, tax_confirmed: true, tax: 0, payment_method: 'due_on_receipt', shipping_address: {recipient: 'Clinic', address1: '1 Road', city: 'Town', zip: '10001', country: 'US'}};
+  const rows = new Map([['commerce_customers:c1', buyer], ['commerce_products:p1', product], ['commerce_orders:' + id, {id, number: 'D-1', draft: true, revision: 1, customer_id: 'c1', created_by: 'po_intake', events: [], intake: {source: 'email', intake_id: 'gmail-m1'}}]]);
+  const writes = [];
+  const sql = async (strings, ...v) => {
+    const q = strings.join('?');
+    if (q.startsWith('SELECT data FROM um_rows WHERE tbl=')) return rows.has(v[0] + ':' + v[1]) ? [{data: rows.get(v[0] + ':' + v[1])}] : [];
+    if (q.startsWith('UPDATE um_rows SET data=')) { rows.set('commerce_orders:' + id, JSON.parse(v[0])); return [{id}]; }
+    if (q.startsWith('INSERT INTO um_rows(tbl,id,data) SELECT')) { writes.push(v[0]); rows.set(v[0] + ':' + v[1], JSON.parse(v[2])); return []; }
+    throw new Error('Unexpected SQL: ' + q);
+  };
+  sql.transaction = async cb => Promise.all(cb(sql));
+  const sales = {user_id: 'jacobe-id', email: 'rep@example.test', role: 'sales'};
+  const handler = createOrderDraftHandler({getSql: () => sql, authorize: async () => ({ok: true, session: sales}), scopeFor: async () => ['c1'], syncAccounting: async () => ({})});
+  let out = res();
+  await handler(req({action: 'submit', id, revision: 1, draft: input}), out);
+  assert.equal(out.statusCode, 400);
+  assert.match(out.body.error, /checked this against the PO/);
+  assert.equal(writes.length, 0);
+  out = res();
+  await handler(req({action: 'submit', id, revision: 1, draft: input, intake_verified: true}), out);
+  assert.equal(out.statusCode, 201);
+  assert.equal(out.body.operational.status, 'pending_approval');
+  assert.equal(out.body.operational.intake.verified_by, 'rep@example.test');
+  assert.equal(out.body.data.intake.intake_id, 'gmail-m1');
+});
+
+test('Unassigned emailed PO drafts are visible to order-entry staff; other unassigned drafts stay private', () => {
+  const session = {user_id: 'u1'};
+  assert.equal(draftInScope([], {draft: true, customer_id: '', created_by: 'po_intake', intake: {source: 'email'}}, session), true);
+  assert.equal(draftInScope([], {draft: true, customer_id: '', created_by: 'someone-else'}, session), false);
+});

@@ -61,6 +61,10 @@ return async function handler(req,res){
    const saved=existing?await sql`UPDATE um_rows SET data=${JSON.stringify(draft)}::jsonb,updated_at=now() WHERE tbl='commerce_orders' AND id=${id} AND deleted=false AND COALESCE((data->>'revision')::integer,0)=${existing.revision} AND data->>'draft'='true' RETURNING id`:await sql`INSERT INTO um_rows(tbl,id,data) VALUES('commerce_orders',${id},${JSON.stringify(draft)}::jsonb) ON CONFLICT(tbl,id) DO NOTHING RETURNING id`;
    if(!saved.length)throw new Error('This draft changed. Refresh before saving.');return sendJson(res,200,{ok:true,data:draft,issues});
   }
+  if(draft.intake){
+   if(body.intake_verified!==true)throw new Error('Check this draft against the customer’s emailed PO and tick “I checked this against the PO” before submitting.');
+   draft.intake_verified_by=live.session.email||live.session.user_id;draft.intake_verified_at=new Date().toISOString();
+  }
   const fulfillment=isJacobe(live.session)?planSubmissionFulfillment({draft,stock:draft.fulfillment_mode==='vendor_drop_ship'?null:await stockFor(),actor:live.session,choice:body.fulfillment}):{mode:'approval'};
   if(fulfillment.mode==='decision_required')return sendJson(res,409,{error:'Some items are short in the warehouse. Choose how to handle the missing stock.',decision_required:true,stock:fulfillment.stock});
   if(fulfillment.mode==='split')fulfillment.shipment_plan.find(s=>s.supply).supply.po_id=shortagePoId('UM-'+id);
