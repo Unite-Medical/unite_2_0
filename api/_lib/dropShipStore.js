@@ -258,10 +258,11 @@ async function emailVendorPickupScheduled(sql, po, {actorId = null} = {}) {
   const result = await sendTransactionalEmail({
     to: current.vendor_email, transactional_message_id: 'supplier_pickup_scheduled', from: SUPPLIER_FROM, ...message,
     message_data: {purchase_order_id: current.id, purchase_order_number: current.qbo?.doc_number || current.doc_number, bol_number: current.pickup_schedule.bol_number},
-    idempotency_key: `pickup_scheduled:${current.id}:${current.pickup_schedule.bol_number}:${current.pickup_schedule.pickup_date}`,
+    // Every change to the booking (carrier, BOL, date, contact) gets a new scheduled_at, so the supplier always hears about it.
+    idempotency_key: `pickup_scheduled:${current.id}:${current.pickup_schedule.scheduled_at}:${current.vendor_pickup_notice_failures || 0}`,
   });
   const at = new Date().toISOString();
-  const updated = await patchPo(sql, current.id, result.ok ? {vendor_pickup_notice_status: 'sent', vendor_pickup_notice_at: at} : {vendor_pickup_notice_status: 'failed', vendor_pickup_notice_error: String(result.reason || 'send_failed').slice(0, 200)});
+  const updated = await patchPo(sql, current.id, result.ok ? {vendor_pickup_notice_status: 'sent', vendor_pickup_notice_at: at, vendor_pickup_notice_for: current.pickup_schedule.scheduled_at} : {vendor_pickup_notice_status: 'failed', vendor_pickup_notice_failures: (current.vendor_pickup_notice_failures || 0) + 1, vendor_pickup_notice_error: String(result.reason || 'send_failed').slice(0, 200)});
   await audit(sql, 'drop_ship.vendor_pickup_notified', {refId: current.id, orderId: current.order_id, actorId, payload: {ok: Boolean(result.ok), reason: result.reason || null}, at});
   return {ok: Boolean(result.ok), reason: result.reason || null, purchase_order: updated || current};
 }
