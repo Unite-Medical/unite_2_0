@@ -47,6 +47,12 @@ export function withCustomerPickup(po, order) {
   const site = pickup && po.pickup_details_vendor_id && po.pickup_details_vendor_id === po.vendor_id ? orderPickupSite(order) : null;
   return {...po, customer_pickup: pickup, ...(site ? {pickup_site: site} : {}), vendor_delivery_instructions: pickup ? PICKUP_INSTRUCTIONS : BLIND_SHIP_INSTRUCTIONS};
 }
+// A PO linked or sent before its order switched to customer pickup gets the pickup flag when staff save the dock.
+export function pickupFlagPatch(po, order) {
+  if (po?.customer_pickup || !isCustomerPickupOrder(order)) return {};
+  const flagged = withCustomerPickup(po, order);
+  return flagged.customer_pickup ? {customer_pickup: true, vendor_delivery_instructions: flagged.vendor_delivery_instructions} : {};
+}
 export function isOrderSupplierPo(po) { return po?.source === 'drop_ship' || isDropShipPo(po); }
 export function isWarehouseShortagePo(po) { return po?.po_type === SHORTAGE_PO_TYPE && po?.destination === 'warehouse'; }
 export function shortageShipment(order) { return (order?.shipment_plan || []).find((s) => s.id === SHORTAGE_SHIPMENT_ID && s.supply) || null; }
