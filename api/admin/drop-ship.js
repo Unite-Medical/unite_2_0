@@ -104,7 +104,7 @@ async function detailView(sql, live, req, orderId) {
     ok: true, can_approve: canApprove, carriers: CARRIERS,
     order: {id: order.id, number: order.source_order_number || order.id, customer_name: order.customer_name || '', po_number: order.po_number || '', status: order.status, total: Number(order.total) || 0, approval: order.approval || null, fulfillment_mode: order.fulfillment_mode || null, shipping_address: order.shipping_address || null, customer_pickup: isCustomerPickupOrder(order), created_at: order.created_at},
     items: items.map((i) => ({id: i.id, sku: i.sku || i.inventory_sku || '', name: i.name || i.title || i.sku || '', qty: Number(i.qty ?? i.quantity) || 0, unit_price: Number(i.unit_price ?? i.price) || 0})),
-    shortage: shortage ? {destination: shortage.supply.destination, items: shortage.items, shipped: shortage.status === 'shipped'} : null,
+    shortage: shortage ? {destination: shortage.supply.destination, items: shortage.items, shipped: shortage.status === 'shipped', all_from_supplier: !(order.shipment_plan || []).some((s) => !s.supply), stock_held: Boolean(shortage.stock_held)} : null,
     eligibility: isDropShipOrder(order) || shortage ? {ok: true} : dropShipEligibility(order, reservations),
     purchase_order: staffDropShipView(po, {canApprove, order}),
     issues: po?.status === 'draft' ? dropShipIssues(po, {vendor, order}) : [],
@@ -134,6 +134,7 @@ async function saveSupplierDrafts(sql, live, {order, items, pos, shortage}, body
   const input = {
     lines: body.lines, vendor_id: body.vendor_id, ship_to: body.ship_to, payment_terms: body.payment_terms,
     vendor_notes: body.vendor_notes, expected_ship_date: body.expected_ship_date, packing_slip: body.packing_slip,
+    supplier_freight: body.supplier_freight, freight_by_vendor: body.freight_by_vendor && typeof body.freight_by_vendor === 'object' ? body.freight_by_vendor : undefined,
   };
   const {writes, cancels} = planSupplierPos({order, items, pos, input, vendors, actor: live.session, shortage, upload});
   const at = new Date().toISOString();

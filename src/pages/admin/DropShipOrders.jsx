@@ -86,12 +86,15 @@ function DropShipList() {
   );
 }
 
-function linesFrom(items, po) {
+// Each item's current supplier, cost and supplier SKU, from whichever supplier PO it is on.
+function linesFrom(items, pos) {
   return items.map((item) => {
+    const po = pos.find((p) => p.line_items?.some((l) => l.order_item_id === item.id));
     const line = po?.line_items?.find((l) => l.order_item_id === item.id) || {};
-    return { order_item_id: item.id, cost: line.cost ?? '', supplier_sku: line.supplier_sku || '' };
+    return { order_item_id: item.id, vendor_id: po?.vendor_id || '', cost: line.cost ?? '', supplier_sku: line.supplier_sku || '', locked: Boolean(po && !['draft', 'cancelled'].includes(po.status)) };
   });
 }
+const PO_STATUS = { draft: 'Waiting for approval', approved: 'Sending', sent: 'Waiting on tracking', partial: 'Partly received', received: 'Received', shipped: 'Shipped', cancelled: 'Cancelled' };
 
 function DropShipDetail({ orderId }) {
   useSEO({ title: 'Drop-ship order · Unite', noindex: true });
@@ -102,6 +105,7 @@ function DropShipDetail({ orderId }) {
   const [issues, setIssues] = useState([]);
   const [notice, setNotice] = useState(params.get('new') ? 'Order submitted. Upload the customer’s PO, pick the supplier and enter the cost of goods, then save.' : '');
   const [busy, setBusy] = useState('');
+  const [selectedPoId, setSelectedPoId] = useState('');
   const load = useCallback(async () => {
     try {
       const res = await fetch(`${API}?order_id=${encodeURIComponent(orderId)}`, { credentials: 'include' });
@@ -109,10 +113,12 @@ function DropShipDetail({ orderId }) {
       if (!res.ok) throw new Error(json.error || 'We couldn’t load this order.');
       setData(json);
       const po = json.purchase_order;
+      const pos = json.purchase_orders?.length ? json.purchase_orders : po ? [po] : [];
       setForm({
-        vendor_id: po?.vendor_id || '', lines: linesFrom(json.items, po), ship_to: po?.ship_to || shipFromOrder(json.order),
+        vendor_id: po?.vendor_id || '', lines: linesFrom(json.items, pos), ship_to: po?.ship_to || shipFromOrder(json.order),
         payment_terms: po?.payment_terms || '', vendor_notes: po?.vendor_notes || '', expected_ship_date: po?.expected_ship_date || '',
         packing_slip: po?.packing_slip || null,
+        freight_by_vendor: Object.fromEntries(pos.filter((p) => p.vendor_id).map((p) => [p.vendor_id, p.supplier_freight ? String(p.supplier_freight) : ''])),
       });
       setIssues(json.issues || []);
     } catch (e) { setError(e.message); }
@@ -123,7 +129,8 @@ function DropShipDetail({ orderId }) {
   async function run(name, body, done) {
     setBusy(name); setError(''); setNotice('');
     try {
-      const json = await call({ order_id: orderId, revision: data?.purchase_order?.revision, ...body });
+      const current = (data?.purchase_orders || []).find((p) => p.id === selectedPoId) || data?.purchase_order;
+      const json = await call({ order_id: orderId, po_id: current?.id, revision: current?.revision, ...body });
       if (json.issues) setIssues(json.issues);
       await load();
       if (done) setNotice(typeof done === 'function' ? done(json) : done);
@@ -133,8 +140,17 @@ function DropShipDetail({ orderId }) {
 
   if (error && !data) return <Frame><p role="alert" className="text-warn">{error}</p></Frame>;
   if (!data || !form) return <Frame><p className="text-ink-2">Loading…</p></Frame>;
-  const { order, items, purchase_order: po, can_approve: canApprove } = data;
-  const editable = !po || ['draft', 'cancelled'].includes(po.status);
+  const { order, items, can_approve: canApprove } = data;
+  const pos = data.purchase_orders || [];
+  const po = pos.find((p) => p.id === selectedPoId) || data.purchase_order;
+  const multi = Boolean(data.multi_supplier);
+  // Lines not yet on an approved PO can still be assigned and costed, even when another supplier's PO has gone out.
+  const editable = !po || ['draft', 'cancelled'].includes(po.status) || (multi && form.lines.some((l) => !l.locked));
+  const poEditable = !po || ['draft', 'cancelled'].includes(po.status);
+  const saveBody = () => ({
+    action: 'save_draft', ...form, revisions: Object.fromEntries(pos.map((p) => [p.id, p.revision])),
+    lines: form.lines.filter((l) => !l.locked).map((l) => ({ order_item_id: l.order_item_id, cost: l.cost, supplier_sku: l.supplier_sku, vendor_id: multi ? l.vendor_id || form.vendor_id : form.vendor_id })),
+  });
   const shortage = data.shortage;
   const toWarehouse = shortage?.destination === 'warehouse';
   const enabled = order.fulfillment_mode === 'vendor_drop_ship' || Boolean(shortage);
@@ -158,18 +174,20 @@ function DropShipDetail({ orderId }) {
         </Card>
       ) : (
         <div className="grid gap-4">
-          {shortage && <Card className="p-4"><p className="m-0"><strong>Split order.</strong> The warehouse ships the in-stock items. This PO buys only the missing stock ({shortage.items.map((i) => `${i.qty} × ${i.sku}`).join(', ')}) and the supplier ships it {toWarehouse ? 'to the warehouse. Darren receives it, then it ships to the customer from stock.' : 'straight to the customer.'}</p></Card>}
-          {po && !editable && <StatusCard po={po} orderId={orderId} canApprove={canApprove} carriers={data.carriers} busy={busy} run={run} />}
+          {shortage && <Card className="p-4"><p className="m-0">{shortage.all_from_supplier ? <><strong>Nothing was in stock.</strong> Everything is bought from suppliers ({shortage.items.map((i) => `${i.qty} × ${i.sku}`).join(', ')}) and shipped to the warehouse. Darren receives it, the stock is held for this order, then it ships to the customer from the warehouse.</> : <><strong>Split order.</strong> The warehouse ships the in-stock items. This PO buys only the missing stock ({shortage.items.map((i) => `${i.qty} × ${i.sku}`).join(', ')}) and the supplier ships it {toWarehouse ? 'to the warehouse. Darren receives it, then it ships to the customer from stock.' : 'straight to the customer.'}</>}</p></Card>}
+          {pos.length > 1 && <SupplierPosCard pos={pos} selected={po} onSelect={setSelectedPoId} />}
+          {po && !poEditable && <StatusCard po={po} orderId={orderId} canApprove={canApprove} carriers={data.carriers} busy={busy} run={run} />}
           {po?.status === 'draft' && <ApprovalCard po={po} order={order} canApprove={canApprove} issues={issues} busy={busy} run={run} setError={setError} />}
           <CustomerPoCard po={po} orderId={orderId} busy={busy} run={run} setError={setError} />
-          <SupplierCard data={data} form={form} setForm={setForm} editable={editable} />
-          <ItemsCard items={items} form={form} setForm={setForm} editable={editable} suggestion={data.suggestions.find((s) => s.vendor_id === form.vendor_id)} />
+          <SupplierCard data={data} form={form} setForm={setForm} editable={editable} multi={multi} />
+          <ItemsCard items={items} form={form} setForm={setForm} editable={editable} multi={multi} vendors={data.vendors} suggestions={data.suggestions} />
+          <FreightCard data={data} form={form} setForm={setForm} editable={editable} multi={multi} />
           {toWarehouse ? <Section title="Ship to"><p className="m-0 text-ink-2">Unite Medical warehouse (receiving).</p></Section> : <ShipToCard form={form} setForm={setForm} editable={editable} order={order} />}
           {!toWarehouse && order.customer_pickup && <PickupCard po={po} busy={busy} run={run} />}
           {!toWarehouse && <PackingSlipCard po={po} form={form} setForm={setForm} editable={editable} orderId={orderId} items={items} order={order} />}
           {editable && (
             <div className="flex flex-wrap gap-2">
-              <Button variant="primary" disabled={!!busy} onClick={() => run('save', { action: 'save_draft', ...form }, 'Saved. Damon and Ashley can now approve it.')}>{busy === 'save' ? 'Saving…' : po?.status === 'draft' ? 'Save changes' : 'Save and send for approval'}</Button>
+              <Button variant="primary" disabled={!!busy} onClick={() => run('save', saveBody(), (json) => (json.purchase_orders?.length > 1 ? `Saved as ${json.purchase_orders.length} supplier POs, one per supplier. Damon and Ashley approve each one.` : 'Saved. Damon and Ashley can now approve it.'))}>{busy === 'save' ? 'Saving…' : po?.status === 'draft' ? 'Save changes' : 'Save and send for approval'}</Button>
               {(!po || po.status === 'cancelled') && !shortage && <Button disabled={!!busy} onClick={() => run('disable', { action: 'disable' }, 'Switched back to warehouse fulfillment.')}>Ship from the warehouse instead</Button>}
               {po?.status === 'draft' && <Button variant="ghost" className="text-warn" disabled={!!busy} onClick={() => run('cancel', { action: 'cancel' }, 'Drop-ship PO cancelled.')}>Cancel PO</Button>}
             </div>
@@ -263,18 +281,19 @@ function CustomerPoCard({ po, orderId, busy, run, setError }) {
   const file = po?.customer_po_file;
   return (
     <Section title="Customer’s purchase order">
-      {file ? <p className="m-0"><a className="font-medium text-brand" href={`${API}?order_id=${encodeURIComponent(orderId)}&document=customer_po`} target="_blank" rel="noreferrer">{file.filename}</a> <span className="text-ink-2">uploaded {when(file.uploaded_at)}</span></p> : <p className="m-0 text-ink-2">Upload the PO the customer sent (PDF, PNG or JPG, up to 3 MB). It stays internal and never goes to the supplier.</p>}
+      {file ? <p className="m-0"><a className="font-medium text-brand" href={`${API}?order_id=${encodeURIComponent(orderId)}&po_id=${encodeURIComponent(po.id)}&document=customer_po`} target="_blank" rel="noreferrer">{file.filename}</a> <span className="text-ink-2">uploaded {when(file.uploaded_at)}</span></p> : <p className="m-0 text-ink-2">Upload the PO the customer sent (PDF, PNG or JPG, up to 3 MB). It stays internal and never goes to the supplier.</p>}
       {(!po || ['draft', 'cancelled'].includes(po.status)) && <label className="mt-2 inline-block"><span className="sr-only">Upload customer PO</span><input type="file" accept="application/pdf,image/png,image/jpeg" disabled={!!busy} onChange={(e) => upload(e.target.files?.[0])} /></label>}
     </Section>
   );
 }
 
-function SupplierCard({ data, form, setForm, editable }) {
+function SupplierCard({ data, form, setForm, editable, multi }) {
   const suggested = new Map(data.suggestions.map((s) => [s.vendor_id, s]));
   const vendors = [...data.vendors].sort((a, b) => (suggested.get(b.id)?.matched_skus || 0) - (suggested.get(a.id)?.matched_skus || 0));
   const chosen = data.vendors.find((v) => v.id === form.vendor_id);
   return (
-    <Section title="Supplier">
+    <Section title={multi ? 'Main supplier' : 'Supplier'}>
+      {multi && <p className="m-0 mb-3 text-ink-2">Items use this supplier unless you pick a different one for an item below. Each supplier gets its own PO, approved separately.</p>}
       {data.suggestions.length > 0 && (
         <div className="mb-3 flex flex-wrap gap-2">{data.suggestions.slice(0, 4).map((s) => (
           <button key={s.vendor_id} type="button" disabled={!editable} onClick={() => setForm({ ...form, vendor_id: s.vendor_id, payment_terms: form.payment_terms || data.vendors.find((v) => v.id === s.vendor_id)?.payment_terms || '' })} className={cn('rounded-lg border px-3 py-2 text-left', form.vendor_id === s.vendor_id ? 'border-brand bg-[#eaf2ee]' : 'border-line bg-card hover:border-brand')}>
@@ -299,7 +318,7 @@ function SupplierCard({ data, form, setForm, editable }) {
   );
 }
 
-function ItemsCard({ items, form, setForm, editable, suggestion }) {
+function ItemsCard({ items, form, setForm, editable, multi, vendors, suggestions }) {
   const setLine = (id, patch) => setForm({ ...form, lines: form.lines.map((l) => (l.order_item_id === id ? { ...l, ...patch } : l)) });
   const totals = useMemo(() => {
     let sell = 0, cost = 0, known = true;
@@ -310,27 +329,61 @@ function ItemsCard({ items, form, setForm, editable, suggestion }) {
     <Section title="Items and cost of goods">
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-left">
-          <thead><tr className="text-xs text-ink-3"><th className="py-2 pr-2">Item</th><th className="py-2 pr-2 text-right">Qty</th><th className="py-2 pr-2 text-right">Sell</th><th className="py-2 pr-2">Supplier SKU</th><th className="py-2 pr-2">Unit cost</th><th className="py-2 text-right">Margin</th></tr></thead>
+          <thead><tr className="text-xs text-ink-3"><th className="py-2 pr-2">Item</th>{multi && <th className="py-2 pr-2">Supplier</th>}<th className="py-2 pr-2 text-right">Qty</th><th className="py-2 pr-2 text-right">Sell</th><th className="py-2 pr-2">Supplier SKU</th><th className="py-2 pr-2">Unit cost</th><th className="py-2 text-right">Margin</th></tr></thead>
           <tbody>{items.map((item) => {
             const line = form.lines.find((l) => l.order_item_id === item.id) || {};
-            const last = suggestion?.last_costs?.[item.sku];
+            const vendorId = (multi && line.vendor_id) || form.vendor_id;
+            const last = suggestions.find((s) => s.vendor_id === vendorId)?.last_costs?.[item.sku];
+            const lineEditable = editable && !line.locked;
             const cost = line.cost === '' || line.cost == null ? null : Number(line.cost);
             const margin = cost == null ? null : item.qty * (item.unit_price - cost);
             return (
               <tr key={item.id} className="border-t border-line align-top">
-                <td className="py-2 pr-2"><div className="font-medium">{item.name}</div><div className="font-mono text-xs text-ink-2">{item.sku}</div></td>
+                <td className="py-2 pr-2"><div className="font-medium">{item.name}</div><div className="font-mono text-xs text-ink-2">{item.sku}</div>{line.locked && <div className="text-xs text-ink-2">On an approved PO</div>}</td>
+                {multi && <td className="py-2 pr-2"><select aria-label={`Supplier for ${item.sku}`} className={field} disabled={!lineEditable} value={line.vendor_id || ''} onChange={(e) => setLine(item.id, { vendor_id: e.target.value })}><option value="">Main supplier</option>{vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select></td>}
                 <td className="py-2 pr-2 text-right">{item.qty}</td>
                 <td className="py-2 pr-2 text-right">{fmt.money(item.unit_price)}</td>
-                <td className="py-2 pr-2"><input aria-label={`Supplier SKU for ${item.sku}`} className={field} disabled={!editable} value={line.supplier_sku || ''} placeholder={last?.supplier_sku || ''} onChange={(e) => setLine(item.id, { supplier_sku: e.target.value })} /></td>
-                <td className="py-2 pr-2"><input aria-label={`Unit cost for ${item.sku}`} required inputMode="decimal" className={field} disabled={!editable} value={line.cost ?? ''} onChange={(e) => setLine(item.id, { cost: e.target.value })} placeholder="Required" />
-                  {last?.cost != null && editable && <button type="button" className="mt-1 text-xs text-brand" onClick={() => setLine(item.id, { cost: String(last.cost), supplier_sku: line.supplier_sku || last.supplier_sku || '' })}>Use last cost {fmt.money(last.cost)}</button>}</td>
+                <td className="py-2 pr-2"><input aria-label={`Supplier SKU for ${item.sku}`} className={field} disabled={!lineEditable} value={line.supplier_sku || ''} placeholder={last?.supplier_sku || ''} onChange={(e) => setLine(item.id, { supplier_sku: e.target.value })} /></td>
+                <td className="py-2 pr-2"><input aria-label={`Unit cost for ${item.sku}`} required inputMode="decimal" className={field} disabled={!lineEditable} value={line.cost ?? ''} onChange={(e) => setLine(item.id, { cost: e.target.value })} placeholder="Required" />
+                  {last?.cost != null && lineEditable && <button type="button" className="mt-1 text-xs text-brand" onClick={() => setLine(item.id, { cost: String(last.cost), supplier_sku: line.supplier_sku || last.supplier_sku || '' })}>Use last cost {fmt.money(last.cost)}</button>}</td>
                 <td className={cn('py-2 text-right', margin != null && margin < 0 && 'font-semibold text-warn')}>{margin == null ? '—' : fmt.money(margin)}</td>
               </tr>
             );
           })}</tbody>
-          <tfoot><tr className="border-t-2 border-ink font-semibold"><td className="py-2" colSpan={2}>Total</td><td className="py-2 pr-2 text-right">{fmt.money(totals.sell)}</td><td /><td className="py-2 pr-2">{totals.cost == null ? '—' : fmt.money(totals.cost)}</td><td className="py-2 text-right">{totals.cost == null ? '—' : fmt.money(totals.sell - totals.cost)}</td></tr></tfoot>
+          <tfoot><tr className="border-t-2 border-ink font-semibold"><td className="py-2" colSpan={multi ? 3 : 2}>Total</td><td className="py-2 pr-2 text-right">{fmt.money(totals.sell)}</td><td /><td className="py-2 pr-2">{totals.cost == null ? '—' : fmt.money(totals.cost)}</td><td className="py-2 text-right">{totals.cost == null ? '—' : fmt.money(totals.sell - totals.cost)}</td></tr></tfoot>
         </table>
       </div>
+    </Section>
+  );
+}
+
+function SupplierPosCard({ pos, selected, onSelect }) {
+  return (
+    <Section title={`Supplier POs (${pos.length})`}>
+      <p className="m-0 mb-2 text-ink-2">One PO per supplier. Each one is approved, sent, tracked and received on its own. Pick one to see or act on it.</p>
+      <ul className="m-0 grid list-none gap-2 p-0">{pos.map((p) => (
+        <li key={p.id}><button type="button" onClick={() => onSelect(p.id)} className={cn('w-full rounded-lg border px-3 py-2 text-left', selected?.id === p.id ? 'border-brand bg-[#eaf2ee]' : 'border-line bg-card hover:border-brand')}>
+          <div className="flex flex-wrap justify-between gap-2"><span className="font-medium">{p.vendor_name || 'No supplier yet'} · {p.qbo?.doc_number || p.doc_number}</span><span>{p.delivery_error ? 'Needs attention' : PO_STATUS[p.status] || p.status}</span></div>
+          <div className="text-xs text-ink-2">{(p.line_items || []).map((l) => `${l.qty} × ${l.sku}`).join(', ')}{p.total_cost != null ? ` · cost ${fmt.money(p.total_cost)}` : ''}{p.supplier_freight ? ` incl. ${fmt.money(p.supplier_freight)} freight` : ''}</div>
+        </button></li>
+      ))}</ul>
+    </Section>
+  );
+}
+
+// Freight the supplier charges us, per supplier. It counts in the cost of goods, not in what the customer pays.
+function FreightCard({ data, form, setForm, editable, multi }) {
+  const ids = [...new Set(form.lines.map((l) => (multi && l.vendor_id) || form.vendor_id).filter(Boolean))];
+  if (!ids.length) return null;
+  const locked = new Set(form.lines.filter((l) => l.locked).map((l) => (multi && l.vendor_id) || form.vendor_id));
+  return (
+    <Section title="Supplier freight">
+      <p className="m-0 mb-2 text-ink-2">What each supplier charges us for shipping. It’s added to the PO and to cost of goods. Leave blank if there’s none.</p>
+      <div className="grid gap-3 md:grid-cols-3">{ids.map((id) => (
+        <label key={id} className="text-ink-2">{data.vendors.find((v) => v.id === id)?.name || 'Supplier'}
+          <input inputMode="decimal" className={field} disabled={!editable || locked.has(id)} value={form.freight_by_vendor?.[id] ?? ''} placeholder="0.00" onChange={(e) => setForm({ ...form, freight_by_vendor: { ...form.freight_by_vendor, [id]: e.target.value } })} />
+        </label>
+      ))}</div>
     </Section>
   );
 }
@@ -356,7 +409,7 @@ function PackingSlipCard({ po, form, setForm, editable, orderId, items, order })
   const from = slip.from || {};
   const toggle = (key, label) => <label className="flex items-center gap-2"><input type="checkbox" disabled={!editable} checked={slip[key] !== false} onChange={(e) => set({ [key]: e.target.checked })} />{label}</label>;
   return (
-    <Section title="Packing slip for the supplier" aside={po && <ButtonLink size="sm" to={`${API}?order_id=${encodeURIComponent(orderId)}&document=packing_slip`} target="_blank" reloadDocument>Preview PDF</ButtonLink>}>
+    <Section title="Packing slip for the supplier" aside={po && <ButtonLink size="sm" to={`${API}?order_id=${encodeURIComponent(orderId)}&po_id=${encodeURIComponent(po.id)}&document=packing_slip`} target="_blank" reloadDocument>Preview PDF</ButtonLink>}>
       <p className="m-0 mb-3 text-ink-2">The supplier downloads this from their tracking link. It never shows prices or the supplier’s name. Save to update the preview.</p>
       <div className="grid gap-2 md:grid-cols-3">
         {toggle('show_from', 'Show return address')}{toggle('show_recipient', 'Show recipient name')}{toggle('show_company', 'Show company')}
