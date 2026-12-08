@@ -128,4 +128,6 @@ test('a shipment invoice is dated when it ships, but net terms run from the cust
   const billed = shipmentBillingOrder(withPo, items, job);
   const fromPo = buildOrderInvoice(billed.order, billed.items, mapping);
   assert.deepEqual([fromPo.TxnDate, fromPo.DueDate], ['2026-12-09', '2026-12-31']);
+  const onReceipt = shipmentBillingOrder({ ...withPo, payment_terms: 'due_on_receipt' }, items, job);
+  assert.equal(buildOrderInvoice(onReceipt.order, onReceipt.items, mapping).DueDate, '2026-12-09');
 });
