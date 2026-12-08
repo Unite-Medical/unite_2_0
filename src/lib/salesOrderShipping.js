@@ -33,12 +33,19 @@ export function pickupDetailIssues(value){
  if(!EMAIL.test(p.freight_contact_email))missing.push('customer freight contact email');
  return missing.length?['Complete the customer pickup details: '+missing.join(', ')+'.']:[];
 }
+const quoteAmount=v=>{const n=Math.round(Number(v)*100)/100;return Number.isFinite(n)&&n>=0?n:null;};
+export function normalizeCarrierQuote(q={}){
+ const cost=quoteAmount(q?.carrier_cost),charge=quoteAmount(q?.charge);
+ if(cost==null||charge==null||!q?.service)throw new Error('Get UPS rates and choose a service.');
+ return {carrier:String(q.carrier||'ups').slice(0,40),service:String(q.service).slice(0,80),label:String(q.label||q.service).slice(0,100),carrier_cost:cost,charge,markup_pct:quoteAmount(q.markup_pct)??20,handling:quoteAmount(q.handling)??15,package_count:Math.max(1,Math.round(Number(q.package_count)||1)),total_weight_lb:quoteAmount(q.total_weight_lb),quoted_at:String(q.quoted_at||'').slice(0,40)};
+}
 export function reviewedSalesShipping(input={}){
  const kind=input.shipping_kind||'manual';
- if(!['manual','pickup','free'].includes(kind))throw new Error('Choose manual shipping, pickup or free shipping.');
+ if(!['carrier','manual','pickup','free'].includes(kind))throw new Error('Choose a carrier rate, manual shipping, pickup or free shipping.');
  const charge=Math.round(Number(input.shipping??0)*100)/100;
  if(!Number.isFinite(charge)||charge<0||charge>100000000)throw new Error('Enter a valid shipping charge.');
- if(kind!=='manual'&&charge!==0)throw new Error('Pickup and free shipping must have a $0.00 charge.');
- const name=String(input.shipping_name||'').trim().slice(0,100)||({manual:'Manual agreed rate',pickup:'Customer pickup',free:'Free shipping'})[kind];
- return {shipping_kind:kind,shipping:charge,shipping_name:name,shipping_note:String(input.shipping_note||'').trim().slice(0,300),...(kind==='pickup'?{shipping_pickup:normalizePickupDetails(input.shipping_pickup)}:{})};
+ if(!['manual','carrier'].includes(kind)&&charge!==0)throw new Error('Pickup and free shipping must have a $0.00 charge.');
+ const quote=kind==='carrier'?normalizeCarrierQuote(input.shipping_quote):null;
+ const name=String(input.shipping_name||'').trim().slice(0,100)||quote?.label||({manual:'Manual agreed rate',pickup:'Customer pickup',free:'Free shipping'})[kind];
+ return {shipping_kind:kind,shipping:charge,shipping_name:name,shipping_note:String(input.shipping_note||'').trim().slice(0,300),...(kind==='pickup'?{shipping_pickup:normalizePickupDetails(input.shipping_pickup)}:{}),...(quote?{shipping_quote:quote}:{})};
 }
