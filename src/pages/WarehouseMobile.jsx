@@ -271,14 +271,16 @@ export function WarehouseMobile() {
       pending.current = null;
       setHasPending(false);
       setNotice(d.result?.message || "Saved on the server.");
-      const section = ["count", "opening_count", "stock_record", "receive", "pick"].includes(payload.action)
+      const section = payload.action === "stock_record"
+        ? null
+        : ["count", "opening_count", "receive", "pick"].includes(payload.action)
         ? "scan"
         : payload.action === "container"
           ? "cases"
           : ["task", "approve_count", "reject_count"].includes(payload.action)
             ? "tasks"
             : "map";
-      setDirtyTabs((t) => ({ ...t, [section]: false }));
+      if (section) setDirtyTabs((t) => ({ ...t, [section]: false }));
       setBox((b) => ({ ...b, confirmed: false }));
       setForm((f) => ({ ...f, confirmed: false }));
       await refresh();
