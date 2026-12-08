@@ -117,3 +117,15 @@ test('an approved terms order waits for shipments instead of invoicing the whole
   assert.equal(writes[0].patch.status, 'per_shipment');
   assert.deepEqual([writes[1].patch.status, writes[1].patch.void_reason], ['void', 'invoiced_per_shipment']);
 });
+
+test('a shipment invoice is dated when it ships, but net terms run from the customer PO date (or the order date)', () => {
+  const mapping = { customer_id: '171', items: { '57508': '9', GLV: '8' }, shipping_item_id: '3', tax_code_id: '5' };
+  const net30 = { ...split('shipped', 'planned'), payment_terms: 'net30' };
+  const [job] = planShipmentInvoices({ order: net30, items, parent, now }).jobs;
+  const fromOrder = buildOrderInvoice(shipmentBillingOrder(net30, items, job).order, shipmentBillingOrder(net30, items, job).items, mapping);
+  assert.deepEqual([fromOrder.TxnDate, fromOrder.DueDate], ['2026-12-09', '2027-01-07']);
+  const withPo = { ...net30, po_date: '2026-12-01' };
+  const billed = shipmentBillingOrder(withPo, items, job);
+  const fromPo = buildOrderInvoice(billed.order, billed.items, mapping);
+  assert.deepEqual([fromPo.TxnDate, fromPo.DueDate], ['2026-12-09', '2026-12-31']);
+});
