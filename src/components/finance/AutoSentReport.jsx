@@ -5,7 +5,7 @@ import {periodRange} from '../../lib/autoSentPeriod.js';
 const money=n=>Number(n||0).toLocaleString('en-US',{style:'currency',currency:'USD'});
 const when=v=>v?new Date(v).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'—';
 const PO_CHECK={matched:'PO matches',no_customer_po:'No customer PO',mismatch:'PO mismatch'};
-const STATUS={sent:'Sent',held:'Held — send manually',failed:'Email failed — retrying',sending:'Sending'};
+const STATUS={sent:'Sent',held:'Held — send manually',failed:'Email failed — retrying',sending:'Sending',not_sent:'Not sent — auto-email off'};
 export function AutoSentReport(){
  const [period,setPeriod]=useState('day'),[data,setData]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(true);
  const load=useCallback(async(signal)=>{setLoading(true);try{const {from,to}=periodRange(period);setData(await workspaceRequest(`/api/finance/auto-sent?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,{signal}));setError('');}catch(e){if(!signal?.aborted)setError(e.message);}finally{if(!signal?.aborted)setLoading(false);}},[period]);

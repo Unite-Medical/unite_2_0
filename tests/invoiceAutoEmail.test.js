@@ -6,7 +6,7 @@ import { autoSentReport } from '../api/finance/auto-sent.js';
 const now = new Date('2026-12-08T15:00:00Z');
 const order = { id: 'UM-1', source_order_number: 'UM-1C211352', customer_name: 'Luxe Medical Group', po_number: 'P260707', contact_email: 'AP@luxe.example', order_source: 'admin', total: 30400,
   approval: { status: 'approved', requested_by: 'jacobe@unitemedical.net', approver_name: 'Damon Reed' } };
-const job = { id: 'qbo-invoice-UM-1', order_id: 'UM-1', status: 'synced' };
+const job = { id: 'qbo-invoice-UM-1', order_id: 'UM-1', status: 'synced', invoice_email: { status: 'pending' } };
 const invoice = { id: '9001', doc_number: '40612', total: 30400, po_reference: 'P260707', bill_email: 'ap@luxe.example' };
 
 test('QuickBooks reads the customer PO from a P.O. custom field, else from the Unite memo', () => {
@@ -34,10 +34,12 @@ test('no customer PO does not block the email; a different PO in QuickBooks does
 test('unknown rep, missing email, settings off, already sent or not synced never email', () => {
   assert.equal(planInvoiceEmail({ order: { ...order, approval: { status: 'approved' }, created_by: null }, job, invoice, now }).action, 'hold');
   assert.equal(planInvoiceEmail({ order: { ...order, contact_email: '' }, job, invoice: { ...invoice, bill_email: null }, now }).action, 'hold');
-  assert.equal(planInvoiceEmail({ order, job, invoice, settings: { auto_email_invoices: false }, now }).action, 'none');
+  const off = planInvoiceEmail({ order, job, invoice, settings: { auto_email_invoices: false }, now });
+  assert.deepEqual([off.action, off.record.status], ['skip', 'not_sent']);
+  assert.equal(planInvoiceEmail({ order, job: { ...job, invoice_email: undefined }, invoice, now }).action, 'none');
   assert.equal(planInvoiceEmail({ order, job: { ...job, invoice_email: { status: 'sent' } }, invoice, now }).action, 'none');
   assert.equal(planInvoiceEmail({ order, job: { ...job, invoice_email: { status: 'held' } }, invoice, now }).action, 'none');
-  assert.equal(planInvoiceEmail({ order, job: { ...job, invoice_email: { status: 'failed', attempts: 3 } }, invoice, now }).action, 'none');
+  assert.equal(planInvoiceEmail({ order, job: { ...job, invoice_email: { status: 'failed', attempts: 3 } }, invoice, now }).action, 'hold');
   assert.equal(planInvoiceEmail({ order, job: { ...job, status: 'invoice_review_required' }, invoice, now }).action, 'none');
   assert.equal(planInvoiceEmail({ order: { ...order, order_source: 'catalog', approval: null }, job, invoice, now }).record.entered_by, 'customer (online order)');
 });

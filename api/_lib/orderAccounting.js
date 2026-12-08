@@ -134,11 +134,10 @@ export function planInvoiceEmail({order = {}, job = {}, invoice = {}, settings =
  };
  const to = String(invoice.bill_email || order.contact_email || '').trim().toLowerCase();
  const hold = reason => ({action: 'hold', record: {...record, status: 'held', reason, to: to || null}});
- if (job.status !== 'synced' || !invoice.id) return {action: 'none'};
- if (job.invoice_email?.status === 'sent') return {action: 'none'};
- if (settings.auto_email_invoices === false) return {action: 'none'};
- if (job.invoice_email?.status === 'held') return {action: 'none'};
- if (Number(job.invoice_email?.attempts || 0) >= 3) return {action: 'none'};
+ // Only invoices that synced after auto-email went live are marked pending; older ones are never emailed.
+ if (job.status !== 'synced' || !invoice.id || !['pending', 'failed', 'sending'].includes(job.invoice_email?.status)) return {action: 'none'};
+ if (settings.auto_email_invoices === false) return {action: 'skip', record: {...record, status: 'not_sent', reason: 'Automatic invoice email is turned off.', to: to || null}};
+ if (Number(job.invoice_email?.attempts || 0) >= 3) return hold('QuickBooks could not email the invoice after 3 tries.');
  if (poCheck === 'mismatch') return hold('Customer PO ' + orderPo + ' on the order does not match PO ' + qboPo + ' in QuickBooks.');
  if (!enteredBy) return hold('No rep is recorded as entering this order.');
  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return hold('The customer has no billing email.');
@@ -170,13 +169,13 @@ export async function emailSyncedInvoice(sql, orderId, {getContext = qboAccessCo
   // Claim the send so two cron runs can't email the customer twice.
   const claim = JSON.stringify({invoice_email: {...(job.invoice_email || {}), status: 'sending', attempts, at: record.at}});
   const claimed = await sql`UPDATE um_rows SET data=data||${claim}::jsonb,updated_at=now() WHERE tbl='accounting_jobs' AND id=${job.id} AND deleted=false
-   AND (data->'invoice_email' IS NULL OR data->'invoice_email'->>'status'='failed' OR (data->'invoice_email'->>'status'='sending' AND updated_at<now()-interval '5 minutes')) RETURNING id`;
+   AND (data->'invoice_email'->>'status' IN ('pending','failed') OR (data->'invoice_email'->>'status'='sending' AND updated_at<now()-interval '5 minutes')) RETURNING id`;
   if (!claimed.length) return {action: 'none'};
   try {
    const sent = await sendQboInvoice({context: await getContext(sql), invoiceId: job.invoice.id, to: plan.to, fetchImpl});
    record = {...record, status: 'sent', attempts, qbo_email_status: sent.email_status};
   } catch (error) {
-   record = {...record, status: 'failed', attempts, reason: String(error.message || 'send_failed').slice(0, 300)};
+   record = {...record, status: attempts >= 3 ? 'held' : 'failed', attempts, reason: String(error.message || 'send_failed').slice(0, 300)};
   }
  }
  const patch = JSON.stringify({invoice_email: record});
@@ -190,7 +189,7 @@ export async function syncOrderAccounting(sql, orderId, {getContext = qboAccessC
  const job = await get('accounting_jobs', 'qbo-invoice-' + orderId);
  if (!job) return {status: 'not_queued'};
  if (job.status === 'synced') {
-  if (job.invoice_email?.status === 'failed') await emailSyncedInvoice(sql, orderId, {getContext, fetchImpl});
+  if (['pending', 'failed', 'sending'].includes(job.invoice_email?.status)) await emailSyncedInvoice(sql, orderId, {getContext, fetchImpl});
   return job;
  }
  if (['awaiting_approval', 'cancelled'].includes(job.status)) return {status: job.status};
@@ -261,6 +260,7 @@ export async function syncOrderAccounting(sql, orderId, {getContext = qboAccessC
  const result = {
   ...job, ...flags, ...(createAttempt ? {create_attempt: createAttempt} : {}),
   ...(invoice ? {invoice} : {}), status, attempts: (job.attempts || 0) + 1, last_error: lastError, updated_at: updatedAt,
+  ...(status === 'synced' && !job.invoice_email ? {invoice_email: {status: 'pending'}} : {}),
  };
  delete result.claim;
  const resultJson = JSON.stringify(result);
