@@ -1,0 +1,74 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { invoicePoReference, planInvoiceEmail, sendQboInvoice } from '../api/_lib/orderAccounting.js';
+import { autoSentReport } from '../api/finance/auto-sent.js';
+
+const now = new Date('2026-12-08T15:00:00Z');
+const order = { id: 'UM-1', source_order_number: 'UM-1C211352', customer_name: 'Luxe Medical Group', po_number: 'P260707', contact_email: 'AP@luxe.example', order_source: 'admin', total: 30400,
+  approval: { status: 'approved', requested_by: 'jacobe@unitemedical.net', approver_name: 'Damon Reed' } };
+const job = { id: 'qbo-invoice-UM-1', order_id: 'UM-1', status: 'synced' };
+const invoice = { id: '9001', doc_number: '40612', total: 30400, po_reference: 'P260707', bill_email: 'ap@luxe.example' };
+
+test('QuickBooks reads the customer PO from a P.O. custom field, else from the Unite memo', () => {
+  assert.equal(invoicePoReference({ CustomField: [{ Name: 'P.O. Number', StringValue: ' P260707 ' }] }), 'P260707');
+  assert.equal(invoicePoReference({ PrivateNote: 'Unite order UM-1 · PO P260707' }), 'P260707');
+  assert.equal(invoicePoReference({ PrivateNote: 'Unite order UM-1' }), null);
+});
+
+test('a matching PO is emailed and records who entered and approved the order', () => {
+  const plan = planInvoiceEmail({ order, job, invoice, customerPoAttached: true, now });
+  assert.equal(plan.action, 'send');
+  assert.equal(plan.to, 'ap@luxe.example');
+  assert.deepEqual([plan.record.po_check, plan.record.entered_by, plan.record.approved_by, plan.record.customer_po_attached], ['matched', 'jacobe@unitemedical.net', 'Damon Reed', true]);
+});
+
+test('no customer PO does not block the email; a different PO in QuickBooks does', () => {
+  assert.equal(planInvoiceEmail({ order: { ...order, po_number: '' }, job, invoice, now }).record.po_check, 'no_customer_po');
+  assert.equal(planInvoiceEmail({ order: { ...order, po_number: '' }, job, invoice, now }).action, 'send');
+  const held = planInvoiceEmail({ order, job, invoice: { ...invoice, po_reference: 'P999' }, now });
+  assert.equal(held.action, 'hold');
+  assert.match(held.record.reason, /P260707.*P999/);
+  assert.equal(planInvoiceEmail({ order, job, invoice: { ...invoice, po_reference: 'p-260707' }, now }).action, 'send');
+});
+
+test('unknown rep, missing email, settings off, already sent or not synced never email', () => {
+  assert.equal(planInvoiceEmail({ order: { ...order, approval: { status: 'approved' }, created_by: null }, job, invoice, now }).action, 'hold');
+  assert.equal(planInvoiceEmail({ order: { ...order, contact_email: '' }, job, invoice: { ...invoice, bill_email: null }, now }).action, 'hold');
+  assert.equal(planInvoiceEmail({ order, job, invoice, settings: { auto_email_invoices: false }, now }).action, 'none');
+  assert.equal(planInvoiceEmail({ order, job: { ...job, invoice_email: { status: 'sent' } }, invoice, now }).action, 'none');
+  assert.equal(planInvoiceEmail({ order, job: { ...job, invoice_email: { status: 'held' } }, invoice, now }).action, 'none');
+  assert.equal(planInvoiceEmail({ order, job: { ...job, invoice_email: { status: 'failed', attempts: 3 } }, invoice, now }).action, 'none');
+  assert.equal(planInvoiceEmail({ order, job: { ...job, status: 'invoice_review_required' }, invoice, now }).action, 'none');
+  assert.equal(planInvoiceEmail({ order: { ...order, order_source: 'catalog', approval: null }, job, invoice, now }).record.entered_by, 'customer (online order)');
+});
+
+test('QuickBooks is asked to email the invoice to the billing address', async () => {
+  let called;
+  const result = await sendQboInvoice({ context: { realmId: '1', environment: 'sandbox', accessToken: 't' }, invoiceId: '9001', to: 'ap@luxe.example',
+    fetchImpl: async (url, options) => { called = { url, method: options.method }; return { ok: true, json: async () => ({ Invoice: { Id: '9001', EmailStatus: 'EmailSent' } }) }; } });
+  assert.equal(called.method, 'POST');
+  assert.match(called.url, /invoice\/9001\/send\?minorversion=75&sendTo=ap%40luxe\.example/);
+  assert.equal(result.email_status, 'EmailSent');
+  await assert.rejects(() => sendQboInvoice({ context: { realmId: '1', accessToken: 't' }, invoiceId: '1', to: 'a@b.co', fetchImpl: async () => ({ ok: false, json: async () => ({}) }) }), /could not email/);
+});
+
+test('Ashley’s report totals invoices emailed, held, and supplier POs sent', () => {
+  const report = autoSentReport({
+    jobs: [{ invoice_email: { status: 'sent', at: '2026-12-08T14:00:00Z', total: 30400, customer_name: 'Luxe', entered_by: 'jacobe@unitemedical.net' } }, { invoice_email: { status: 'held', at: '2026-12-08T13:00:00Z', total: 50, reason: 'x' } }, {}],
+    purchaseOrders: [{ id: 'po1', sent_at: '2026-12-08T12:00:00Z', vendor_name: 'Ford Medical', total_cost: 25800, qbo: { doc_number: '1025' }, delivery: 'quickbooks' }],
+  });
+  assert.deepEqual(report.totals, { invoices_sent: 1, invoices_sent_amount: 30400, invoices_held: 1, supplier_pos_sent: 1, supplier_pos_amount: 25800 });
+  assert.equal(report.invoices[0].entered_by, 'jacobe@unitemedical.net');
+  assert.equal(report.supplier_pos[0].doc_number, '1025');
+});
+
+test('report periods cover today, the week from Monday, and the calendar month', async () => {
+  const { periodRange } = await import('../src/lib/autoSentPeriod.js');
+  const wed = new Date(2026, 11, 9, 15, 30);
+  const day = periodRange('day', wed), week = periodRange('week', wed), month = periodRange('month', wed);
+  assert.equal(new Date(day.from).getDate(), 9);
+  assert.equal(new Date(week.from).getDay(), 1);
+  assert.equal(new Date(week.from).getDate(), 7);
+  assert.equal(new Date(month.from).getDate(), 1);
+  assert.equal(new Date(month.to).getMonth(), 0);
+});

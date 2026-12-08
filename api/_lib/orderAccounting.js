@@ -98,6 +98,8 @@ export async function postOrderInvoice({
   total: invoice.TotalAmt,
   balance: invoice.Balance,
   url: 'https://app.qbo.intuit.com/app/invoice?txnId=' + encodeURIComponent(invoice.Id),
+  po_reference: invoicePoReference(invoice),
+  bill_email: invoice.BillEmail?.Address || null,
  };
  if (round(invoice.TotalAmt) !== round(order.total)) {
   throw new InvoiceReview('invoice_review_required', 'QuickBooks calculated a different total. Review tax in QuickBooks before collecting payment.', reference);
@@ -109,11 +111,88 @@ export async function postOrderInvoice({
  return reference;
 }
 
+// The customer PO QuickBooks holds for an invoice: a "P.O. Number"-style custom field, else the PO in our memo.
+export function invoicePoReference(invoice = {}) {
+ const field = (invoice.CustomField || []).find(f => /^p\.?\s*o\.?\b|purchase order/i.test(String(f.Name || '')) && f.StringValue);
+ if (field) return String(field.StringValue).trim();
+ return String(invoice.PrivateNote || '').match(/ · PO (.+)$/)?.[1]?.trim() || null;
+}
+const normalizedPo = value => String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+// Decides whether QuickBooks may email a synced invoice to the customer. A missing customer PO doesn't block it,
+// but a PO that differs from QuickBooks does, and every send records who entered and approved the order.
+export function planInvoiceEmail({order = {}, job = {}, invoice = {}, settings = {}, customerPoAttached = false, now = new Date()}) {
+ const enteredBy = order.approval?.requested_by || order.created_by_email || (order.order_source && order.order_source !== 'admin' ? 'customer (online order)' : order.created_by) || null;
+ const orderPo = String(order.po_number || '').trim();
+ const qboPo = invoice.po_reference || null;
+ const poCheck = !orderPo ? 'no_customer_po' : !qboPo || normalizedPo(qboPo) === normalizedPo(orderPo) ? 'matched' : 'mismatch';
+ const record = {
+  at: now.toISOString(), invoice_id: invoice.id || null, invoice_number: invoice.doc_number || null, total: Number(invoice.total ?? order.total ?? 0),
+  order_id: order.id || job.order_id || null, order_number: order.source_order_number || order.id || null, customer_name: order.customer_name || null,
+  customer_po_number: orderPo || null, qbo_po_number: qboPo, po_check: poCheck, customer_po_attached: Boolean(customerPoAttached),
+  entered_by: enteredBy, approved_by: order.approval?.approver_name || order.approval?.approver_email || (order.approval?.policy ? 'automatic (' + order.approval.policy + ')' : null),
+ };
+ const to = String(invoice.bill_email || order.contact_email || '').trim().toLowerCase();
+ const hold = reason => ({action: 'hold', record: {...record, status: 'held', reason, to: to || null}});
+ if (job.status !== 'synced' || !invoice.id) return {action: 'none'};
+ if (job.invoice_email?.status === 'sent') return {action: 'none'};
+ if (settings.auto_email_invoices === false) return {action: 'none'};
+ if (job.invoice_email?.status === 'held') return {action: 'none'};
+ if (Number(job.invoice_email?.attempts || 0) >= 3) return {action: 'none'};
+ if (poCheck === 'mismatch') return hold('Customer PO ' + orderPo + ' on the order does not match PO ' + qboPo + ' in QuickBooks.');
+ if (!enteredBy) return hold('No rep is recorded as entering this order.');
+ if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return hold('The customer has no billing email.');
+ return {action: 'send', to, record: {...record, to}};
+}
+
+export async function sendQboInvoice({context, invoiceId, to, fetchImpl = fetch}) {
+ const root = context.environment === 'production' ? 'https://quickbooks.api.intuit.com' : 'https://sandbox-quickbooks.api.intuit.com';
+ const url = root + '/v3/company/' + encodeURIComponent(context.realmId) + '/invoice/' + encodeURIComponent(invoiceId) + '/send?minorversion=75&sendTo=' + encodeURIComponent(to);
+ const response = await fetchImpl(url, {method: 'POST', headers: {Authorization: 'Bearer ' + context.accessToken, Accept: 'application/json', 'Content-Type': 'application/octet-stream'}, signal: AbortSignal.timeout(18000)});
+ const result = await response.json().catch(() => ({}));
+ if (!response.ok || !result.Invoice) throw new Error('QuickBooks could not email the invoice.');
+ return {email_status: result.Invoice.EmailStatus || 'EmailSent', delivered_at: result.Invoice.DeliveryInfo?.DeliveryTime || null};
+}
+
+// Has QuickBooks email a synced invoice to the customer once, and records the outcome for Ashley's report.
+export async function emailSyncedInvoice(sql, orderId, {getContext = qboAccessContext, fetchImpl = fetch, now = new Date()} = {}) {
+ const get = async (table, id) => (await sql`SELECT data FROM um_rows WHERE tbl=${table} AND id=${id} AND deleted=false`)[0]?.data;
+ const job = await get('accounting_jobs', 'qbo-invoice-' + orderId);
+ if (!job?.invoice) return {action: 'none'};
+ const order = await get('orders', orderId) || {};
+ const settings = await get('accounting_settings', 'qbo') || {};
+ const attached = await sql`SELECT 1 FROM um_rows WHERE tbl='purchase_orders' AND deleted=false AND data->>'order_id'=${orderId} AND data->'customer_po_file' IS NOT NULL LIMIT 1`.catch(() => []);
+ const plan = planInvoiceEmail({order, job, invoice: job.invoice, settings, customerPoAttached: attached.length > 0, now});
+ if (plan.action === 'none') return plan;
+ let record = plan.record;
+ if (plan.action === 'send') {
+  const attempts = Number(job.invoice_email?.attempts || 0) + 1;
+  // Claim the send so two cron runs can't email the customer twice.
+  const claim = JSON.stringify({invoice_email: {...(job.invoice_email || {}), status: 'sending', attempts, at: record.at}});
+  const claimed = await sql`UPDATE um_rows SET data=data||${claim}::jsonb,updated_at=now() WHERE tbl='accounting_jobs' AND id=${job.id} AND deleted=false
+   AND (data->'invoice_email' IS NULL OR data->'invoice_email'->>'status'='failed' OR (data->'invoice_email'->>'status'='sending' AND updated_at<now()-interval '5 minutes')) RETURNING id`;
+  if (!claimed.length) return {action: 'none'};
+  try {
+   const sent = await sendQboInvoice({context: await getContext(sql), invoiceId: job.invoice.id, to: plan.to, fetchImpl});
+   record = {...record, status: 'sent', attempts, qbo_email_status: sent.email_status};
+  } catch (error) {
+   record = {...record, status: 'failed', attempts, reason: String(error.message || 'send_failed').slice(0, 300)};
+  }
+ }
+ const patch = JSON.stringify({invoice_email: record});
+ await sql`UPDATE um_rows SET data=data||${patch}::jsonb,updated_at=now() WHERE deleted=false AND (
+  (tbl='accounting_jobs' AND id=${job.id}) OR (tbl='orders' AND id=${orderId}) OR (tbl='commerce_orders' AND id=${job.commerce_order_id || ''}))`;
+ return {action: plan.action, record};
+}
+
 export async function syncOrderAccounting(sql, orderId, {getContext = qboAccessContext, fetchImpl = fetch} = {}) {
  const get = async (table, id) => (await sql`SELECT data FROM um_rows WHERE tbl=${table} AND id=${id} AND deleted=false`)[0]?.data;
  const job = await get('accounting_jobs', 'qbo-invoice-' + orderId);
  if (!job) return {status: 'not_queued'};
- if (job.status === 'synced') return job;
+ if (job.status === 'synced') {
+  if (job.invoice_email?.status === 'failed') await emailSyncedInvoice(sql, orderId, {getContext, fetchImpl});
+  return job;
+ }
  if (['awaiting_approval', 'cancelled'].includes(job.status)) return {status: job.status};
 
  // Pre-migration retries may have sent a different request body under the same request ID.
@@ -205,6 +284,9 @@ export async function syncOrderAccounting(sql, orderId, {getContext = qboAccessC
  } else {
   await sql`UPDATE um_rows SET data=${resultJson}::jsonb,updated_at=now()
    WHERE tbl='accounting_jobs' AND id=${job.id} AND data->>'claim'=${claim}`;
+ }
+ if (status === 'synced') {
+  try { await emailSyncedInvoice(sql, orderId, {getContext, fetchImpl}); } catch { /* retried by the order outbox */ }
  }
  return result;
 }
