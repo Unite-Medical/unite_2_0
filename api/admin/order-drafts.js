@@ -64,10 +64,11 @@ return async function handler(req,res){
   }
   if(draft.intake){
    if(body.intake_verified!==true)throw new Error('Check this draft against the customer’s emailed PO and tick “I checked this against the PO” before submitting.');
-   if(!draft.intake.duplicate_acknowledged&&draft.customer_id&&String(draft.po_number||'').trim()){
-    const same=(await sql`SELECT data FROM um_rows WHERE tbl='commerce_orders' AND deleted=false AND id<>${id} AND data->>'customer_id'=${draft.customer_id} AND lower(trim(data->>'po_number'))=${String(draft.po_number).trim().toLowerCase()}`).map(r=>r.data);
+   const po=String(draft.po_number||'').trim().toLowerCase(),ack=draft.intake.duplicate_acknowledged;
+   if(draft.customer_id&&po&&!(ack&&ack.customer_id===draft.customer_id&&ack.po_number===po)){
+    const same=(await sql`SELECT data FROM um_rows WHERE tbl='commerce_orders' AND deleted=false AND id<>${id} AND data->>'customer_id'=${draft.customer_id} AND lower(trim(data->>'po_number'))=${po}`).map(r=>r.data).filter(r=>r.draft!==true);
     const dup=duplicateOf(same,{customerId:draft.customer_id,poNumber:draft.po_number,excludeId:id});
-    if(dup)throw new Error(`PO ${draft.po_number} is already on ${dup.draft?'draft':'order'} ${dup.number}. Update that order instead, or dismiss this emailed PO.`);
+    if(dup)throw new Error(`PO ${draft.po_number} is already on order ${dup.number}. Update that order instead, or dismiss this emailed PO.`);
    }
    draft.intake_verified_by=live.session.email||live.session.user_id;draft.intake_verified_at=new Date().toISOString();
   }

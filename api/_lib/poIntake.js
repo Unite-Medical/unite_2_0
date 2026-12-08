@@ -263,7 +263,7 @@ export function buildIntakeDraft({draftId, parsed, extraction, customer, product
 }
 
 export function intakeDraftRecord(draft, intake, {duplicateAcknowledged = false} = {}) {
-  return {...draft, intake: {source: 'email', intake_id: intake.id, gmail_message_id: intake.gmail_message_id, sender_email: intake.sender_email, subject: intake.subject, received_at: intake.received_at, ...(duplicateAcknowledged ? {duplicate_acknowledged: true} : {})}, events: [...draft.events.slice(0, -1), {...draft.events.at(-1), text: 'Draft created from an emailed PO. Check it against the original PO before submitting.'}]};
+  return {...draft, intake: {source: 'email', intake_id: intake.id, gmail_message_id: intake.gmail_message_id, sender_email: intake.sender_email, subject: intake.subject, received_at: intake.received_at, ...(duplicateAcknowledged ? {duplicate_acknowledged: {customer_id: draft.customer_id || null, po_number: String(draft.po_number || '').trim().toLowerCase()}} : {})}, events: [...draft.events.slice(0, -1), {...draft.events.at(-1), text: 'Draft created from an emailed PO. Check it against the original PO before submitting.'}]};
 }
 
 export function duplicateOf(rows, {customerId, poNumber, excludeId}) {

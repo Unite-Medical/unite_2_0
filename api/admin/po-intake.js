@@ -90,10 +90,11 @@ export function createPoIntakeHandler({getSql = () => process.env.DATABASE_URL ?
           const mapping = {id: mappingIdFor(customerId, external), customer_id: customerId || null, external_sku: external, product_id: product.id, sku: product.sku, learned_by: live.session.user_id, learned_at: at, source: 'emailed_po'};
           await sql`INSERT INTO um_rows(tbl,id,data,deleted,updated_at) VALUES('po_sku_mappings',${mapping.id},${JSON.stringify(mapping)}::jsonb,false,now()) ON CONFLICT(tbl,id) DO UPDATE SET data=EXCLUDED.data,deleted=false,updated_at=now()`;
         }
-        const lines = row.lines.map((l, i) => i === index ? {...l, product_id: product.id, product_sku: product.sku, product_name: product.name, match_method: 'staff'} : l);
+        const catalog = Number(product.retail), price_status = !Number.isFinite(catalog) ? null : line.unit_price == null ? 'missing' : Math.abs(line.unit_price - catalog) > 0.005 ? 'differs' : 'matches';
+        const lines = row.lines.map((l, i) => i === index ? {...l, product_id: product.id, product_sku: product.sku, product_name: product.name, match_method: 'staff', catalog_unit_price: Number.isFinite(catalog) ? catalog : null, price_status} : l);
         await sql`UPDATE um_rows SET data=data||${JSON.stringify({lines, updated_at: at})}::jsonb,updated_at=now() WHERE tbl='po_intake' AND id=${row.id}`;
         await audit('po_intake.line_mapped', {line_index: index, product_id: product.id});
-        return sendJson(res, 200, {ok: true, product: {id: product.id, sku: product.sku, name: product.name, variant: product.variant, image: product.image || '', retail: product.retail}});
+        return sendJson(res, 200, {ok: true, line: lines[index], product: {id: product.id, sku: product.sku, name: product.name, variant: product.variant, image: product.image || '', retail: product.retail}});
       }
       return sendJson(res, 400, {error: 'Unknown action.'});
     } catch (error) {
