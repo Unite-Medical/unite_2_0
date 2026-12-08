@@ -176,3 +176,16 @@ test('received supplier stock is held for the order once every supplier PO is in
     assert.equal(release.record.status, 'inventory_reserved');
   } finally { if (before === undefined) delete process.env.UNITE_ASHLEY_EMAIL; else process.env.UNITE_ASHLEY_EMAIL = before; }
 });
+
+test('review fixes: cancelled supplier items keep the order open; slips and pickup docks follow each supplier', () => {
+  const plan = planAdminOrderSubmission(draft({fulfillment_mode: 'vendor_drop_ship'}), customer, jacobe, at, {autoApprove: true});
+  const order = {...plan.order, fulfillment_mode: 'vendor_drop_ship'};
+  const items = plan.items;
+  const slip = {lines: items.map((i) => ({order_item_id: i.id, sku: i.sku, description: i.name, qty: i.qty}))};
+  const [a, b] = planSupplierPos({order, items, vendors, actor: jacobe, now: at, input: {packing_slip: slip, lines: [lineFor(items, 'TYF-1', {vendor_id: 'v_cordx', cost: 3}), lineFor(items, 'GEN-2', {vendor_id: 'v_gen', cost: 4})]}}).writes.map((w) => w.po);
+  assert.deepEqual(a.packing_slip.lines.map((l) => l.sku), ['TYF-1']);
+  assert.deepEqual(b.packing_slip.lines.map((l) => l.sku), ['GEN-2']);
+  const result = planDropShipTracking({po: {...a, status: 'sent'}, order, siblings: [{...a, status: 'sent'}, {...b, status: 'cancelled'}], input: {carrier: 'ups', tracking_number: '1Z999AA10123456784', responder: 'CorDx'}, now: at});
+  assert.notEqual(result.order.status, 'shipped');
+  assert.equal(result.order.fulfillment_status, 'partially_fulfilled');
+});

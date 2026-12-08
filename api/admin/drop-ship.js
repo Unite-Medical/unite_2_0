@@ -40,7 +40,8 @@ async function orderContext(sql, orderId, poId = null) {
   if (!order) throw new DropShipError('Order not found.', 404);
   const shortage = shortageShipment(order);
   const [allItems, pos] = await Promise.all([rowsWhere(sql, 'order_items', {order_id: order.id}), supplierPos(sql, order, shortage)]);
-  const po = poId ? pos.find((p) => p.id === poId) : (pos.find((p) => p.id === (shortage ? shortagePoId(order.id) : dropShipPoId(order.id))) || pos.find((p) => p.status !== 'cancelled') || pos[0] || null);
+  const baseId = shortage ? shortagePoId(order.id) : dropShipPoId(order.id);
+  const po = poId ? pos.find((p) => p.id === poId) : (pos.find((p) => p.id === baseId && p.status !== 'cancelled') || pos.find((p) => p.status !== 'cancelled') || pos[0] || null);
   if (poId && !po) throw new DropShipError('That purchase order isn’t on this order.', 404);
   return {order, items: shortage ? shortageItems(order, allItems) : allItems, po: po || null, pos, shortage};
 }
@@ -199,19 +200,19 @@ export function createDropShipHandler({getSql = () => (process.env.DATABASE_URL 
       if (!body.order_id) return sendJson(res, 400, {error: 'order_id is required.'});
 
       if (body.action === 'enable' || body.action === 'disable') {
-        const {order, po} = await orderContext(sql, body.order_id);
+        const {order, pos} = await orderContext(sql, body.order_id);
         await ensureScope(sql, live, req, order);
         if (body.action === 'enable') {
           if (isDropShipOrder(order)) return sendJson(res, 200, {ok: true});
           const eligibility = dropShipEligibility(order, await rowsWhere(sql, 'reservations', {order_id: order.id}));
           if (!eligibility.ok) return sendJson(res, 409, {error: eligibility.reason});
-        } else if (po && !['draft', 'cancelled'].includes(po.status)) {
+        } else if (pos.some((p) => !['draft', 'cancelled'].includes(p.status))) {
           return sendJson(res, 409, {error: 'The drop-ship PO was already sent. Cancel it with the supplier first.'});
         }
         const mode = body.action === 'enable' ? DROP_SHIP_MODE : null;
         const updated = await sql`UPDATE um_rows SET data=data || ${json({fulfillment_mode: mode, updated_at: new Date().toISOString()})}::jsonb, updated_at=now() WHERE tbl='orders' AND id=${order.id} AND deleted=false AND COALESCE(data->>'status','')=${order.status || ''} RETURNING id`;
         if (!updated.length) return sendJson(res, 409, {error: 'The order changed. Reload and try again.'});
-        if (mode === null && po?.status === 'draft') await patchPo(sql, po.id, {status: 'cancelled', cancelled_at: new Date().toISOString(), cancelled_by: actor.user_id}, {status: 'draft'});
+        if (mode === null) for (const draft of pos.filter((p) => p.status === 'draft')) await patchPo(sql, draft.id, {status: 'cancelled', cancelled_at: new Date().toISOString(), cancelled_by: actor.user_id}, {status: 'draft'});
         await audit(sql, `drop_ship.${body.action}d`, {refId: order.id, orderId: order.id, actorId: actor.user_id});
         return sendJson(res, 200, {ok: true});
       }
