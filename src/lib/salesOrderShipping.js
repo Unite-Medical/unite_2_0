@@ -34,10 +34,22 @@ export function pickupDetailIssues(value){
  return missing.length?['Complete the customer pickup details: '+missing.join(', ')+'.']:[];
 }
 const quoteAmount=v=>{const n=Math.round(Number(v)*100)/100;return Number.isFinite(n)&&n>=0?n:null;};
+export function carrierQuoteKey(d={}){
+ const a=d.shipping_address||{},n=v=>String(v??'').trim().toLowerCase();
+ const lines=(Array.isArray(d.lines)?d.lines:[]).filter(l=>l?.product_id).map(l=>String(l.product_id)+'x'+Number(l.quantity)).sort();
+ return [lines.join(','),n(a.address1),n(a.city),n(a.province),n(a.zip),n(a.country||'US')].join('|');
+}
+// A UPS quote only holds for the boxes and ship-to it was rated on, and only when Unite's warehouse ships the order.
+export function carrierQuoteIssue(d={}){
+ if(d.shipping_kind!=='carrier')return '';
+ if(d.fulfillment_mode==='vendor_drop_ship')return 'UPS rates quote from our warehouse. For drop-ship, enter the supplier’s freight as a manual rate.';
+ if(Array.isArray(d.lines)&&d.shipping_quote&&d.shipping_quote.key!==carrierQuoteKey(d))return 'The items or ship-to changed since the UPS quote. Get UPS rates again.';
+ return '';
+}
 export function normalizeCarrierQuote(q={}){
  const cost=quoteAmount(q?.carrier_cost),charge=quoteAmount(q?.charge);
  if(cost==null||charge==null||!q?.service)throw new Error('Get UPS rates and choose a service.');
- return {carrier:String(q.carrier||'ups').slice(0,40),service:String(q.service).slice(0,80),label:String(q.label||q.service).slice(0,100),carrier_cost:cost,charge,markup_pct:quoteAmount(q.markup_pct)??20,handling:quoteAmount(q.handling)??15,package_count:Math.max(1,Math.round(Number(q.package_count)||1)),total_weight_lb:quoteAmount(q.total_weight_lb),quoted_at:String(q.quoted_at||'').slice(0,40)};
+ return {carrier:String(q.carrier||'ups').slice(0,40),service:String(q.service).slice(0,80),label:String(q.label||q.service).slice(0,100),carrier_cost:cost,charge,markup_pct:quoteAmount(q.markup_pct)??20,handling:quoteAmount(q.handling)??15,package_count:Math.max(1,Math.round(Number(q.package_count)||1)),total_weight_lb:quoteAmount(q.total_weight_lb),quoted_at:String(q.quoted_at||'').slice(0,40),key:String(q.key||'').slice(0,20000)};
 }
 export function reviewedSalesShipping(input={}){
  const kind=input.shipping_kind||'manual';
