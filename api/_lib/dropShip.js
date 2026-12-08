@@ -321,6 +321,8 @@ export function planDropShipTracking({po, order, input, source = 'vendor', actor
   if (!(inbound ? ['sent', 'partial'] : ['sent', 'shipped']).includes(po.status)) return {ok: false, reason: inbound && po.status === 'received' ? 'The warehouse already received this purchase order.' : 'This purchase order has not been sent to the supplier yet.'};
   if (!order) return {ok: false, reason: 'The customer order was not found.'};
   if (['cancelled', 'canceled', 'refunded'].includes(order.status)) return {ok: false, reason: 'The customer order was cancelled.'};
+  // The supplier confirms the booking they were shown; if the customer rebooked since, they must see the new one first.
+  if (po.customer_pickup && po.pickup_schedule && input?.pickup_version && input.pickup_version !== po.pickup_schedule.scheduled_at) return {ok: false, reason: 'The customer changed the pickup details. Reload this page to see the new carrier and BOL/PRO.'};
   const valid = validateTrackingInput(pickupTrackingInput(po, input));
   if (!valid.ok) return valid;
   const existing = (po.shipments || []).find((s) => s.tracking_number === valid.tracking_number);

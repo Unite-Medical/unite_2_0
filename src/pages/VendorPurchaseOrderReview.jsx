@@ -189,7 +189,7 @@ function DropShipPanel({ po, id, token, onSaved }) {
     setBusy(true);
     setMessage(null);
     try {
-      const response = await fetch('/api/vendor/purchase-orders/review', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ po_id: id, token, action: 'submit_tracking', ...(scheduled ? { responder: form.responder, ship_date: form.ship_date } : form) }) });
+      const response = await fetch('/api/vendor/purchase-orders/review', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ po_id: id, token, action: 'submit_tracking', ...(scheduled ? { responder: form.responder, ship_date: form.ship_date, pickup_version: scheduled.scheduled_at } : form) }) });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || (pickup ? 'We couldn’t save those pickup details. Try again.' : 'We couldn’t save that tracking number. Try again.'));
       onSaved(body.purchase_order);

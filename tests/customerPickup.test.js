@@ -135,3 +135,14 @@ test('changing the supplier on a pickup draft takes the new supplier’s dock', 
   assert.equal(kept.pickup_address.address1, '400 Dock Rd');
   assert.equal(kept.pickup_hours, 'Mon–Fri 8–3');
 });
+
+test('a supplier confirming a booking the customer has since changed is told to reload', () => {
+  const first = planPickupSchedule({ po: pickupPo(), order, input: schedule, now }).purchase_order;
+  const shown = first.pickup_schedule.scheduled_at;
+  const rebooked = planPickupSchedule({ po: first, order, input: { ...schedule, carrier_name: 'XPO', bol_number: 'XPO99887' }, now: new Date('2026-12-08T15:00:00Z') }).purchase_order;
+  const stale = planDropShipTracking({ po: rebooked, order, input: { responder: 'Henry', pickup_version: shown }, now });
+  assert.equal(stale.ok, false);
+  assert.match(stale.reason, /changed the pickup/);
+  const fresh = planDropShipTracking({ po: rebooked, order, input: { responder: 'Henry', pickup_version: rebooked.pickup_schedule.scheduled_at }, now });
+  assert.equal(fresh.entry.tracking_number, 'XPO99887');
+});
