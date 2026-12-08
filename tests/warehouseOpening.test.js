@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {planOpeningCount,countPostingWrites,inventorySnapshot} from '../api/_lib/warehouseMobile.js';
+import {planOpeningCount,planStockRecord,countPostingWrites,inventorySnapshot} from '../api/_lib/warehouseMobile.js';
 const inventory={id:'i',sku:'SKU',warehouse_id:'w',on_hand:100,reserved:0};
 const product={id:'p',sku:'SKU',name:'Product',lot_tracking:'required',expiration_tracking:'required'};
 const session={user_id:'u',role:'warehouse_manager'};
@@ -27,4 +27,29 @@ test('opening approval preserves restrictions and detects concurrent stock chang
  assert.equal(countPostingWrites(record,{...inventory,on_hand:200},[],session,product).ok,false);
  assert.equal(countPostingWrites({...record,units:99},inventory,[],session,product).ok,false);
  assert.equal(countPostingWrites({...record,status:'posted'},inventory,[],session,product).ok,false);
+});
+test('manager starts an empty stock record that the opening count then posts once',()=>{
+ const products=[{id:'g',sku:'UMRA9-E02802',lot_tracking:'required',expiration_tracking:'required'},{id:'gc',sku:'UMRA9-E02802-C'}];
+ const warehouses=[{id:'wh_unite',active:true},{id:'wh_old',active:false}];
+ const start=(changes={},extra={})=>planStockRecord({body:{sku:'UMRA9-E02802',warehouse_id:'wh_unite',...changes},session,inventory:[],products,warehouses,...extra});
+ const started=start();assert.equal(started.ok,true);
+ assert.deepEqual([started.record.id,started.record.on_hand,started.record.reserved,started.record.owner_type],['inv_unite_UMRA9-E02802',0,0,'unite']);
+ assert.equal(start({}, {session:{user_id:'d',role:'warehouse_operator'}}).reason,'manager_access_required');
+ assert.equal(start({sku:'UMRA9-E02802-C'}).reason,'count_cases_under_pack_sku');
+ assert.equal(start({sku:'NOPE'}).reason,'product_required');
+ assert.equal(start({warehouse_id:'wh_old'}).reason,'warehouse_required');
+ assert.equal(start({}, {inventory:[started.record]}).reason,'stock_record_exists');
+ assert.equal(start({}, {inventory:[{...started.record,id:'x',owner_type:'distributor',owner_org_id:'o'}]}).ok,true);
+ const inv=started.record,bin=[{id:'bin1',warehouse_id:'wh_unite'}];
+ const opening=planOpeningCount({body:{confirmed:true,whole_sku_confirmed:true,reason:'Opening count',snapshot:inventorySnapshot(inv,[]),idempotency_key:'opening-genabio-01',allocations:[{bin_id:'bin1',lot_number:'LOT-A',expiration_date:'2027-11-01',cases:11,eaches:0,units_per_case:144}]},session,inventory:inv,lots:[],product:products[0],bins:bin});
+ assert.equal(opening.ok,true,opening.reason);assert.equal(opening.record.units,1584);
+ const posted=countPostingWrites({...opening.record,id:'cnt',status:'pending'},inv,[],session,products[0]);assert.equal(posted.ok,true,posted.reason);
+ assert.equal(posted.writes.find(w=>w.table==='inventory').data.on_hand,1584);
+ assert.equal(posted.writes.find(w=>w.table==='stock_movements').data.qty_delta,1584);
+});
+test('count snapshot survives the atomic write nonce on submission',()=>{
+ const stored={...inventory,operation_nonce:'n1'},lot={id:'l1',product_sku:'SKU',warehouse_id:'w',qty_remaining:5,operation_nonce:'n2'};
+ const submitted=inventorySnapshot({...stored,count_revision:1},[lot]);
+ assert.equal(inventorySnapshot({...stored,count_revision:1,operation_nonce:'n3'},[{...lot,operation_nonce:'n4'}]),submitted);
+ assert.notEqual(inventorySnapshot({...stored,on_hand:101,operation_nonce:'n3'},[lot]),submitted);
 });

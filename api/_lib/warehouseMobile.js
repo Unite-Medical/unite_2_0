@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { casePackForSku } from "../../src/lib/wms/stockUnits.js";
+import { casePackForSku, isUniteStock, stockUnitForSku } from "../../src/lib/wms/stockUnits.js";
 import {
   trackingPolicyForProduct,
   validateTrackingCapture,
@@ -157,8 +157,9 @@ export function quantityFrom(body, product) {
 }
 const ownerKey = (r) =>
   `${r.owner_type || r.inventory_owner_type || "unite"}:${r.owner_org_id || r.inventory_owner_org_id || ""}`;
+// operation_nonce changes on every atomic write, so it is not part of the counted stock state.
 export function inventorySnapshot(inventory, lots) {
-  const { count_revision: _countRevision, ...stock } = inventory;
+  const { count_revision: _countRevision, operation_nonce: _nonce, ...stock } = inventory;
   return revision({
     inventory: stock,
     lots: lots
@@ -168,6 +169,10 @@ export function inventorySnapshot(inventory, lots) {
           l.warehouse_id === inventory.warehouse_id &&
           ownerKey(l) === ownerKey(inventory),
       )
+      .map((lot) => {
+        const { operation_nonce: _lotNonce, ...counted } = lot;
+        return counted;
+      })
       .sort((a, b) => a.id.localeCompare(b.id)),
   });
 }
@@ -436,6 +441,34 @@ export function resolveSpatialBarcode(raw, products, variants, containers, lots)
 
 // An opening worksheet reconciles a whole SKU pool once, then allocates that
 // verified total across physical lots/locations. Never add each line to stock.
+// Creates the empty Unite-owned stock pool that a first opening count reconciles; quantity only changes when that count is approved.
+export function planStockRecord({ body, session, inventory = [], products = [], warehouses = [] }) {
+  if (!manager(session)) return fail("manager_access_required");
+  const sku = text(body.sku);
+  if (!products.some((p) => p.sku === sku)) return fail("product_required");
+  if (stockUnitForSku(sku).sku !== sku) return fail("count_cases_under_pack_sku");
+  const warehouse = warehouses.find((w) => w.id === body.warehouse_id);
+  if (!warehouse || warehouse.active === false) return fail("warehouse_required");
+  if (inventory.some((i) => i.sku === sku && i.warehouse_id === warehouse.id && isUniteStock(i)))
+    return fail("stock_record_exists");
+  return {
+    ok: true,
+    record: {
+      id: `inv_${warehouse.id.replace(/^wh_/, "")}_${sku}`,
+      sku,
+      warehouse_id: warehouse.id,
+      owner_type: "unite",
+      owner_org_id: null,
+      on_hand: 0,
+      reserved: 0,
+      reorder_at: 0,
+      reorder_qty: 0,
+      initialized_for: "opening_count",
+      initialized_by: session.user_id,
+      initialized_at: new Date().toISOString(),
+    },
+  };
+}
 export function planOpeningCount({ body, session, inventory, lots = [], product, bins = [] }) {
   if (!inventory || lots.some(l => l.product_sku === inventory.sku && l.warehouse_id === inventory.warehouse_id && ownerKey(l) === ownerKey(inventory))) return fail('opening_count_requires_unallocated_balance');
   if (body.whole_sku_confirmed !== true || body.confirmed !== true) return fail('confirm_complete_opening_worksheet');
