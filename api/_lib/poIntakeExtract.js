@@ -43,9 +43,11 @@ export async function extractPurchaseOrder({parsed, files, env = process.env, fe
     method: 'POST', headers: {Authorization: 'Bearer ' + env.OPENAI_API_KEY, 'Content-Type': 'application/json'}, signal: AbortSignal.timeout(90000),
     body: JSON.stringify({model: env.PO_INTAKE_MODEL || 'gpt-6-astra', store: false, reasoning: {effort: 'low'}, max_output_tokens: 8000, instructions: INSTRUCTIONS, input: [{role: 'user', content}], text: {format: {type: 'json_schema', name: 'purchase_order', strict: true, schema: EXTRACTION_SCHEMA}}}),
   });
-  // A busy model (429/5xx) usually clears in seconds: try twice more before failing the email.
+  // A rate limit (429) answers at once and usually clears in seconds: try twice more before failing
+  // the email. Slow failures are not retried here, so one email can't outlast the inbox check.
+  const started = Date.now();
   let res = await request();
-  for (let attempt = 1; attempt <= 2 && (res.status === 429 || res.status >= 500); attempt++) {
+  for (let attempt = 1; attempt <= 2 && res.status === 429 && Date.now() - started < 30000; attempt++) {
     const code = (await res.clone().json().catch(() => null))?.error?.code;
     if (code === 'insufficient_quota') break;
     await new Promise(resolve => setTimeout(resolve, retryDelayMs * attempt));
