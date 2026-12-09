@@ -947,6 +947,10 @@
     {
       "path": "/api/internal/drop-ship-follow-up",
       "schedule": "15 * * * *"
+    },
+    {
+      "path": "/api/internal/attio-sync",
+      "schedule": "0 * * * *"
     }
   ],
   "functions": {
@@ -995,6 +999,9 @@
     "api/vendor/purchase-orders/review.js": {
       "maxDuration": 60,
       "includeFiles": "node_modules/pdfkit/js/data/*"
+    },
+    "api/internal/attio-sync.js": {
+      "maxDuration": 60
     }
   }
 }
