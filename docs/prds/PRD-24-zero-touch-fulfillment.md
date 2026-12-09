@@ -48,7 +48,7 @@ From the moment a customer clicks "Place Order" to the moment they receive a tra
 
 - Autonomous procurement (auto-reorder from vendors) — that's PRD-12 (demand forecasting)
 - Real-time warehouse robotics
-- Drop-shipping from vendor directly to customer (all orders ship from Unite warehouse)
+- Drop-shipping from vendor directly to customer (now handled separately; see `docs/DROP-SHIP.md`)
 - International shipping (domestic U.S. only for v1)
 
 ---

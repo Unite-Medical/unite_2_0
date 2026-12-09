@@ -94,6 +94,7 @@ export function AdminPurchaseOrders() {
 
 function RowActions({ p, busy, act, sendPurchaseOrder }) {
   const b = busy === p.id;
+  if (p.po_type === 'drop_ship') return <div className="flex justify-end"><ButtonLink size="sm" to={'/staff/drop-ship/' + encodeURIComponent(p.order_id)}>Open drop-ship</ButtonLink></div>;
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
       {p.status === 'draft' && <Button size="sm" disabled={b} onClick={() => act(() => mutatePurchaseOrder(p, 'approve'), p.id)}>Approve</Button>}

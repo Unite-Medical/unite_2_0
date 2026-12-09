@@ -6,6 +6,8 @@ export function publicShipmentPlan(plan = []) {
 }
 export function planSplitAction({order,items=[],actor,input={},now=new Date()}){
  if(!order?.id)return {ok:false,reason:'order_not_found'};
+ if(order.fulfillment_mode==='vendor_drop_ship')return {ok:false,reason:'vendor_drop_ship'};
+ if(order.shipment_plan?.some(s=>s.supply)&&input.action==='save_plan')return {ok:false,reason:'supplier_po_split'};
  if(!canEditShipping(actor))return {ok:false,reason:'shipping_authority_required'};
  if(['cancelled','canceled','refunded','shipped','delivered','closed'].includes(order.status))return {ok:false,reason:'order_closed'};
  const plan=structuredClone(order.shipment_plan||[]),at=now.toISOString();

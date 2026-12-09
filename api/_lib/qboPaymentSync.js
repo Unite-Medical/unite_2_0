@@ -85,7 +85,7 @@ export async function syncQboInvoicePayments(sql, {
     WHERE invoice.tbl='invoices' AND invoice.deleted=false
       AND NULLIF(invoice.data->>'qbo_invoice_id','') IS NOT NULL
       AND NULLIF(invoice.data->>'order_id','') IS NOT NULL
-      AND COALESCE(invoice.data->>'kind','') <> 'shipment_freight'
+      AND COALESCE(invoice.data->>'kind','') NOT IN ('shipment_freight','shipment_invoice')
       AND COALESCE(invoice.data->>'status','') NOT IN ('void','voided','cancelled','canceled','refunded','written_off','settled')
       AND COALESCE(operational.data->>'status','') NOT IN ('cancelled','canceled','refunded')
     ORDER BY state.updated_at ASC NULLS FIRST, invoice.id LIMIT ${BATCH_SIZE}`;

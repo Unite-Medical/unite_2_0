@@ -13,6 +13,7 @@ async function getRow(sql, table, id) {
 }
 
 export function planPurchaseOrderAction(po, { action, actorId, reason = null, now = new Date() } = {}, related = {}) {
+  if (po?.po_type === 'drop_ship' || po?.source === 'drop_ship') return { ok: false, reason: 'use_drop_ship_workspace' };
   if (!po) return { ok: false, reason: 'po_not_found' };
   const at = (now instanceof Date ? now : new Date(now)).toISOString();
   if (action === 'approve') {

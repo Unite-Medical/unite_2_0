@@ -1,3 +1,38 @@
+const clean=(value,max=200)=>String(value??'').trim().slice(0,max);
+const yesNo=value=>value===true||value==='yes'?'yes':value===false||value==='no'?'no':'';
+export const PICKUP_TIME_ZONES=[['America/New_York','Eastern (ET)'],['America/Chicago','Central (CT)'],['America/Denver','Mountain (MT)'],['America/Phoenix','Arizona (MST)'],['America/Los_Angeles','Pacific (PT)'],['America/Anchorage','Alaska (AKT)'],['Pacific/Honolulu','Hawaii (HT)']];
+export const PICKUP_TRAILERS=['53 ft dry van (tractor-trailer)','48 ft flatbed','26 ft box truck','Sprinter / cargo van','Other — see instructions'];
+export const timeZoneLabel=zone=>(PICKUP_TIME_ZONES.find(([id])=>id===zone)||[zone,zone])[1]||'';
+// Everything a carrier needs to collect the order, as it would appear on a BOL. The rep enters it when choosing customer pickup.
+export function normalizePickupDetails(value={}){
+ const v=value||{};
+ return {
+  address1:clean(v.address1),address2:clean(v.address2),city:clean(v.city),province:clean(v.province,60),zip:clean(v.zip,20),country:clean(v.country,60)||'US',
+  hours:clean(v.hours,200),time_zone:PICKUP_TIME_ZONES.some(([id])=>id===v.time_zone)?v.time_zone:'',
+  site_first_name:clean(v.site_first_name,80),site_last_name:clean(v.site_last_name,80),site_phone:clean(v.site_phone,40),site_email:clean(v.site_email,254).toLowerCase(),
+  loading_dock:yesNo(v.loading_dock),appointment_required:yesNo(v.appointment_required),liftgate:yesNo(v.liftgate),
+  trailer_type:PICKUP_TRAILERS.includes(v.trailer_type)?v.trailer_type:'',
+  instructions:clean(v.instructions,1000),
+  freight_contact_name:clean(v.freight_contact_name,120),freight_contact_email:clean(v.freight_contact_email,254).toLowerCase(),freight_contact_phone:clean(v.freight_contact_phone,40),
+ };
+}
+const EMAIL=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export function pickupDetailIssues(value){
+ const p=normalizePickupDetails(value),missing=[];
+ if(!p.address1||!p.city||!p.province||!p.zip)missing.push('pickup address');
+ if(!p.hours)missing.push('pickup hours');
+ if(!p.time_zone)missing.push('time zone');
+ if(!p.site_first_name||!p.site_last_name)missing.push('on-site contact name');
+ if(!p.site_phone)missing.push('on-site contact phone');
+ if(!EMAIL.test(p.site_email))missing.push('on-site contact email');
+ if(!p.loading_dock)missing.push('loading dock (yes/no)');
+ if(!p.appointment_required)missing.push('appointment / call-ahead (yes/no)');
+ if(!p.liftgate)missing.push('liftgate (yes/no)');
+ if(!p.trailer_type)missing.push('trailer type');
+ if(!p.freight_contact_name)missing.push('customer freight contact name');
+ if(!EMAIL.test(p.freight_contact_email))missing.push('customer freight contact email');
+ return missing.length?['Complete the customer pickup details: '+missing.join(', ')+'.']:[];
+}
 export function reviewedSalesShipping(input={}){
  const kind=input.shipping_kind||'manual';
  if(!['manual','pickup','free'].includes(kind))throw new Error('Choose manual shipping, pickup or free shipping.');
@@ -5,5 +40,5 @@ export function reviewedSalesShipping(input={}){
  if(!Number.isFinite(charge)||charge<0||charge>100000000)throw new Error('Enter a valid shipping charge.');
  if(kind!=='manual'&&charge!==0)throw new Error('Pickup and free shipping must have a $0.00 charge.');
  const name=String(input.shipping_name||'').trim().slice(0,100)||({manual:'Manual agreed rate',pickup:'Customer pickup',free:'Free shipping'})[kind];
- return {shipping_kind:kind,shipping:charge,shipping_name:name,shipping_note:String(input.shipping_note||'').trim().slice(0,300)};
+ return {shipping_kind:kind,shipping:charge,shipping_name:name,shipping_note:String(input.shipping_note||'').trim().slice(0,300),...(kind==='pickup'?{shipping_pickup:normalizePickupDetails(input.shipping_pickup)}:{})};
 }

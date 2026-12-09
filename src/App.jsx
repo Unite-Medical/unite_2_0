@@ -23,6 +23,8 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 
 import { ScrollToTop } from './components/layout/ScrollToTop.jsx';
 import { IntercomMessenger } from './components/layout/IntercomMessenger.jsx';
+import { BugReporter } from './components/layout/BugReporter.jsx';
+import { AppErrorBoundary } from './components/layout/AppErrorBoundary.jsx';
 import { PageLoader } from './components/layout/PageLoader.jsx';
 import { DLoader } from './pages/design/DLoader.jsx';
 import { useStartupReady } from './lib/startup.js';
@@ -30,6 +32,7 @@ import { Bootstrap } from './components/layout/Bootstrap.jsx';
 import { RequireAdmin } from './components/layout/RequireAdmin.jsx';
 import { RequireSession } from './components/layout/RequireSession.jsx';
 const AdminTesting = lazy(() => import('./pages/admin/AdminTesting.jsx').then(m=>({default:m.AdminTesting})));
+const AdminErrors = lazy(() => import('./pages/admin/AdminErrors.jsx').then(m=>({default:m.AdminErrors})));
 
 const Homepage = lazy(() => import('./pages/Homepage.jsx').then((m) => ({ default: m.Homepage })));
 const Catalog = lazy(() => import('./pages/Catalog.jsx').then((m) => ({ default: m.Catalog })));
@@ -106,6 +109,7 @@ const CommerceChat = lazy(() => import('./pages/admin/CommerceChat.jsx').then(m=
 const CommerceOrderCreate = lazy(() => import('./pages/admin/CommerceOrderCreate.jsx').then(m=>({default:m.CommerceOrderCreate})));
 const CommerceOrders = lazy(() => import('./pages/admin/CommerceOrders.jsx').then(m=>({default:m.CommerceOrders})));
 const OrderApprovals = lazy(() => import('./pages/admin/OrderApprovals.jsx').then(m=>({default:m.OrderApprovals})));
+const DropShipOrders = lazy(() => import('./pages/admin/DropShipOrders.jsx').then(m=>({default:m.DropShipOrders})));
 const CommercePricing = lazy(() => import('./pages/admin/CommercePricing.jsx').then(m=>({default:m.CommercePricing})));
 const CommerceDataReview = lazy(() => import('./pages/admin/CommercePricing.jsx').then(m=>({default:m.CommerceDataReview})));
 const CommerceCatalogReview = lazy(() => import('./pages/admin/CommercePricing.jsx').then(m=>({default:m.CommerceCatalogReview})));
@@ -139,6 +143,7 @@ const AdminShopifyHistory = lazy(() => import('./pages/admin/AdminShopifyHistory
 const AdminBarcodes = lazy(() => import('./pages/admin/AdminBarcodes.jsx').then((m) => ({ default: m.AdminBarcodes })));
 const AccountOrder = lazy(() => import('./pages/AccountOrder.jsx').then((m) => ({ default: m.AccountOrder })));
 const DistributorPortal = lazy(() => import('./pages/DistributorPortal.jsx').then((m) => ({ default: m.DistributorPortal })));
+const CustomerPickup = lazy(() => import('./pages/CustomerPickup.jsx').then((m) => ({ default: m.CustomerPickup })));
 const VendorPurchaseOrderReview = lazy(() => import('./pages/VendorPurchaseOrderReview.jsx').then((m) => ({ default: m.VendorPurchaseOrderReview })));
 
 const ActivateAccount = lazy(() => import('./pages/ActivateAccount.jsx').then(m=>({default:m.ActivateAccount})));
@@ -161,10 +166,12 @@ export default function App() {
     <BrowserRouter>
       <AnalyticsPageTracker />
       <IntercomMessenger />
+      <BugReporter />
       {import.meta.env.VITE_UNITE_ENVIRONMENT==='staging'&&<div className="um-staging-banner">Staging environment <span aria-hidden="true">·</span> <a href="/admin/testing">Damon’s checklist and feedback</a></div>}
       <a href="#main" className="um-skip-link">Skip to content</a>
       <ScrollToTop />
       <Bootstrap />
+      <AppErrorBoundary>
       <Suspense fallback={<PageLoader />}>
         <Routes>
           <Route path="/" element={<Suspense fallback={<DLoader />}><HomeD /></Suspense>} />
@@ -189,6 +196,7 @@ export default function App() {
           <Route path="/quotes/:id/print" element={<RequireSession roles={['sales', 'sales_manager', 'customer_service', 'admin']}><QuotePrint /></RequireSession>} />
           <Route path="/q/:token" element={<QuoteAccept />} />
           <Route path="/vendor/purchase-orders/:id" element={<VendorPurchaseOrderReview />} />
+          <Route path="/pickup/:id" element={<CustomerPickup />} />
           <Route path="/regenicool" element={<RegeniCool />} />
           <Route path="/surplus" element={<Surplus />} />
           <Route path="/surplus/market" element={<Navigate to="/surplus" replace />} />
@@ -264,6 +272,7 @@ export default function App() {
           <Route path="/admin/desk" element={<RequireAdmin><AdminDesk /></RequireAdmin>} />
           <Route path="/admin/launch" element={<RequireAdmin><AdminLaunch /></RequireAdmin>} />
           <Route path="/admin/testing" element={<RequireAdmin><AdminTesting /></RequireAdmin>} />
+          <Route path="/admin/errors" element={<RequireAdmin><AdminErrors /></RequireAdmin>} />
           <Route path="/login" element={<SessionStartup><Login /></SessionStartup>} />
           <Route path="/register" element={<SessionStartup><Register /></SessionStartup>} />
 
@@ -311,6 +320,8 @@ export default function App() {
           <Route path="/admin/quotes"    element={<RequireSession roles={['admin','sales','sales_manager']}><AdminQuotes /></RequireSession>} />
           <Route path="/admin/sourcing"  element={<RequireAdmin><AdminSourcing /></RequireAdmin>} />
           <Route path="/admin/orders" element={<RequireAdmin><CommerceOrders /></RequireAdmin>} />
+          <Route path="/staff/drop-ship" element={<RequireSession roles={['admin','sales','sales_manager','finance']}><DropShipOrders /></RequireSession>} />
+          <Route path="/staff/drop-ship/:orderId" element={<RequireSession roles={['admin','sales','sales_manager','finance']}><DropShipOrders /></RequireSession>} />
           <Route path="/staff/order-approvals" element={<RequireSession roles={['admin','sales','sales_manager','customer_service','warehouse_operator','warehouse_manager','finance','sourcing','sourcing_manager']}><OrderApprovals /></RequireSession>} />
           <Route path="/admin/chat" element={<RequireAdmin><CommerceChat /></RequireAdmin>} />
           <Route path="/sales/orders" element={<RequireSession roles={['admin','sales','sales_manager']}><SalesOrders /></RequireSession>} />
@@ -361,6 +372,7 @@ export default function App() {
           <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>
+      </AppErrorBoundary>
     </BrowserRouter>
   );
 }

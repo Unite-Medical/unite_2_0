@@ -58,6 +58,12 @@ function mockDatabase(t) {
           : { fields: [], rows: [] },
       ) });
     }
+    if (query.includes("FROM um_rows WHERE tbl IN ('products','commerce_products')")) {
+      return Response.json({
+        fields: [{ name: 'tbl', dataTypeID: 25 }, { name: 'data', dataTypeID: 3802 }],
+        rows: tables.products.map(row => ['products', JSON.stringify(row)]),
+      });
+    }
     const table = query.match(/FROM um_rows WHERE tbl='([^']+)'/)?.[1] ??
       (query.includes('FROM um_rows WHERE tbl=$1') ? params[0] : null);
     const idParam = query.match(/ AND id=\$(\d+)/)?.[1];

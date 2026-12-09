@@ -198,6 +198,8 @@ export default async function handler(req, res) {
           owner_email: 'ops@unitemedical.net', status: 'open', ref_type: 'order', ref_id: order.id,
           payload: { reason: release.reason, sku: release.sku || null }, created_at: new Date().toISOString(),
         });
+      } else if (release.vendor_drop_ship) {
+        label = null;
       } else if (release.order?.distributor_flow === 'blind_ship') {
         await upsert(sql, 'tasks', {
           id: `task_distributor_prepare_${order.id}`, kind: 'distributor_blind_order_prepare',

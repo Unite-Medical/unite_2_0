@@ -271,14 +271,16 @@ export function WarehouseMobile() {
       pending.current = null;
       setHasPending(false);
       setNotice(d.result?.message || "Saved on the server.");
-      const section = ["count", "opening_count", "receive", "pick"].includes(payload.action)
+      const section = payload.action === "stock_record"
+        ? null
+        : ["count", "opening_count", "receive", "pick"].includes(payload.action)
         ? "scan"
         : payload.action === "container"
           ? "cases"
           : ["task", "approve_count", "reject_count"].includes(payload.action)
             ? "tasks"
             : "map";
-      setDirtyTabs((t) => ({ ...t, [section]: false }));
+      if (section) setDirtyTabs((t) => ({ ...t, [section]: false }));
       setBox((b) => ({ ...b, confirmed: false }));
       setForm((f) => ({ ...f, confirmed: false }));
       await refresh();
@@ -761,6 +763,13 @@ export function WarehouseMobile() {
                         </select>
                       </label>
                     </div>
+                    {mode === "count" && !inv && product && form.warehouse_id && (isCaseSku
+                      ? <p className="wm-hint">Count {casePack.caseSku} under {casePack.packSku}: 1 case = {casePack.packsPerCase} 2-packs.</p>
+                      : product.catalog_only
+                        ? <p className="wm-hint">No stock record yet. This store item gets one when it is received on a purchase order.</p>
+                      : managers
+                        ? <div className="wm-inline-note"><p>No stock record for this SKU in this warehouse. Start one at 0, then submit the opening count for review.</p><button disabled={busy || hasPending} onClick={() => submit({ action: "stock_record", sku: form.sku, warehouse_id: form.warehouse_id })}>Start stock record</button></div>
+                        : <p className="wm-hint">No stock record yet. Ask a warehouse manager to start one before the opening count.</p>)}
                     <label>
                       Existing lot
                       <select
@@ -1448,7 +1457,7 @@ export function WarehouseMobile() {
                           }
                         >
                           <option value="">Choose SKU</option>
-                          {data.products.map((p) => (
+                          {data.products.filter((p) => !p.catalog_only).map((p) => (
                             <option key={p.id} value={p.sku}>
                               {p.sku}
                             </option>

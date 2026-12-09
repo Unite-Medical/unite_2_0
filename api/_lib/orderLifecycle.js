@@ -376,19 +376,23 @@ export async function releasePaidOrder(sql, orderId, { actorId = 'payment_webhoo
   ]);
   const order = orders[0];
   const paymentGate=paymentReleaseGate(order); if(!paymentGate.ok)return paymentGate;
-  if(order.shipment_plan?.length>1)return {ok:false,reason:'use_shipment_workspace'};
+  const dropShip = order.fulfillment_mode === 'vendor_drop_ship';
+  if (dropShip && !approvedStaffNet30) return { ok: true, vendor_drop_ship: true, order };
+  // Split orders with a supplier PO for the missing stock: Net 30 releases terms here; each shipment is released in the shipment workspace.
+  const termsOnly = dropShip || (approvedStaffNet30 && Boolean(order.shipment_plan?.some((s) => s.supply)));
+  if(!termsOnly&&order.shipment_plan?.length>1)return {ok:false,reason:'use_shipment_workspace'};
   let releaseOrder = order;
   let creditCustomer = null;
   if (approvedStaffNet30) {
     if (!isDamonApprovedJacobeNet30(order) || order.approval.fingerprint !== orderApprovalFingerprint(order)
       || order.totals_verified !== true || order.payment_url
-      || !['payment_pending', 'inventory_reserved', 'ready_to_ship'].includes(order.status)) {
+      || !(dropShip ? ['payment_pending', 'shipped'] : termsOnly ? ['payment_pending', 'partially_shipped'] : ['payment_pending', 'inventory_reserved', 'ready_to_ship']).includes(order.status)) {
       return { ok: false, reason: 'review_approved_net30_order' };
     }
-    if (order.credit_hold || order.fulfillment_blocked || order.quality_hold || order.fulfillment_mode) {
+    if (order.credit_hold || order.fulfillment_blocked || order.quality_hold || (order.fulfillment_mode && !dropShip)) {
       return { ok: false, reason: 'other_order_holds_remain' };
     }
-    if (order.status === 'payment_pending' && ['unpaid', 'pending', 'terms_approved'].includes(order.payment_status)) {
+    if ((order.status === 'payment_pending' || termsOnly) && ['unpaid', 'pending', 'terms_approved'].includes(order.payment_status)) {
       const customers = await sql`SELECT data FROM um_rows WHERE tbl='commerce_customers' AND id=${String(order.commerce_customer_id || '')} AND deleted=false`;
       creditCustomer = customers[0]?.data;
       if (creditCustomer?.terms !== 'net30' || creditCustomer.credit_status === 'suspended' || creditCustomer.credit_hold
@@ -397,6 +401,12 @@ export async function releasePaidOrder(sql, orderId, { actorId = 'payment_webhoo
       }
       releaseOrder = { ...order, payment_status: 'terms_approved', credit_released_at: order.credit_released_at || new Date(now).toISOString() };
     }
+  }
+  if (termsOnly) {
+    if (releaseOrder === order) return order.payment_status === 'terms_approved' ? { ok: true, ...(dropShip ? { vendor_drop_ship: true } : { split_shipments: true }), order } : { ok: false, reason: 'review_approved_net30_order' };
+    const saved = await sql`UPDATE um_rows SET data=${JSON.stringify(releaseOrder)}::jsonb,updated_at=now() WHERE tbl='orders' AND id=${order.id} AND deleted=false AND data=${JSON.stringify(order)}::jsonb
+      AND EXISTS (SELECT 1 FROM um_rows customer WHERE customer.tbl='commerce_customers' AND customer.id=${order.commerce_customer_id || ''} AND customer.deleted=false AND customer.data=${JSON.stringify(creditCustomer ?? null)}::jsonb FOR SHARE) RETURNING id`;
+    return saved.length ? { ok: true, ...(dropShip ? { vendor_drop_ship: true } : { split_shipments: true }), order: releaseOrder } : { ok: false, reason: 'inventory_changed_retry' };
   }
   const plan = planPaidOrderRelease({ order: releaseOrder, items, inventory, lots, ownerLots, reservations, now });
   if (!plan.ok || plan.idempotent) return plan;
@@ -682,7 +692,7 @@ export function planOrderPaymentApplication({ order, payment, now = new Date() }
       ...order,
       paid_amount: paidAmount,
       payment_status: fullyPaid ? 'paid' : 'partial',
-      status: fullyPaid ? 'payment_released' : 'payment_pending',
+      status: order.fulfillment_mode === 'vendor_drop_ship' && order.status === 'shipped' ? 'shipped' : fullyPaid ? 'payment_released' : 'payment_pending',
       paid_at: fullyPaid ? occurredAt : order.paid_at || null,
       last_payment_event_id: payment.event_id,
       last_payment_reference: payment.canonical_payment_id,
