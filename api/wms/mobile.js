@@ -591,7 +591,8 @@ export default async function handler(req, res) {
         res,
       );
     } else if (action === "pick") {
-      return pickScan({ ...req, body }, res);
+      // Spreading a request drops its prototype getters (headers), which would sign the picker out.
+      return pickScan({ method: req.method, url: req.url, headers: req.headers, body }, res);
     } else return failure(res, "unsupported_action");
     recordRequest();
     const saved = await save(sql, writes, checks, session, action, requestId);

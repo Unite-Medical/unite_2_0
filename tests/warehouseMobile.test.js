@@ -335,3 +335,11 @@ test('count submission serialization revisions do not invalidate physical stock 
   assert.equal(inventorySnapshot({...inventory,count_revision:9},[lot]),inventorySnapshot(inventory,[lot]));
   assert.notEqual(inventorySnapshot({...inventory,on_hand:29},[lot]),inventorySnapshot(inventory,[lot]));
 });
+
+test("the mobile pick action forwards the picker's session headers to the pick scan route", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(new URL("../api/wms/mobile.js", import.meta.url), "utf8");
+  // An IncomingMessage exposes headers through a prototype getter, so `{...req}` loses the session cookie.
+  assert.doesNotMatch(source, /pickScan\(\s*\{\s*\.\.\.req\b/);
+  assert.match(source, /pickScan\(\s*\{[^}]*headers:\s*req\.headers/);
+});
