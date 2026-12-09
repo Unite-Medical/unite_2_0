@@ -26,6 +26,16 @@ export function orderApprovalGate(order) {
   return {ok:true};
 }
 
+export function publicOrderApproval(order) {
+  const gate = orderApprovalGate(order);
+  return {
+    approval_required: !gate.ok,
+    approval_status: order.approval?.status || null,
+    approval_approver_name: ['damon_approval_required', 'order_approval_pending'].includes(gate.reason)
+      && Number(order.total) > ORDER_APPROVAL_THRESHOLD ? 'Damon Reed' : null,
+  };
+}
+
 // Jacobe's orders skip Damon/Ashley when every line is in warehouse stock at submission, when he
 // splits off the missing stock into a supplier PO, or when the whole order is a supplier drop-ship.
 // The supplier PO itself still needs Damon or Ashley.

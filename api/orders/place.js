@@ -1,5 +1,5 @@
 import { validateEstimate } from '../_lib/checkoutEstimate.js';
-import { orderApprovalGate } from '../_lib/orderApproval.js';
+import { orderApprovalGate, publicOrderApproval } from '../_lib/orderApproval.js';
 import crypto from 'node:crypto';
 import { neon } from '@neondatabase/serverless';
 import { sessionFromRequest } from '../_lib/auth.js';
@@ -58,8 +58,7 @@ function publicOrder(order) {
     ship_to_address_id: order.ship_to_address_id,
     placed_at: order.placed_at,
     payment_url: order.payment_url || null,
-    approval_required: !orderApprovalGate(order).ok,
-    approval_status: order.approval?.status || null,
+    ...publicOrderApproval(order),
   };
 }
 

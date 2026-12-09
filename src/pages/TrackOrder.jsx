@@ -9,6 +9,8 @@ import { OrderShipmentSummary, OrderTrackingTimeline } from '../components/accou
 import { SHIPMENT_PROGRESSION, nextShipmentStatus, shipmentProgressIndex } from '../components/account/OrderTrackingData.js';
 import { db } from '../lib/db.js';
 import { fmt } from '../lib/format.js';
+import { accountShipmentDetails } from '../lib/accountShipmentDetails.js';
+import { orderTracking } from '../lib/orderConfirmation.js';
 import { useViewport } from '../lib/viewport.js';
 import { useSEO } from '../lib/seo.js';
 
@@ -43,10 +45,13 @@ export function TrackOrder() {
   const padX = isMobile ? 20 : 40;
   useSEO({ title: 'Track order', noindex: true });
   const order = db.useRow('orders', id);
-  const shipment = db.useTable('shipments', { where: { order_id: id } })[0];
+  const shipments = db.useTable('shipments', { where: { order_id: id } });
+  const tracking = orderTracking(order, shipments);
+  const shipment = tracking[0]?.shipment || shipments[0];
+  const multipleParcels = tracking.length > 1;
   const items = db.useTable('order_items', { where: { order_id: id } });
   const wh = order ? db.get('warehouses', order.ship_from_warehouse) : null;
-  useShipmentTicker(shipment);
+  useShipmentTicker(multipleParcels ? null : shipment);
 
   if (!order) {
     return (
@@ -62,26 +67,40 @@ export function TrackOrder() {
   }
 
   const completedIdx = shipmentProgressIndex(shipment?.status || 'label_created');
+  const shipmentItems = multipleParcels
+    ? accountShipmentDetails(order, shipments, items).find((detail) => detail.shipment === shipment)?.items || []
+    : items;
 
   return (
     <div style={{ background: D.paper, fontFamily: D.sans, color: D.ink, minHeight: '100vh' }}>
       <Nav />
       <main id="main">
         <PageHead
-          eyebrow={`ORDER ${order.id} · ${order.customer_name?.toUpperCase()}`}
+          eyebrow={<>ORDER {order.id}{order.customer_name && <> · {order.customer_name.toUpperCase()}</>}</>}
           title={<>Live <Grad>tracking</Grad>.</>}
-          sub={`Live from ${shipment?.carrier?.replace('_', ' ').toUpperCase() || 'CARRIER'} + our ${wh?.name || 'DC'}. Refreshes automatically.`}
+          sub={multipleParcels ? 'Tracking details for each parcel are listed below.' : `Live from ${(tracking[0]?.carrier || shipment?.carrier)?.replace('_', ' ').toUpperCase() || 'CARRIER'} + our ${wh?.name || 'DC'}. Refreshes automatically.`}
           right={
-            <div style={{ padding: 24, background: D.card, border: `1px solid ${D.line}`, borderRadius: 16 }}>
+            <div style={{ padding: 24, background: D.card, color: D.ink, border: `1px solid ${D.line}`, borderRadius: 16 }}>
               <div style={{ fontFamily: D.mono, fontSize: 10, letterSpacing: 1, color: D.plum }}>TRACKING</div>
-              <div style={{ fontFamily: D.display, fontSize: 28, letterSpacing: -0.5, marginTop: 8, wordBreak: 'break-all' }}>{shipment?.tracking_number || '—'}</div>
-              <div style={{ fontSize: 13, color: D.ink2, marginTop: 6 }}>ETA {fmt.date(shipment?.eta || order.eta, { year: false })}</div>
+              {tracking.length ? (
+                <ul style={{ listStyle: 'none', margin: '8px 0 0', padding: 0, display: 'grid', gap: 12 }}>
+                  {tracking.map(({ number, carrier, eta }, index) => (
+                    <li key={`${carrier}-${number}`} style={{ overflowWrap: 'anywhere' }}>
+                      {multipleParcels && <strong>Parcel {index + 1} · </strong>}
+                      <span style={{ fontSize: 14, color: D.ink2 }}>{carrier.replaceAll('_', ' ').toUpperCase()}</span>
+                      <div style={{ fontFamily: D.display, fontSize: 24, letterSpacing: -0.5 }}>{number}</div>
+                      {eta && <div style={{ fontSize: 13, color: D.ink2, marginTop: 4 }}>ETA {fmt.date(eta, { year: false })}</div>}
+                    </li>
+                  ))}
+                </ul>
+              ) : <div style={{ fontSize: 14, color: D.ink2, marginTop: 8 }}>Tracking is not available yet.</div>}
             </div>
           }
         />
 
-        <div style={{ maxWidth: 1360, margin: '0 auto', padding: `24px ${padX}px ${isMobile ? 56 : 64}px`, display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 380px', gap: isMobile ? 22 : 32 }}>
+        <div style={{ maxWidth: 1360, margin: '0 auto', padding: `24px ${padX}px ${isMobile ? 56 : 64}px`, display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : '1fr 380px', gap: isMobile ? 22 : 32 }}>
           <div>
+            {multipleParcels && <h2 style={{ fontSize: 18, margin: '0 0 12px' }}>Parcel 1 progress</h2>}
             <div style={{ height: isMobile ? 160 : 220, borderRadius: 16, border: `1px solid ${D.line}`, background: D.paperAlt, position: 'relative', overflow: 'hidden', marginBottom: isMobile ? 18 : 24 }}>
               <div style={{ position: 'absolute', inset: 0, background: 'repeating-linear-gradient(45deg, transparent 0 18px, rgba(29,92,77,0.04) 18px 19px)' }} />
               <svg viewBox="0 0 400 100" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} preserveAspectRatio="none">
@@ -98,7 +117,7 @@ export function TrackOrder() {
           </div>
 
           <div style={{ display: 'grid', gap: 14, alignContent: 'start' }}>
-            <OrderShipmentSummary shipment={shipment} items={items} />
+            <OrderShipmentSummary shipment={shipment} items={shipmentItems} shipmentCount={tracking.length || 1} />
             <div style={{ padding: 24, background: D.card, borderRadius: 16, border: `1px solid ${D.line}` }}>
               <div style={{ fontFamily: D.mono, fontSize: 10, letterSpacing: 1, color: D.plum }}>ORDER VALUE</div>
               <div style={{ fontFamily: D.display, fontSize: 32, letterSpacing: -0.6, marginTop: 8, color: D.plum }}>{fmt.money(order.total)}</div>

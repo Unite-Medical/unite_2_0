@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { auth } from './auth.js';
 import { db } from './db.js';
 
@@ -11,6 +11,28 @@ const TABLE_MAP = {
   quotes: 'quotes',
   shipments: 'shipments',
 };
+
+const accountRoles = ['customer', 'distributor'];
+const listeners = new Set();
+let bootstrap = { session: null, status: 'idle' };
+
+function subscribe(listener) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function setBootstrapStatus(session, status) {
+  bootstrap = { session, status };
+  listeners.forEach((listener) => listener());
+}
+
+export function useAccountBootstrapStatus() {
+  const session = auth.use();
+  return useSyncExternalStore(subscribe, () => {
+    if (!accountRoles.includes(session?.role)) return 'idle';
+    return bootstrap.session === session ? bootstrap.status : 'loading';
+  }, () => 'idle');
+}
 
 function upsert(table, row) {
   if (!row?.id) return;
@@ -44,11 +66,16 @@ export function useAccountBootstrap() {
   const session = auth.use();
   useEffect(() => {
     let cancelled = false;
-    if (!session || !['customer', 'distributor'].includes(session.role)) return () => { cancelled = true; };
+    if (!accountRoles.includes(session?.role)) {
+      setBootstrapStatus(null, 'idle');
+      return () => { cancelled = true; };
+    }
+    setBootstrapStatus(session, 'loading');
     fetchAccountBootstrap().then((result) => {
       if (cancelled) return;
       if (result.ok) applyAccountBootstrap(result.data);
       else if ([401, 403].includes(result.status)) auth.logout();
+      setBootstrapStatus(session, result.ok ? 'ready' : 'error');
     });
     return () => { cancelled = true; };
   }, [session]);
