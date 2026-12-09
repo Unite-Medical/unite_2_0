@@ -22,6 +22,10 @@
 .ws-field { width:100%; }
 .ws-muted { color:var(--ws-muted); font-size:14px; }
 .ws-note { padding:14px 16px; background:#eef3f0; border-left:3px solid #1d5c4d; font-size:14px; line-height:1.6; margin:16px 0; }
+.ws-packing-status { padding:14px 16px; background:#f5f5f4; border:1px solid var(--ws-line); border-left:3px solid #797b78; border-radius:6px; margin:16px 0 0; overflow-wrap:anywhere; }
+.ws-packing-status.is-expired { background:#fff0dc; border-color:#b8772c; }
+.um-workspace .ws-packing-status .ws-button { max-width:100%; text-align:center; }
+.um-workspace .ws-packing-status .ws-button.primary { background:var(--ws-text); border-color:var(--ws-text); }
 .ws-error { padding:14px; border:1px solid #bc6655; background:#fff5f2; color:#88321f; border-radius:5px; font-size:14px; margin:12px 0; }
 .ws-empty { padding:26px 8px; color:var(--ws-muted); font-size:15px; }
 .ws-list { list-style:none; padding:0; margin:0; }
