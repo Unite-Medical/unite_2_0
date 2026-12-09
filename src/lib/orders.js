@@ -63,6 +63,7 @@ export async function placeCustomerOrder({
       {
         const error = new Error(body.error || 'Could not place order.');
         error.code = body.error;
+        error.status = response.status;
         throw error;
       }
     }

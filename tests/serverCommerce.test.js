@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import {
   authorizeCommerceContext,
@@ -7,6 +8,7 @@ import {
   buildAuthoritativeOrderDraft,
 } from '../api/_lib/commerce.js';
 import { orderRequestHash } from '../api/orders/place.js';
+import { checkoutPlacementFailure, checkoutPlacementRequest } from '../src/lib/checkoutReview.js';
 
 const session = { user_id: 'usr_buyer', role: 'customer', org_id: 'org_customer', email: 'buyer@customer.test' };
 const profile = { email:'buyer@customer.test', id: 'usr_buyer', role: 'customer', org_id: 'org_customer', status: 'active' };
@@ -32,6 +34,39 @@ test('order idempotency hash is line-order independent and rejects changed inten
   const changed = orderRequestHash(session, { ...request, lines: [{ sku: 'B', qty: 3 }, { sku: 'A', qty: 1 }] });
   assert.equal(first, reordered);
   assert.notEqual(first, changed);
+});
+
+test('expired checkout retries preserve the original placement payload and hash', () => {
+  const args = {
+    request: { po_number: 'PO-1', lines: [{ sku: 'A', qty: 1 }] },
+    idempotencyKey: 'original-order-key',
+    estimate: { id: 'old-estimate' },
+    selected: { id: 'old-option', service: 'ground' },
+  };
+  const first = checkoutPlacementRequest(args);
+  assert.equal(checkoutPlacementRequest({ ...args, blocked: true }), null);
+  const refreshed = { ...args, estimate: { id: 'new-estimate' }, selected: { ...args.selected, id: 'new-option' } };
+  assert.notEqual(orderRequestHash(session, checkoutPlacementRequest(refreshed)), orderRequestHash(session, first));
+  const retry = checkoutPlacementRequest({ ...refreshed, attempt: first, blocked: true });
+  assert.deepEqual(retry, first);
+  assert.equal(orderRequestHash(session, retry), orderRequestHash(session, first));
+});
+
+test('checkout presents a placement replay as resubmission, not a read-only status check', () => {
+  const checkout = readFileSync(new URL('../src/pages/Checkout.jsx', import.meta.url), 'utf8');
+  assert.match(checkout, /onClick=\{place\}[^\n]+placementAttempt\?'Resubmit order'/);
+  assert.match(checkout, /resend the same order/);
+  assert.match(checkout, /show it instead of creating a duplicate/);
+  assert.match(checkout, /className="ws-count">\{placementAttempt\?'Submitted total: ':issue==='expired'\?'Expired total: '/);
+});
+
+test('ambiguous placement failures do not expose technical network or server messages', () => {
+  const buyerFailure = { kind: 'uncertain', message: 'We couldn’t confirm your order. It may have gone through.' };
+  assert.deepEqual(checkoutPlacementFailure(new TypeError('Failed to fetch')), buyerFailure);
+  assert.deepEqual(checkoutPlacementFailure({ status: 500, code: 'order_placement_failed', message: 'order_placement_failed' }), buyerFailure);
+  assert.deepEqual(checkoutPlacementFailure({ status: 409, code: 'idempotency_conflict', message: 'idempotency_conflict' }), buyerFailure);
+  assert.deepEqual(checkoutPlacementFailure({ status: 409, code: 'refresh_shipping_and_tax' }), { kind: 'refresh' });
+  assert.deepEqual(checkoutPlacementFailure({ status: 409, code: 'insufficient_stock', message: 'insufficient_stock' }), { kind: 'rejected', message: 'insufficient stock' });
 });
 
 test('authoritative pricing applies active contract and quantity rules without trusting browser price', () => {
