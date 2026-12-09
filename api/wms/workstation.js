@@ -1,6 +1,7 @@
 import { neon } from '@neondatabase/serverless';
 import { authorizeLiveProfile, sessionFromRequest } from '../_lib/auth.js';
 import { logEvent, sendJson } from '../_lib/http.js';
+import { loadWarehouseProducts } from '../_lib/wms.js';
 
 function pick(row, fields) {
   return Object.fromEntries(fields.filter((field) => Object.hasOwn(row || {}, field)).map((field) => [field, row[field]]));
@@ -23,11 +24,11 @@ export default async function handler(req, res) {
     const poOnly = new URL(req.url || '/', 'https://local').searchParams.get('view') === 'purchase_orders';
     const [poRows, productRows, movementRows] = await Promise.all([
       sql`SELECT data FROM um_rows WHERE tbl='purchase_orders' AND deleted=false AND data->>'status' IN ('sent','partial')`,
-      poOnly ? [] : sql`SELECT data FROM um_rows WHERE tbl='products' AND deleted=false`,
+      poOnly ? [] : loadWarehouseProducts(sql).then((rows) => rows.map((data) => ({ data }))),
       poOnly ? [] : sql`SELECT data FROM um_rows WHERE tbl='stock_movements' AND deleted=false AND data->>'reason'='receipt'`,
     ]);
     const purchaseOrders = poRows.map((row) => row.data)
-      .filter((po) => ['sent', 'partial'].includes(po.status) && po.po_type !== 'consignment_settlement')
+      .filter((po) => ['sent', 'partial'].includes(po.status) && po.po_type !== 'consignment_settlement' && po.po_type !== 'drop_ship')
       .map((po) => ({
         ...pick(po, ['id', 'doc_number', 'vendor_name', 'status', 'warehouse_id', 'qbo_receiving_hold', 'receiving_revision', 'last_receipt_id', 'last_received_at', 'created_at', 'updated_at']),
         line_items: (po.line_items || []).map((line) => pick(line, ['sku', 'name', 'qty', 'received_qty', 'accepted_qty', 'vendor_backorder_qty', 'last_received_at'])),

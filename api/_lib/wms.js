@@ -1,6 +1,28 @@
 import { neon } from '@neondatabase/serverless';
 import { sendJson, safeEqual, readRawBody, logEvent } from './http.js';
 import { authorizeLiveRequest } from './auth.js';
+import { casePackForSku } from '../../src/lib/wms/stockUnits.js';
+
+// Warehouse product list: legacy WMS products plus the store catalog, so stock
+// bought for store SKUs (supplier POs) can be received and picked. Legacy rows
+// keep their tracking policies and win when both have the SKU.
+const TRACKING_KEYS = /^(lot|expiration|serial|udi)_(tracking|required)$|^track_(lot|expiration|serial|udi)$/;
+export function mergeWarehouseProducts(legacy = [], catalog = []) {
+  const caseVariants = (p) => (p?.variants || []).map((v) => v?.sku).filter((sku) => casePackForSku(sku)?.caseSku === sku);
+  const seen = new Set(legacy.flatMap((p) => [p?.sku, ...caseVariants(p)]).filter(Boolean));
+  // A store SKU that is a legacy variant keeps that product's lot/expiration/serial/UDI rules.
+  const tracking = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => TRACKING_KEYS.test(k)));
+  const variantTracking = new Map(legacy.flatMap((p) => (p?.variants || []).filter((v) => v?.sku).map((v) => [v.sku, { ...tracking(p), ...tracking(v) }])));
+  const extra = catalog
+    .filter((p) => p?.sku && p.status !== 'archived' && !seen.has(p.sku) && seen.add(p.sku))
+    .map((p) => ({ id: p.sku, sku: p.sku, name: p.name || p.sku, ...(p.barcode ? { upc: String(p.barcode) } : {}), ...(variantTracking.get(p.sku) || {}), catalog_source: 'commerce_products' }));
+  return [...legacy, ...extra];
+}
+
+export async function loadWarehouseProducts(sql) {
+  const rows = await sql`SELECT tbl, data FROM um_rows WHERE tbl IN ('products','commerce_products') AND deleted=false`;
+  return mergeWarehouseProducts(rows.filter((r) => r.tbl === 'products').map((r) => r.data), rows.filter((r) => r.tbl === 'commerce_products').map((r) => r.data));
+}
 
 function wmsClient() {
   const url = process.env.DATABASE_URL;

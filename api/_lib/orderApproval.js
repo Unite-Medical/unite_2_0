@@ -6,8 +6,14 @@ const emailOf=(actor)=>String(actor?.email||'').trim().toLowerCase();
 // Staff-entered orders wait for one of these people. ORDER_APPROVER_EMAILS adds more (comma-separated).
 export function orderApproverEmails(env=process.env){return new Set([DAMON_APPROVER_EMAIL,...String(env.ORDER_APPROVER_EMAILS||'').split(',')].map(e=>e.trim().toLowerCase()).filter(Boolean));}
 export function isOrderApprover(actor,env=process.env){return ['admin','finance'].includes(actor?.role)&&orderApproverEmails(env).has(emailOf(actor));}
+// Postgres jsonb stores object keys shortest-first, then bytewise, so nested objects (tax_basis,
+// ship_from, shipping_package) come back reordered. Hash them in that order so a stored order still matches.
+const jsonbKeyOrder=(a,b)=>Buffer.byteLength(a)-Buffer.byteLength(b)||Buffer.compare(Buffer.from(a),Buffer.from(b));
+const jsonbOrdered=(value)=>Array.isArray(value)?value.map(jsonbOrdered):value&&typeof value==='object'
+  ?Object.fromEntries(Object.keys(value).sort(jsonbKeyOrder).map((k)=>[k,jsonbOrdered(value[k])])):value;
+const nestedJsonbOrdered=(fields)=>Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,jsonbOrdered(v)]));
 export function orderApprovalFingerprint(order) {
-  return crypto.createHash('sha256').update(JSON.stringify({id:order.id,customer_id:order.customer_id,total:Number(order.total),subtotal:Number(order.subtotal||0),freight:Number(order.freight||order.shipping_cost||0),tax:Number(order.tax||0),po_number:order.po_number,ship_to_address_id:order.ship_to_address_id,request_hash:order.request_hash||null,payment_method:order.payment_method,ship_from:order.ship_from,shipping_package:order.shipping_package,tax_basis:order.tax_basis,commercial_revision:Number(order.commercial_revision||0)})).digest('hex');
+  return crypto.createHash('sha256').update(JSON.stringify(nestedJsonbOrdered({id:order.id,customer_id:order.customer_id,total:Number(order.total),subtotal:Number(order.subtotal||0),freight:Number(order.freight||order.shipping_cost||0),tax:Number(order.tax||0),po_number:order.po_number,ship_to_address_id:order.ship_to_address_id,request_hash:order.request_hash||null,payment_method:order.payment_method,ship_from:order.ship_from,shipping_package:order.shipping_package,tax_basis:order.tax_basis,commercial_revision:Number(order.commercial_revision||0)}))).digest('hex');
 }
 export function orderApprovalGate(order) {
   if (!order) return {ok:false,reason:'order_not_found'};
@@ -15,8 +21,29 @@ export function orderApprovalGate(order) {
   if (order.approval?.status === 'pending') return {ok:false,reason:'order_approval_pending'};
   if (!(Number(order.total)>ORDER_APPROVAL_THRESHOLD)) return {ok:true};
   const approval=order.approval;
+  if (isInStockAutoApproval(order)) return {ok:true};
   if (approval?.status!=='approved'||approval.approver_email!==DAMON_APPROVER_EMAIL||!approval.actor_id||!approval.reason||approval.fingerprint!==orderApprovalFingerprint(order)) return {ok:false,reason:'damon_approval_required'};
   return {ok:true};
+}
+
+// Jacobe's orders skip Damon/Ashley when every line is in warehouse stock at submission, when he
+// splits off the missing stock into a supplier PO, or when the whole order is a supplier drop-ship.
+// The supplier PO itself still needs Damon or Ashley.
+export const IN_STOCK_APPROVAL_POLICY='jacobe_in_stock';
+export const SPLIT_APPROVAL_POLICY='jacobe_split_shortage';
+export const SUPPLIER_PO_APPROVAL_POLICY='jacobe_supplier_po';
+const AUTO_APPROVAL_POLICIES=[IN_STOCK_APPROVAL_POLICY,SPLIT_APPROVAL_POLICY,SUPPLIER_PO_APPROVAL_POLICY];
+export function isInStockAutoApproval(order) {
+  const approval=order?.approval;
+  return order?.order_source==='admin'&&approval?.status==='approved'&&AUTO_APPROVAL_POLICIES.includes(approval.policy)
+    &&approval.approver_email===JACOBE_EMAIL&&String(approval.requested_by||'').trim().toLowerCase()===JACOBE_EMAIL
+    &&Boolean(approval.actor_id)&&approval.fingerprint===orderApprovalFingerprint(order);
+}
+export function planInStockAutoApproval(order,actor,{reason,policy=IN_STOCK_APPROVAL_POLICY,now=new Date()}={}) {
+  if(!AUTO_APPROVAL_POLICIES.includes(policy))throw new Error('Unknown approval policy.');
+  const at=now.toISOString();
+  return {requested_by:emailOf(actor)||null,requested_by_name:actor?.name||null,requested_at:at,status:'approved',policy,actor_id:actor?.user_id||null,
+    approver_email:emailOf(actor),approver_name:actor?.name||null,reason:reason||'Every item is in warehouse stock.',fingerprint:orderApprovalFingerprint(order),decided_at:at};
 }
 
 export function isDamonApprovedJacobeNet30(order) {
@@ -24,7 +51,7 @@ export function isDamonApprovedJacobeNet30(order) {
     && order.payment_method === 'net30'
     && String(order.approval?.requested_by || '').trim().toLowerCase() === JACOBE_EMAIL
     && order.approval.status === 'approved'
-    && order.approval.approver_email === DAMON_APPROVER_EMAIL;
+    && (order.approval.approver_email === DAMON_APPROVER_EMAIL || isInStockAutoApproval(order));
 }
 
 export function planOrderApproval({order,actor,action,reason,now=new Date(),env=process.env}) {

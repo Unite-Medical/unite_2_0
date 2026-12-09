@@ -3,7 +3,7 @@ import {
   resolveSpatialBarcode,
   quantityFrom,
 } from "../../_lib/warehouseMobile.js";
-import { handleWmsRoute } from "../../_lib/wms.js";
+import { handleWmsRoute, loadWarehouseProducts } from "../../_lib/wms.js";
 import { planPickScan } from "../../_lib/pickScanning.js";
 import {
   buildBarcodeRegistry,
@@ -31,8 +31,7 @@ export default function handler(req, res) {
         sql`SELECT data FROM um_rows WHERE tbl='lots' AND deleted=false`,
         sql`SELECT data FROM um_rows WHERE tbl='scan_events' AND deleted=false AND data->>'order_id'=${orderId} AND data->>'kind'='pick_verify'`,
       ]);
-    const productRows =
-      await sql`SELECT data FROM um_rows WHERE tbl='products' AND deleted=false`;
+    const productRows = (await loadWarehouseProducts(sql)).map((data) => ({ data }));
     const variantRows =
       await sql`SELECT data FROM um_rows WHERE tbl='product_variants' AND deleted=false`;
     const containerRows =

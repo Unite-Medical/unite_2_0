@@ -44,6 +44,7 @@ export function createOrderApprovalHandler({
    ...(plan.wasPending?[
     tx`UPDATE um_rows SET data=data||${JSON.stringify({status:accountingStatus,updated_at:at})}::jsonb,updated_at=now() WHERE tbl='accounting_jobs' AND id=${'qbo-invoice-'+before.id} AND deleted=false AND data->>'status'='awaiting_approval' AND EXISTS (SELECT 1 FROM um_rows WHERE tbl='audit_log' AND id=${audit.id})`,
     tx`UPDATE um_rows SET data=data||${JSON.stringify({status:approved?'open':'void',accounting_status:accountingStatus})}::jsonb,updated_at=now() WHERE tbl='invoices' AND id=${'INV-'+before.id} AND deleted=false AND data->>'status'='awaiting_approval' AND EXISTS (SELECT 1 FROM um_rows WHERE tbl='audit_log' AND id=${audit.id})`,
+    ...(approved?[]:[tx`UPDATE um_rows SET data=data||${JSON.stringify({status:'cancelled',cancelled_at:at,cancelled_by:live.session.user_id,cancel_reason:'customer_order_rejected',updated_at:at})}::jsonb,updated_at=now() WHERE tbl='purchase_orders' AND deleted=false AND data->>'order_id'=${before.id} AND data->>'source'='drop_ship' AND data->>'status'='draft' AND EXISTS (SELECT 1 FROM um_rows WHERE tbl='audit_log' AND id=${audit.id})`]),
     tx`UPDATE um_rows SET data=data||jsonb_build_object('workflow_state',${approved?'waiting_payment':'cancelled'}::text,'accounting_status',${accountingStatus}::text,'events',COALESCE(data->'events','[]'::jsonb)||${JSON.stringify([event])}::jsonb),updated_at=now() WHERE tbl='commerce_orders' AND id=${String(before.commerce_order_id||'')} AND deleted=false AND EXISTS (SELECT 1 FROM um_rows WHERE tbl='audit_log' AND id=${audit.id})`,
    ]:[]),
   ]);
@@ -51,12 +52,13 @@ export function createOrderApprovalHandler({
   let warehouseRelease=null;
   let accounting=null;
   if(plan.wasPending&&approved){
-   if(isDamonApprovedJacobeNet30(plan.order)){
+   if(plan.order.fulfillment_mode==='vendor_drop_ship'&&!isDamonApprovedJacobeNet30(plan.order))warehouseRelease={status:'vendor_drop_ship'};
+   else if(isDamonApprovedJacobeNet30(plan.order)){
     try{
      const options={actorId:live.session.user_id,approvedStaffNet30:true};
      let release=await releaseOrder(sql,before.id,options);
      if(release.reason==='inventory_changed_retry')release=await releaseOrder(sql,before.id,options);
-     warehouseRelease=release.ok?{status:'released'}:{status:'needs_review',reason:release.reason};
+     warehouseRelease=release.ok?{status:release.vendor_drop_ship?'vendor_drop_ship':'released'}:{status:'needs_review',reason:release.reason};
     }catch{warehouseRelease={status:'needs_review',reason:'warehouse_release_unavailable'};}
    }
    try{accounting=await syncAccounting(sql,before.id);}catch{accounting={status:'retry_required'};}

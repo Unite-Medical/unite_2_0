@@ -16,10 +16,12 @@ import {
   inventorySnapshot,
   planMobileCount,
   planOpeningCount,
+  planStockRecord,
   countPostingWrites,
   safeMap,
   quantityFrom,
 } from "../_lib/warehouseMobile.js";
+import { loadWarehouseProducts } from "../_lib/wms.js";
 import receive from "./receive.js";
 import pickScan from "./picks/scan.js";
 import { isNotApplicable } from "../../src/lib/productTracking.js";
@@ -55,7 +57,7 @@ async function save(sql, writes, checks, session, action, requestId) {
     created_at: new Date().toISOString(),
     ref_id: requestId,
     changes: writes
-      .filter((w) => w.table === "warehouse_containers")
+      .filter((w) => w.table === "warehouse_containers" || (action === "stock_record" && w.table === "inventory"))
       .map((w) => ({
         table: w.table,
         id: w.data.id,
@@ -89,7 +91,7 @@ export default async function handler(req, res) {
     const session = live.session;
     if (req.method === "GET") {
       const data = Object.fromEntries(
-        await Promise.all(tables.map(async (t) => [t, await rows(sql, t)])),
+        await Promise.all(tables.map(async (t) => [t, t === "products" ? await loadWarehouseProducts(sql) : await rows(sql, t)])),
       );
       const orders = (await rows(sql, "orders")).filter((r) =>
         ["inventory_reserved", "ready_to_ship", "ready_for_pickup"].includes(
@@ -206,7 +208,7 @@ export default async function handler(req, res) {
         200,
         resolveSpatialBarcode(
           body.raw,
-          await rows(sql, "products"),
+          await loadWarehouseProducts(sql),
           await rows(sql, "product_variants"),
           await rows(sql, "warehouse_containers"),
           await rows(sql, "lots"),
@@ -247,7 +249,8 @@ export default async function handler(req, res) {
     if (action === "count" || action === "opening_count") {
       const inventory = await storedRow(sql, "inventory", body.inventory_id),
         lots = await rows(sql, "lots");
-      const product = (await rows(sql, "products")).find(
+      // Store SKUs get stock records when received, so they can be counted too.
+      const product = (await loadWarehouseProducts(sql)).find(
         (p) => p.sku === inventory?.sku,
       );
       const bin = await storedRow(sql, "bins", body.bin_id);
@@ -294,7 +297,7 @@ export default async function handler(req, res) {
       }
       checks.push(
         { table: "inventory", id: inventory.id, before: inventory },
-        { table: "products", id: product.id, before: product },
+        ...(product.catalog_source ? [] : [{ table: "products", id: product.id, before: product }]),
         ...(action === 'opening_count' ? openingBins.filter(b=>body.allocations.some(a=>a.bin_id===b.id)).map(b=>({table:'bins',id:b.id,before:b})) : [{ table: "bins", id: bin.id, before: bin }]),
         ...lots
           .filter(
@@ -326,7 +329,7 @@ export default async function handler(req, res) {
       if (!record) return failure(res, "count_not_found");
       const inventory = await storedRow(sql, "inventory", record.inventory_id),
         lots = await rows(sql, "lots"),
-        product = (await rows(sql, "products")).find(
+        product = (await loadWarehouseProducts(sql)).find(
           (p) => p.sku === record.sku,
         );
       if (!inventory || !product)
@@ -434,6 +437,21 @@ export default async function handler(req, res) {
         message:
           "Container recorded. Opening or registering packaging does not add stock.",
       };
+    } else if (action === "stock_record") {
+      const plan = planStockRecord({
+        body,
+        session,
+        inventory: await rows(sql, "inventory"),
+        products: await rows(sql, "products"),
+        warehouses: await rows(sql, "warehouses"),
+      });
+      if (!plan.ok)
+        return failure(res, plan.reason, plan.reason === "manager_access_required" ? 403 : 400);
+      writes.push({ table: "inventory", before: null, data: plan.record });
+      result = {
+        inventory_id: plan.record.id,
+        message: "Stock record started at 0. Submit the opening count for review to set the balance.",
+      };
     } else if (action === "map") {
       if (!manager(session))
         return failure(res, "manager_access_required", 403);
@@ -538,7 +556,7 @@ export default async function handler(req, res) {
           : "Count assigned.",
       };
     } else if (action === "receive") {
-      const products = await rows(sql, "products");
+      const products = await loadWarehouseProducts(sql);
       const product = [...products, ...catalogCaseVariants(products)].find(
           (p) => p.sku === body.sku,
         ),

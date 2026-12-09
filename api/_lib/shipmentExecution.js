@@ -27,9 +27,11 @@ export function shipmentExecutionGate(order,shipment,invoice){
   return {ok:true};
 }
 export function planShipmentExecution({order,items=[],invoice=null,record=null,reservations=[],inventory=[],lots=[],ownerLots=[],actor,input,now=new Date()}){
+  if(order?.fulfillment_mode==='vendor_drop_ship')return {ok:false,reason:'vendor_drop_ship'};
   if(!order?.id||!(order.shipment_plan?.length>1))return {ok:false,reason:'split_order_required'};
   if(Number(input.expected_revision)!==Number(order.shipping_plan_revision||0))return {ok:false,reason:'records_changed_refresh'};
   const shipment=order.shipment_plan.find(s=>s.id===input.shipment_id);if(!shipment)return {ok:false,reason:'shipment_not_found'};
+  if(shipment.supply?.destination==='customer')return {ok:false,reason:'supplier_ships_direct'};
   if(['cancelled','canceled','refunded','shipped','delivered','closed'].includes(order.status))return {ok:false,reason:'order_closed'};
   const allocated=new Map(),ordered=new Map();
   for(const item of items)ordered.set(item.sku,(ordered.get(item.sku)||0)+Number(item.qty));
