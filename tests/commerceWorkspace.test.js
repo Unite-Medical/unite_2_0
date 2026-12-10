@@ -32,3 +32,6 @@ test('printed invoice Bill to falls back to the invoice customer name before the
  assert.match(readFileSync('src/pages/InvoicePrint.jsx','utf8'),/org\?\.name \|\| invoice\.customer_name \|\| invoice\.customer_id/);
  assert.match(readFileSync('src/lib/documents.js','utf8'),/order\?\.customer_name \|\| invoice\.customer_name \|\| invoice\.customer_id/);
 });
+test('Show selected applies the same warehouse fulfillment as the orders list',()=>{
+ assert.match(readFileSync('api/admin/commerce-workspace.js','utf8'),/list_selected[^\n]*withShipmentFulfillment\(sql,data\.rows\)/);
+});
