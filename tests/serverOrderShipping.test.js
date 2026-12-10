@@ -106,6 +106,12 @@ test('staff order label uses the warehouse-entered box, then the approved carton
 
   assert.equal(warehouseShipping(staff, items, [], env, { storeProducts: store }).box_source, 'saved_box');
   assert.equal(warehouseShipping(staff, items, carton, env, { storeProducts: store }).shipping_package.weight.value, 22);
+  const twin = [...store, { id: 'p2', sku: 'A', shipping_packages: [{ quantity: 100, weight_lb: 9, length_in: 9, width_in: 9, height_in: 9 }] }];
+  assert.equal(savedBox(items, twin), null, 'a SKU on two catalog rows is not guessed');
+  assert.equal(savedBox([{ ...items[0], product_id: 'p2' }], twin).weight_lb, 9);
+  const asShown = { box: enteredBox({ weight_lb: 20, length_in: 20, width_in: 15, height_in: 10 }).box, storeProducts: store };
+  assert.equal(warehouseShipping(staff, items, [], {}, asShown).box_source, 'saved_box', 'an unchanged prefilled box keeps its source');
+  assert.equal(warehouseShipping({ ...staff, shipping_selection: { kind: 'pickup' } }, items, [], {}, asShown).shipping_package, undefined, 'pickup never gets a typed or saved box');
   const typed = warehouseShipping(staff, items, carton, env, { box: enteredBox({ weight_lb: '31.456', length_in: 21, width_in: 16, height_in: 11 }).box, storeProducts: store });
   assert.equal(typed.box_source, 'warehouse_entry');
   assert.deepEqual(typed.shipping_package, { weight: { value: 31.46, units: 'pounds' }, dimensions: { length: 21, width: 16, height: 11, units: 'inches' } });

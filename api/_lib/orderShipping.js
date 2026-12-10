@@ -130,7 +130,9 @@ export function enteredBox(input) {
 export function savedBox(items = [], storeProducts = []) {
   if (items.length !== 1) return null;
   const qty = Number(items[0].qty ?? items[0].quantity);
-  const packs = (storeProducts.find((p) => p.sku === items[0].sku)?.shipping_packages || [])
+  // The line's own catalog row; a SKU shared by several rows is never guessed.
+  const rows = storeProducts.filter((p) => (items[0].product_id ? p.id === items[0].product_id : p.sku === items[0].sku));
+  const packs = ((rows.length === 1 ? rows[0].shipping_packages : null) || [])
     .filter((p) => p?.approved !== false && Number(p.quantity) >= 1 && enteredBox(p).ok)
     .sort((a, b) => Number(b.quantity) - Number(a.quantity));
   const exact = packs.find((p) => Number(p.quantity) === qty), big = packs[0];
@@ -143,11 +145,16 @@ export function warehouseShipping(order, items = [], products = [], env = proces
   if (!order || order.fulfillment_mode || (order.shipping_package && validShippingOrigin(order.ship_from))) return null;
   let pack = null, source = null;
   if (!order.shipping_package) {
-    const carton = box ? null : shippingPackage(items.map((i) => ({ sku: i.sku, qty: Number(i.qty) })), products);
-    const saved = box || carton?.ok ? null : savedBox(items, storeProducts);
-    if (box) { pack = packageOf(box); source = 'warehouse_entry'; }
-    else if (carton.ok) { pack = { weight: carton.weight, dimensions: carton.dimensions }; source = 'approved_carton'; }
+    const carton = shippingPackage(items.map((i) => ({ sku: i.sku, qty: Number(i.qty) })), products);
+    // Customer pickup buys no postage from a typed or saved box.
+    const pickup = order.shipping_selection?.kind === 'pickup';
+    const saved = carton?.ok || pickup ? null : savedBox(items, storeProducts);
+    const typed = box && !pickup ? packageOf(box) : null;
+    const same = (p) => JSON.stringify([p.weight.value, p.dimensions.length, p.dimensions.width, p.dimensions.height]) === JSON.stringify([typed.weight.value, typed.dimensions.length, typed.dimensions.width, typed.dimensions.height]);
+    if (carton?.ok) { pack = { weight: carton.weight, dimensions: carton.dimensions }; source = 'approved_carton'; }
     else if (saved) { pack = packageOf(saved); source = 'saved_box'; }
+    // A prefilled box confirmed unchanged keeps its real source.
+    if (typed && !(pack && same(pack))) { pack = typed; source = 'warehouse_entry'; }
   }
   return {
     ...(pack ? { shipping_package: pack, box_source: source } : {}),
@@ -167,7 +174,7 @@ export async function createOrderLabel(sql, orderId, { actorId = 'system', fetch
   const address = order?.ship_to_address_id ? await getRow(sql, 'addresses', order.ship_to_address_id) : null;
   const entered = boxInput && needsShipping && !order.shipping_package ? enteredBox(boxInput) : null;
   if (entered && !entered.ok) return entered;
-  const storeProducts = needsShipping && !entered ? (await sql`SELECT data FROM um_rows WHERE tbl='commerce_products' AND deleted=false AND data->>'sku' = ANY(${items.map((i) => String(i.sku))})`).map((r) => r.data) : [];
+  const storeProducts = needsShipping ? (await sql`SELECT data FROM um_rows WHERE tbl='commerce_products' AND deleted=false AND data->>'sku' = ANY(${items.map((i) => String(i.sku))})`).map((r) => r.data) : [];
   const fallback = needsShipping ? warehouseShipping(order, items, products, process.env, { box: entered?.box, storeProducts }) : null;
   const request = buildLabelRequest({ order, address, items, fallback });
   if (!request.ok) return request;
@@ -258,7 +265,7 @@ export function readyToShipOrders({ orders = [], items = [], addresses = [], shi
         carrier: o.carrier || null, tracking_number: o.tracking_number || null, label_created_at: o.label_created_at || null,
         service: shp.service || null, label_cost: shp.label_cost ?? null, total: Number(o.total) || 0,
         // box_entry: the warehouse may type the packed box; box is the saved default, when there is one.
-        box_entry: o.status === 'inventory_reserved' && !o.shipping_package,
+        box_entry: o.status === 'inventory_reserved' && !o.shipping_package && o.shipping_selection?.kind !== 'pickup',
         box: pack ? { weight_lb: pack.weight.value, length_in: pack.dimensions.length, width_in: pack.dimensions.width, height_in: pack.dimensions.height } : null,
         ship_to: { name: a.recipient || a.company || '', city: a.city || '', state: a.state || a.province || '', zip: a.zip || '' },
         items: items.filter((i) => i.order_id === o.id && !i.removed).map((i) => ({ sku: i.sku, name: i.name, qty: Number(i.qty ?? i.quantity) || 0 })),
