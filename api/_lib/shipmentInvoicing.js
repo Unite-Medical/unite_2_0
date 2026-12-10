@@ -103,7 +103,7 @@ export function shipmentBillingOrder(order, items, job) {
   return {...item, qty: l.qty, quantity: l.qty, ext_price: round(l.qty * Number(item.unit_price))};
  });
  return {
-  order: {...order, freight: job.freight, tax: job.tax, total: job.total, placed_at: job.shipped_at, invoice_note: 'Unite order ' + order.id + ' · ' + job.shipment_label},
+  order: {...order, freight: job.freight, tax: job.tax, total: job.total, placed_at: job.shipped_at, terms_start: order.po_date || String(order.placed_at || order.created_at || '').slice(0, 10), invoice_note: 'Unite order ' + order.id + ' · ' + job.shipment_label},
   items: billed,
  };
 }

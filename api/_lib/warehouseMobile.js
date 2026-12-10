@@ -99,6 +99,7 @@ export function mobileProduct(p) {
     pack_verified:
       Boolean(casePack) || p.pack_verified === true || p.pack_conversion_verified === true,
     policy: trackingPolicyForProduct(p),
+    ...(p.catalog_source === 'commerce_products' ? { catalog_only: true } : {}),
   };
 }
 export function catalogCaseVariants(products) {
@@ -377,7 +378,7 @@ export function countPostingWrites(record, inventory, lots, session, product) {
     ok: true,
     writes,
     checks: [
-      { table: "products", id: product.id, before: product },
+      ...(product.catalog_source ? [] : [{ table: "products", id: product.id, before: product }]),
       ...lots
         .filter(
           (l) =>

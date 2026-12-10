@@ -48,7 +48,7 @@ test('reservation mismatches and uncertain carrier outcomes require reconciliati
 });
 test('unpaid invoice correction keeps prior totals and invalidates customer approval',()=>{
  const s=fixture();apply(s,run(s,'prepare_invoice',ashley,{tax:1.5},'later'),'later');apply(s,run(s,'approve_invoice',jacobe,{},'later'),'later');
- assert.equal(run(s,'correct_invoice',damon,{carrier_cost:30,tax:2},'later').reason,'shipment_recovery_authority_required');
+ assert.equal(run(s,'correct_invoice',jacobe,{carrier_cost:30,tax:2},'later').reason,'shipment_recovery_authority_required');
  apply(s,run(s,'correct_invoice',ashley,{carrier_cost:30,tax:2},'later'),'later');const bill=s.invoices.later;assert.equal(bill.amount,38);assert.equal(bill.revisions[0].amount,25.5);assert.equal(bill.customer_approval,null);assert.equal(s.order.paid_amount,100);
  assert.equal(shipmentExecutionGate(s.order,s.order.shipment_plan[1],bill).reason,'customer_freight_approval_required');
  assert.equal(planInvoicePayment({invoice:bill,order:s.order,input:{provider:'off_platform',payment_reference:'x',method:'ach',amount:38},actorId:'a'}).reason,'customer_freight_approval_required');

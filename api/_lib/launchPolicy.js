@@ -1,11 +1,16 @@
 // September 16, 2026 handoff. Existing migrated agreements are preserved.
 export const DAMON_EMAIL = 'damon@unitemedical.net';
 export const JACOBE_EMAIL = 'jacobe@unitemedical.net';
+// Approvals recorded by either of these count as Jacobe's.
+export const JACOBE_AUTHORITY_EMAILS = [JACOBE_EMAIL, DAMON_EMAIL];
 export const NEW_PRICE_MARGIN = 0.35;
 export const emailOf = actor => String(actor?.email || '').trim().toLowerCase();
 export const isDamon = actor => actor?.role === 'admin' && emailOf(actor) === DAMON_EMAIL;
-export const isJacobe = actor => ['admin','sales','sales_manager'].includes(actor?.role) && emailOf(actor) === JACOBE_EMAIL;
-export const isAshley = actor => ['admin','finance'].includes(actor?.role) && Boolean(process.env.UNITE_ASHLEY_EMAIL) && emailOf(actor) === process.env.UNITE_ASHLEY_EMAIL.toLowerCase();
+export const isJacobe = actor => isDamon(actor) || (['admin','sales','sales_manager'].includes(actor?.role) && emailOf(actor) === JACOBE_EMAIL);
+// Ashley herself. Use for the review half of a two-person control that Damon approves.
+export const isAshleyOnly = actor => ['admin','finance'].includes(actor?.role) && Boolean(process.env.UNITE_ASHLEY_EMAIL) && emailOf(actor) === process.env.UNITE_ASHLEY_EMAIL.toLowerCase();
+// Damon can do everything Jacobe and Ashley can.
+export const isAshley = actor => isDamon(actor) || isAshleyOnly(actor);
 export function ordinaryParcelCharge(carrierCost, { laterShipment = false, arrangement = null } = {}) {
   const cost=Number(carrierCost);
   if(carrierCost==null||!Number.isFinite(cost)||cost<0)return {ok:false,reason:'carrier_cost_pending'};
