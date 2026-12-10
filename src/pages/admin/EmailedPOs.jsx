@@ -67,6 +67,7 @@ export function EmailedPOs() {
             <div className="flex flex-wrap gap-2">
               {r.draft_id && !['dismissed'].includes(r.status) && <Link className="inline-flex min-h-10 items-center rounded-lg bg-brand px-4 font-semibold text-white no-underline" to={`${base}/new?draft=${r.draft_id}`}>Review draft</Link>}
               {['duplicate', 'needs_review'].includes(r.status) && r.flags?.every(f => f.code !== 'draft_failed') && <Button disabled={Boolean(busy)} onClick={() => act({action: 'create_draft', id: r.id}, 'Draft created.')}>Create draft anyway</Button>}
+              {r.status === 'failed' && <Button disabled={Boolean(busy)} onClick={() => act({action: 'retry', id: r.id}, x => x.status === 'failed' ? 'Unite still couldn’t read this email.' : x.status === 'not_found' ? 'Queued to be read again. If it doesn’t update, press “Check inbox now”; if it still doesn’t, forward the email again.' : 'Email read.')}>{busy === 'retry' + r.id ? 'Trying…' : 'Try again'}</Button>}
               {r.status !== 'dismissed' && <Button variant="ghost" disabled={Boolean(busy)} onClick={() => { const reason = window.prompt('Why dismiss this email? Any unsubmitted draft from it is removed.', r.status === 'duplicate' ? 'Duplicate PO' : 'Not an order'); if (reason !== null) act({action: 'dismiss', id: r.id, reason}, 'Dismissed.'); }}>Dismiss</Button>}
             </div>
           </div>

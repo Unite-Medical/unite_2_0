@@ -70,6 +70,15 @@ export function createPoIntakeHandler({getSql = () => process.env.DATABASE_URL ?
         await audit('po_intake.dismissed', {reason});
         return sendJson(res, 200, {ok: true});
       }
+      if (body.action === 'retry') {
+        if (row.status !== 'failed') return sendJson(res, 409, {error: 'Only an email Unite couldn’t read can be tried again.'});
+        await sql`UPDATE um_rows SET data=data||${JSON.stringify({attempts: 0, retry_requested_by: live.session.email || live.session.user_id, retry_requested_at: at})}::jsonb,updated_at=now() WHERE tbl='po_intake' AND id=${row.id} AND data->>'status'='failed'`;
+        await audit('po_intake.retry_requested', {previous_error: String(row.error || '').slice(0, 120)});
+        const result = await poll(sql, {limit: 3, budgetMs: 150000});
+        if (!result.ok) return sendJson(res, 409, {error: result.reason === 'not_connected' ? 'Connect the po-intake@ mailbox first.' : 'Gmail is unavailable right now. Try again shortly.'});
+        const outcome = result.processed.find(p => p.id === row.id);
+        return sendJson(res, 200, {ok: true, status: outcome?.status || 'not_found'});
+      }
       if (body.action === 'create_draft') {
         if (!['duplicate', 'needs_review'].includes(row.status) || !row.extraction) return sendJson(res, 409, {error: 'A draft can’t be created for this email.'});
         const customer = row.customer_id ? (await sql`SELECT data FROM um_rows WHERE tbl='commerce_customers' AND id=${row.customer_id} AND deleted=false`)[0]?.data : null;

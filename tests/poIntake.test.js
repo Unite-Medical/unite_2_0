@@ -329,3 +329,24 @@ test('PO reading retries a rate-limited model and names the reason when it gives
   await assert.rejects(extractPurchaseOrder({ parsed, files: [], env: { OPENAI_API_KEY: 'k' }, retryDelayMs: 0, fetchImpl: async () => { calls++; return limited('insufficient_quota'); } }), /po_extraction_failed_429_insufficient_quota/);
   assert.equal(calls, 1);
 });
+
+test('Try again resets a failed email so it is read once more, and refuses anything that did not fail', async () => {
+  const {createPoIntakeHandler} = await import('../api/admin/po-intake.js');
+  const run = async (row, processed) => {
+    const writes = [], polls = [];
+    const sql = async (strings, ...values) => { const text = strings.join('?'); if (text.startsWith('SELECT p.data')) return [{data: row, draft_customer: null}]; writes.push({text, values}); return []; };
+    const handler = createPoIntakeHandler({getSql: () => sql, authorize: async () => ({ok: true, session: {user_id: 'u1', email: 'staff@unite.test', role: 'admin'}}), scopeFor: async () => null, poll: async (_sql, options) => { polls.push(options); return {ok: true, processed, remaining: 0}; }});
+    const res = {setHeader() {}, end(value) { this.body = JSON.parse(value); }};
+    await handler({method: 'POST', query: {}, headers: {origin: 'https://unite.test', host: 'unite.test'}, body: Buffer.from(JSON.stringify({action: 'retry', id: row.id}))}, res);
+    return {res, writes, polls};
+  };
+  const failed = {id: 'gmail-m1', status: 'failed', attempts: 12, error: 'po_extraction_failed_429_credit_balance_exhausted'};
+  const ok = await run(failed, [{id: 'gmail-m1', status: 'draft_created'}]);
+  assert.equal(ok.res.statusCode, 200); assert.equal(ok.res.body.status, 'draft_created'); assert.equal(ok.polls.length, 1);
+  const reset = ok.writes.find(w => w.text.includes("tbl='po_intake'"));
+  assert.match(reset.text, /data->>'status'='failed'/); assert.equal(JSON.parse(reset.values[0]).attempts, 0);
+  assert.ok(ok.writes.some(w => w.text.includes('audit_log') && w.values[1].includes('po_intake.retry_requested')));
+  assert.equal((await run(failed, [])).res.body.status, 'not_found');
+  const refused = await run({...failed, status: 'draft_created'}, []);
+  assert.equal(refused.res.statusCode, 409); assert.equal(refused.writes.length, 0); assert.equal(refused.polls.length, 0);
+});
