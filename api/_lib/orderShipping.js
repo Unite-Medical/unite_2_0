@@ -93,7 +93,20 @@ async function upsert(sql, table, row) {
     ON CONFLICT (tbl,id) DO UPDATE SET data=EXCLUDED.data,deleted=false,updated_at=now()`;
 }
 
+// Staging only: SHIPSTATION_TEST_LABELS=1 returns a made-up label instead of buying one, so shipping can be
+// tested against the live ShipStation account without postage. Never honoured on the production site.
+export function testLabelsEnabled(env = process.env) {
+  if (env.SHIPSTATION_TEST_LABELS !== '1') return false;
+  return !(env.VERCEL_ENV === 'production' && !String(env.VERCEL_PROJECT_PRODUCTION_URL || '').toLowerCase().startsWith('staging.'));
+}
+const TEST_LABEL_PDF = Buffer.from('%PDF-1.1\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 288 432]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n').toString('base64');
+export function testLabel(body) {
+  const ref = crypto.createHash('sha256').update(JSON.stringify(body || {})).digest('hex').slice(0, 16).toUpperCase();
+  return { shipmentId: 'TEST-' + ref, trackingNumber: 'TEST' + ref, labelData: TEST_LABEL_PDF, shipmentCost: 0 };
+}
+
 async function shipstationLabel(body, { fetchImpl = fetch } = {}) {
+  if (testLabelsEnabled()) return { ok: true, provider: testLabel(body) };
   const key = process.env.SHIPSTATION_API_KEY;
   const secret = process.env.SHIPSTATION_API_SECRET;
   if (!key || !secret) return { ok: false, reason: 'shipstation_not_configured' };

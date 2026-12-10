@@ -5,7 +5,7 @@ function reviewed(order){return {...order,finance_release:{actor_id:'ashley',act
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildLabelRequest, applyLabelEvidence, warehouseShipping } from '../api/_lib/orderShipping.js';
+import { buildLabelRequest, applyLabelEvidence, warehouseShipping, testLabelsEnabled, testLabel } from '../api/_lib/orderShipping.js';
 
 const order = reviewed({
   ship_from:{street1:'1 Test Warehouse',city:'Atlanta',state:'GA',postalCode:'30303',country:'US'},
@@ -89,4 +89,22 @@ test('ready-to-ship list: released parcel orders only, with ship-to and lines', 
   });
   assert.equal(labelled.service, 'ups_ground');
   assert.equal(labelled.label_cost, 9.5);
+});
+
+test('staging test labels are off by default, never honoured on the production site, and satisfy label evidence without postage', () => {
+  assert.equal(testLabelsEnabled({}), false);
+  assert.equal(testLabelsEnabled({ SHIPSTATION_TEST_LABELS: '1', VERCEL_ENV: 'production', VERCEL_PROJECT_PRODUCTION_URL: 'www.unitemedical.net' }), false);
+  assert.equal(testLabelsEnabled({ SHIPSTATION_TEST_LABELS: '1', VERCEL_ENV: 'production' }), false);
+  assert.equal(testLabelsEnabled({ SHIPSTATION_TEST_LABELS: 'true', VERCEL_ENV: 'preview' }), false);
+  assert.equal(testLabelsEnabled({ SHIPSTATION_TEST_LABELS: '1', VERCEL_ENV: 'production', VERCEL_PROJECT_PRODUCTION_URL: 'staging.unitemedical.net' }), true);
+  assert.equal(testLabelsEnabled({ SHIPSTATION_TEST_LABELS: '1', VERCEL_ENV: 'preview' }), true);
+  const request = buildLabelRequest({ order, address, items });
+  const provider = testLabel(request.body);
+  assert.match(provider.trackingNumber, /^TEST[0-9A-F]{16}$/);
+  assert.equal(provider.shipmentCost, 0);
+  assert.deepEqual(testLabel(request.body), provider);
+  const applied = applyLabelEvidence({ order, request, provider });
+  assert.equal(applied.ok, true);
+  assert.equal(applied.order.status, 'ready_to_ship');
+  assert.ok(Buffer.from(applied.shipment.label_data_base64, 'base64').toString().startsWith('%PDF'));
 });
