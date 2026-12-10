@@ -152,3 +152,8 @@ test('review drafts do not bypass authority, margin or malformed-price checks',(
  for(const value of [0,-1,'',null,'abc',Infinity])assert.throws(()=>draft({lines:[{...input.lines[0],manual_price:true,unit_price:value}]},{allowPricingReview:true}));
  assert.equal(draft({lines:[{...input.lines[0],manual_price:true,unit_price:'75.25'}]}).subtotal,150.5);
 });
+
+test('the customer PO date is kept only as a calendar date', () => {
+  assert.equal(draft({po_date: '2026-12-01'}).po_date, '2026-12-01');
+  assert.equal(draft({po_date: 'Dec 1'}).po_date, '');
+});
