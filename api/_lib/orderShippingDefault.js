@@ -8,11 +8,12 @@ export function latestOrderShippingAddress(orders,customerId){
  if(!order)return null;
  return {order_id:order.id,order_number:order.number||'',ordered_at:order.placed_at||order.created_at,address:Object.fromEntries(fields.map(key=>[key,String(order.shipping_address[key]||'').trim()]))};
 }
+const usableBillingAddress=address=>Boolean(address&&[address.address1,address.city,address.zip,address.country].every(value=>typeof value==='string'&&value.trim()));
 const placed=(order,customerId)=>order.customer_id===customerId&&order.draft!==true&&(order.historical===true||order.draft===false||order.operational_order_id)&&!order.cancelled_at&&!order.canceled_at&&!['cancelled','canceled','voided'].includes(order.status)&&!['cancelled','canceled','voided'].includes(order.workflow_state);
 export const addressKey=address=>fields.map(key=>String(address?.[key]||'').trim().toLowerCase()).join('|');
 export function priorBillingAddresses(orders,customerId,limit=20){
  const seen=new Set();
- return orders.filter(order=>placed(order,customerId)&&usableShippingAddress(order.billing_address)).map(order=>({order,time:Date.parse(order.placed_at||order.created_at)})).filter(row=>Number.isFinite(row.time)).sort((a,b)=>b.time-a.time||String(a.order.id).localeCompare(String(b.order.id)))
+ return orders.filter(order=>placed(order,customerId)&&usableBillingAddress(order.billing_address)).map(order=>({order,time:Date.parse(order.placed_at||order.created_at)})).filter(row=>Number.isFinite(row.time)).sort((a,b)=>b.time-a.time||String(a.order.id).localeCompare(String(b.order.id)))
   .map(({order})=>({order_number:order.number||'',ordered_at:order.placed_at||order.created_at,address:Object.fromEntries(fields.map(key=>[key,String(order.billing_address[key]||'').trim()]))}))
   .filter(row=>!seen.has(addressKey(row.address))&&seen.add(addressKey(row.address))).slice(0,limit);
 }

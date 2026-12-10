@@ -29,7 +29,8 @@ test('prior billing addresses: placed orders only, newest first, duplicates coll
  const rows=[order('a','2026-01-01',{number:'1001',billing_address:bill()}),order('b','2026-03-01',{number:'1002',billing_address:bill({address1:' 9 LEDGER way '})}),order('c','2026-02-01',{number:'1003',billing_address:bill({address1:'77 Other St'})}),order('d','2026-04-01',{draft:true,billing_address:bill({address1:'draft only'})}),order('e','2026-04-01',{status:'cancelled',billing_address:bill({address1:'cancelled only'})}),order('f','2026-04-01',{customer_id:'customer-b',billing_address:bill({address1:'someone else'})}),order('g','2026-04-01',{billing_address:{...bill(),zip:''}}),order('h','2026-04-01')];
  const result=priorBillingAddresses(rows,'customer-a');
  assert.deepEqual(result.map(r=>[r.order_number,r.address.address1]),[['1002','9 LEDGER way'],['1003','77 Other St']]);
- assert.equal(result[0].address.company,'Accounts Payable');assert.equal(priorBillingAddresses(rows,'missing').length,0);
+ assert.equal(result[0].address.company,'Accounts Payable');
+ assert.equal(priorBillingAddresses([order('n','2026-05-01',{billing_address:{address1:'4 Nameless Ct',city:'Test',zip:'10001',country:'US'}})],'customer-a')[0].address.address1,'4 Nameless Ct');assert.equal(priorBillingAddresses(rows,'missing').length,0);
 });
 test('billing read is parameterized to the selected customer',async()=>{
  let query,values;
