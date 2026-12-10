@@ -21,7 +21,8 @@ export function createInvoiceReviewHandler({getSql = () => process.env.DATABASE_
       if (!origin || new URL(origin).host !== (req.headers['x-forwarded-host'] || req.headers.host)) return sendJson(res, 403, {error: 'Use Finance to send invoices.'});
       if (!canSend) return sendJson(res, 403, {error: 'Only Damon or Ashley can send customer invoices.'});
       const body = JSON.parse((await readRawBody(req)).toString('utf8') || '{}');
-      const ids = [...new Set((Array.isArray(body.job_ids) ? body.job_ids : []).map(String))].slice(0, 25);
+      const ids = [...new Set((Array.isArray(body.job_ids) ? body.job_ids : []).map(String))];
+      if (ids.length > 25) return sendJson(res, 400, {error: 'Send at most 25 invoices at a time.'});
       if (!ids.length) return sendJson(res, 400, {error: 'Choose at least one invoice.'});
       const results = [];
       for (const id of ids) results.push(await release(sql, id, live.session));
