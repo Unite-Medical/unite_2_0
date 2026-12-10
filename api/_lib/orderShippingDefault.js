@@ -10,7 +10,7 @@ export function latestOrderShippingAddress(orders,customerId){
 }
 const usableBillingAddress=address=>Boolean(address&&[address.address1,address.city,address.zip,address.country].every(value=>typeof value==='string'&&value.trim()));
 const placed=(order,customerId)=>order.customer_id===customerId&&order.draft!==true&&(order.historical===true||order.draft===false||order.operational_order_id)&&!order.cancelled_at&&!order.canceled_at&&!['cancelled','canceled','voided'].includes(order.status)&&!['cancelled','canceled','voided'].includes(order.workflow_state);
-export const addressKey=address=>fields.map(key=>String(address?.[key]||'').trim().toLowerCase()).join('|');
+export const addressKey=address=>fields.map(key=>String(address?.[key]||'').trim().replace(/\s+/g,' ').toLowerCase()).join('|');
 export function priorBillingAddresses(orders,customerId,limit=20){
  const seen=new Set();
  return orders.filter(order=>placed(order,customerId)&&usableBillingAddress(order.billing_address)).map(order=>({order,time:Date.parse(order.placed_at||order.created_at)})).filter(row=>Number.isFinite(row.time)).sort((a,b)=>b.time-a.time||String(a.order.id).localeCompare(String(b.order.id)))

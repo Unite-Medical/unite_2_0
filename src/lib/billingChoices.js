@@ -1,5 +1,5 @@
 const fields=['recipient','company','address1','address2','city','province','zip','country','phone'];
-const choiceKey=a=>fields.map(k=>String(a?.[k]||'').trim().toLowerCase()).join('|');
+const choiceKey=a=>fields.map(k=>String(a?.[k]||'').trim().replace(/\s+/g,' ').toLowerCase()).join('|');
 // Saved customer addresses first, then billing addresses from earlier orders, without repeats.
 export function billingChoices({saved=[],prior=[]}){
  const seen=new Set(),out=[];
