@@ -94,10 +94,10 @@ async function upsert(sql, table, row) {
 }
 
 // Staging only: SHIPSTATION_TEST_LABELS=1 returns a made-up label instead of buying one, so shipping can be
-// tested against the live ShipStation account without postage. Never honoured on the production site.
+// tested against the live ShipStation account without postage. Only honoured on the staging Vercel project, so production, its previews and local runs still buy a real label.
 export function testLabelsEnabled(env = process.env) {
   if (env.SHIPSTATION_TEST_LABELS !== '1') return false;
-  return !(env.VERCEL_ENV === 'production' && !String(env.VERCEL_PROJECT_PRODUCTION_URL || '').toLowerCase().startsWith('staging.'));
+  return String(env.VERCEL_PROJECT_PRODUCTION_URL || '').toLowerCase().startsWith('staging.');
 }
 const TEST_LABEL_PDF = Buffer.from('%PDF-1.1\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 288 432]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n').toString('base64');
 export function testLabel(body) {

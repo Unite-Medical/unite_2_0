@@ -91,13 +91,15 @@ test('ready-to-ship list: released parcel orders only, with ship-to and lines', 
   assert.equal(labelled.label_cost, 9.5);
 });
 
-test('staging test labels are off by default, never honoured on the production site, and satisfy label evidence without postage', () => {
+test('staging test labels are off by default, only honoured on the staging project, and satisfy label evidence without postage', () => {
   assert.equal(testLabelsEnabled({}), false);
   assert.equal(testLabelsEnabled({ SHIPSTATION_TEST_LABELS: '1', VERCEL_ENV: 'production', VERCEL_PROJECT_PRODUCTION_URL: 'www.unitemedical.net' }), false);
   assert.equal(testLabelsEnabled({ SHIPSTATION_TEST_LABELS: '1', VERCEL_ENV: 'production' }), false);
   assert.equal(testLabelsEnabled({ SHIPSTATION_TEST_LABELS: 'true', VERCEL_ENV: 'preview' }), false);
   assert.equal(testLabelsEnabled({ SHIPSTATION_TEST_LABELS: '1', VERCEL_ENV: 'production', VERCEL_PROJECT_PRODUCTION_URL: 'staging.unitemedical.net' }), true);
-  assert.equal(testLabelsEnabled({ SHIPSTATION_TEST_LABELS: '1', VERCEL_ENV: 'preview' }), true);
+  assert.equal(testLabelsEnabled({ SHIPSTATION_TEST_LABELS: '1', VERCEL_ENV: 'preview', VERCEL_PROJECT_PRODUCTION_URL: 'www.unitemedical.net' }), false);
+  assert.equal(testLabelsEnabled({ SHIPSTATION_TEST_LABELS: '1' }), false);
+  assert.equal(testLabelsEnabled({ SHIPSTATION_TEST_LABELS: '1', VERCEL_ENV: 'preview', VERCEL_PROJECT_PRODUCTION_URL: 'staging.unitemedical.net' }), true);
   const request = buildLabelRequest({ order, address, items });
   const provider = testLabel(request.body);
   assert.match(provider.trackingNumber, /^TEST[0-9A-F]{16}$/);
