@@ -48,6 +48,18 @@ export async function saveCommerce(sql,{kind,id,revision,patch,actor}){
  const table=COMMERCE_TABLES[kind];const result=await sql`UPDATE um_rows SET data=${JSON.stringify(next)}::jsonb,updated_at=now() WHERE tbl=${table} AND id=${id} AND deleted=false AND COALESCE((data->>'revision')::integer,0)=${Number(revision)} RETURNING id`;
  if(!result.length)throw new Error('This record changed. Refresh before saving.');return next;
 }
+// Warehouse shipments update the operational order only, so the store order's fulfillment is read from it.
+export function shipmentFulfillment(order,operationalStatus){
+ if(!order?.operational_order_id||!['','unfulfilled','partial'].includes(order.fulfillment_status||''))return order;
+ const status=operationalStatus==='shipped'?'fulfilled':operationalStatus==='partially_shipped'?'partial':'';
+ return status?{...order,fulfillment_status:status}:order;
+}
+export async function withShipmentFulfillment(sql,orders){
+ const ids=[...new Set(orders.map(o=>o?.operational_order_id).filter(Boolean))];if(!ids.length)return orders;
+ const rows=await sql`SELECT id,data->>'status' AS status FROM um_rows WHERE tbl='orders' AND deleted=false AND id=ANY(${ids}::text[])`;
+ const status=new Map(rows.map(r=>[r.id,r.status]));
+ return orders.map(o=>shipmentFulfillment(o,status.get(o?.operational_order_id)));
+}
 export async function searchCommerce(sql,q,category='all'){const kinds=category==='all'?Object.keys(COMMERCE_TABLES):[category];const results=await Promise.all(kinds.filter(k=>COMMERCE_TABLES[k]).map(async kind=>({kind,...await readCommerce(sql,{kind,q,limit:8})})));return results;}
 
 export function resolveSchedulePrice(product,quantity,schedules){
