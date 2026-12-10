@@ -1,6 +1,6 @@
 import {RECOVERY_ACTIONS,planShipmentRecovery} from './shipmentRecovery.js';
 import crypto from 'node:crypto';
-import {isAshley,isJacobe,isDamon,emailOf} from './launchPolicy.js';
+import {isAshley,isJacobe,isDamon,emailOf,JACOBE_AUTHORITY_EMAILS} from './launchPolicy.js';
 import {orderApprovalGate} from './orderApproval.js';
 import {paymentReleaseGate} from './financialDecisions.js';
 import {planPaidOrderRelease,planOrderHandoff} from './orderLifecycle.js';
@@ -21,7 +21,7 @@ export function shipmentExecutionGate(order,shipment,invoice){
   if(shipment.phase==='later'){
     if(shipment.charge?.waived&&shipment.charge.final_amount===0)return {ok:true};
     if(!invoice||invoice.id!==shipmentInvoiceId(order.id,shipment.id)||invoice.freight!==shipment.charge?.final_amount)return {ok:false,reason:'shipment_invoice_required'};
-    if(invoice.customer_approval?.fingerprint!==shipmentBillFingerprint(invoice)||invoice.customer_approval?.actor_email!=='jacobe@unitemedical.net')return {ok:false,reason:'customer_freight_approval_required'};
+    if(invoice.customer_approval?.fingerprint!==shipmentBillFingerprint(invoice)||!JACOBE_AUTHORITY_EMAILS.includes(invoice.customer_approval?.actor_email))return {ok:false,reason:'customer_freight_approval_required'};
     if(invoice.status!=='paid'||Number(invoice.balance)!==0||Number(invoice.paid_amount)<Number(invoice.amount))return {ok:false,reason:'later_freight_payment_pending'};
   }
   return {ok:true};

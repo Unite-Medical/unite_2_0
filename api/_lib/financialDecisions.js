@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { isAshley, isDamon, emailOf } from './launchPolicy.js';
+import { DAMON_EMAIL, isAshley, isAshleyOnly, isDamon, emailOf } from './launchPolicy.js';
 import { orderApprovalGate, orderApprovalFingerprint } from './orderApproval.js';
 
 const hash = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -18,7 +18,7 @@ export function paymentReleaseGate(order) {
   }
   if (order.payment_status !== 'paid') return {ok:true};
   const review = order.finance_release;
-  if (!review?.actor_id || !process.env.UNITE_ASHLEY_EMAIL || review.actor_email !== process.env.UNITE_ASHLEY_EMAIL.toLowerCase() || !review.reference || review.fingerprint !== financialFingerprint(order,'release')) return {ok:false,reason:'ashley_release_required'};
+  if (!review?.actor_id || ![DAMON_EMAIL,String(process.env.UNITE_ASHLEY_EMAIL||'').toLowerCase()].filter(Boolean).includes(review.actor_email) || !review.reference || review.fingerprint !== financialFingerprint(order,'release')) return {ok:false,reason:'ashley_release_required'};
   return {ok:true};
 }
 export function creditDecisionCurrent(order, decision) {
@@ -30,7 +30,7 @@ export function planFinancialDecision({target,decision=null,actor,input,now=new 
   if((decision?.kind||input.kind)==='write_off'&&['void','voided','cancelled','canceled','refunded','written_off','settled'].includes(target.status))return {ok:false,reason:'invoice_closed'};
   if(!reason)return {ok:false,reason:'reason_required'};
   if(input.action==='request') {
-    if(!isAshley(actor))return {ok:false,reason:'ashley_review_required'};
+    if(!isAshleyOnly(actor))return {ok:false,reason:'ashley_review_required'};
     if(!['write_off','credit_release'].includes(input.kind)||!reference)return {ok:false,reason:'review_evidence_required'};
     const amount=money(input.amount), available=money((decision?.kind||input.kind)==='write_off'?target.balance??Number(target.amount??target.total)-Number(target.paid_amount||0):Number(target.total)-Number(target.paid_amount||0));
     if(!Number.isFinite(amount)||amount<=0||!Number.isFinite(available)||amount>available|| (input.kind==='credit_release'&&amount!==available))return {ok:false,reason:'invalid_decision_amount'};

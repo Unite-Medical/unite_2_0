@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { JACOBE_EMAIL } from './launchPolicy.js';
+import { JACOBE_AUTHORITY_EMAILS as JACOBE_ROLE_EMAILS } from './launchPolicy.js';
 export const DAMON_APPROVER_EMAIL = 'damon@unitemedical.net';
 export const ORDER_APPROVAL_THRESHOLD = 10000;
 const emailOf=(actor)=>String(actor?.email||'').trim().toLowerCase();
@@ -36,7 +36,7 @@ const AUTO_APPROVAL_POLICIES=[IN_STOCK_APPROVAL_POLICY,SPLIT_APPROVAL_POLICY,SUP
 export function isInStockAutoApproval(order) {
   const approval=order?.approval;
   return order?.order_source==='admin'&&approval?.status==='approved'&&AUTO_APPROVAL_POLICIES.includes(approval.policy)
-    &&approval.approver_email===JACOBE_EMAIL&&String(approval.requested_by||'').trim().toLowerCase()===JACOBE_EMAIL
+    &&JACOBE_ROLE_EMAILS.includes(approval.approver_email)&&String(approval.requested_by||'').trim().toLowerCase()===approval.approver_email
     &&Boolean(approval.actor_id)&&approval.fingerprint===orderApprovalFingerprint(order);
 }
 export function planInStockAutoApproval(order,actor,{reason,policy=IN_STOCK_APPROVAL_POLICY,now=new Date()}={}) {
@@ -49,7 +49,7 @@ export function planInStockAutoApproval(order,actor,{reason,policy=IN_STOCK_APPR
 export function isDamonApprovedJacobeNet30(order) {
   return order?.order_source === 'admin'
     && order.payment_method === 'net30'
-    && String(order.approval?.requested_by || '').trim().toLowerCase() === JACOBE_EMAIL
+    && JACOBE_ROLE_EMAILS.includes(String(order.approval?.requested_by || '').trim().toLowerCase())
     && order.approval.status === 'approved'
     && (order.approval.approver_email === DAMON_APPROVER_EMAIL || isInStockAutoApproval(order));
 }
