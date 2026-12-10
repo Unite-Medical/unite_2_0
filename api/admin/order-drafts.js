@@ -1,7 +1,7 @@
 import {operationalCustomerScope,customerInScope,draftInScope} from '../_lib/operationalScope.js';
 import crypto from 'node:crypto';
 import {ORDER_ENTRY_ROLES,canUseOrderAction} from '../../src/lib/operationalAccess.js';
-import {readLatestOrderShipping} from '../_lib/orderShippingDefault.js';
+import {readLatestOrderShipping,readPriorBillingAddresses} from '../_lib/orderShippingDefault.js';
 import {neon} from '@neondatabase/serverless';
 import {authorizeLiveRequest} from '../_lib/auth.js';
 import {readRawBody,sendJson} from '../_lib/http.js';
@@ -23,7 +23,7 @@ return async function handler(req,res){
   const sql=getSql();if(!sql)return sendJson(res,503,{error:'Workspace unavailable.'});const live=await authorize(req,sql,{roles:ORDER_ENTRY_ROLES});if(!live.ok)return sendJson(res,live.reason==='authentication_required'?401:403,{error:'Sign in with an order-entry role.'});
   const scope=await scopeFor(sql,live.session,req);
   if(req.method==='GET'){
-   if(req.query.customer_id){const customerId=String(req.query.customer_id);if(!customerInScope(scope,customerId))return sendJson(res,404,{error:'Customer not found in your scope.'});if(customerId.length>200)return sendJson(res,400,{error:'Choose a valid customer.'});return sendJson(res,200,{data:await readLatestOrderShipping(sql,customerId)});}
+   if(req.query.customer_id){const customerId=String(req.query.customer_id);if(!customerInScope(scope,customerId))return sendJson(res,404,{error:'Customer not found in your scope.'});if(customerId.length>200)return sendJson(res,400,{error:'Choose a valid customer.'});return sendJson(res,200,{data:req.query.billing==='1'?await readPriorBillingAddresses(sql,customerId):await readLatestOrderShipping(sql,customerId)});}
    const id=String(req.query.id||''),source=await readCommerce(sql,{kind:'orders',id});if(!source||!draftInScope(scope,source,live.session))return sendJson(res,404,{error:'Order not found.'});
    const orderId=source.operational_order_id;
    const operational=orderId?(await sql`SELECT data FROM um_rows WHERE tbl='orders' AND id=${orderId} AND deleted=false`)[0]?.data:null;
