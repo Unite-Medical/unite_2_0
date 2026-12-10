@@ -1,6 +1,7 @@
 import { neon } from '@neondatabase/serverless';
 import { authorizeLiveProfile, sessionFromRequest } from '../_lib/auth.js';
 import { logEvent, sendJson } from '../_lib/http.js';
+import { loadWarehouseProducts } from '../_lib/wms.js';
 
 function pick(row, fields) {
   return Object.fromEntries(fields.filter((field) => Object.hasOwn(row || {}, field)).map((field) => [field, row[field]]));
@@ -23,7 +24,7 @@ export default async function handler(req, res) {
     const poOnly = new URL(req.url || '/', 'https://local').searchParams.get('view') === 'purchase_orders';
     const [poRows, productRows, movementRows] = await Promise.all([
       sql`SELECT data FROM um_rows WHERE tbl='purchase_orders' AND deleted=false AND data->>'status' IN ('sent','partial')`,
-      poOnly ? [] : sql`SELECT data FROM um_rows WHERE tbl='products' AND deleted=false`,
+      poOnly ? [] : loadWarehouseProducts(sql).then((rows) => rows.map((data) => ({ data }))),
       poOnly ? [] : sql`SELECT data FROM um_rows WHERE tbl='stock_movements' AND deleted=false AND data->>'reason'='receipt'`,
     ]);
     const purchaseOrders = poRows.map((row) => row.data)

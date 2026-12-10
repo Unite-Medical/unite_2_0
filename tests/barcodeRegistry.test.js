@@ -16,6 +16,14 @@ test('barcode resolver fails closed on conflict and preserves package conversion
  assert.deepEqual(resolveBarcode(single,'000123'),{ok:true,sku:'A',variant_id:'a:A',units_per_scan:10,packaging_level:'unknown',source:'shopify'});
 });
 
+test('a UPC-A resolves when scanned or looked up as its zero-padded GTIN-14',()=>{
+ const registry=buildBarcodeRegistry([{handle:'cordx',variants:[{sku:'ACT21002-1 OTC 1',barcode:'850042559529'}]}]);
+ assert.equal(resolveBarcode(registry,'00850042559529').sku,'ACT21002-1 OTC 1');
+ assert.equal(resolveBarcode(registry,'850042559529').sku,'ACT21002-1 OTC 1');
+ const twin=buildBarcodeRegistry([{handle:'a',variants:[{sku:'A',barcode:'850042559529'}]},{handle:'b',variants:[{sku:'B',barcode:'0850042559529'}]}]);
+ assert.equal(resolveBarcode(twin,'850042559529').reason,'barcode_conflict');
+});
+
 test('unknown and inactive barcode never resolve to stock',()=>{
  const registry=buildBarcodeRegistry([{handle:'a',variants:[{sku:'A',barcode:'000123'}]}]);
  assert.equal(resolveBarcode(registry,'999').reason,'barcode_unknown');
