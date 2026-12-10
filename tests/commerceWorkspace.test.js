@@ -20,6 +20,9 @@ test('store order fulfillment follows the warehouse order: shipped, partly shipp
  const {shipmentFulfillment,withShipmentFulfillment}=await import('../api/_lib/commerceWorkspace.js');
  const o={id:'c1',operational_order_id:'UM-1',fulfillment_status:'unfulfilled'};
  assert.equal(shipmentFulfillment(o,'shipped').fulfillment_status,'fulfilled');
+ assert.equal(shipmentFulfillment({...o,workflow_state:'ready'},'shipped').workflow_state,'complete');
+ assert.equal(shipmentFulfillment({...o,workflow_state:'ready'},'partially_shipped').workflow_state,'ready');
+ assert.equal(shipmentFulfillment({...o,workflow_state:'archived'},'shipped').workflow_state,'archived');
  assert.equal(shipmentFulfillment({...o,fulfillment_status:undefined},'partially_shipped').fulfillment_status,'partial');
  assert.equal(shipmentFulfillment(o,'inventory_reserved'),o);
  assert.equal(shipmentFulfillment({...o,fulfillment_status:'cancelled'},'shipped').fulfillment_status,'cancelled');
