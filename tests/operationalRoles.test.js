@@ -107,3 +107,9 @@ test('a blank draft remains available only to its creator when no customer has b
  assert.equal(draftInScope([],{draft:true,customer_id:'',created_by:'someone-else'},sales),false);
  assert.equal(draftInScope([],{draft:true,customer_id:'other-customer',created_by:sales.user_id},sales),false);
 });
+test('order workspace shows a store order as fulfilled once its warehouse order has shipped, in the list and on the order',async()=>{
+ const sql=async()=>[{id:'UM-1',status:'shipped'}];const order={id:'c1',customer_id:'a',operational_order_id:'UM-1',fulfillment_status:'unfulfilled'};
+ const handler=createOrderWorkspaceHandler({getSql:()=>sql,authorize:authorized({user_id:'u',role:'admin'}),scopeFor:async()=>null,read:async(_sql,q)=>q.id?order:{rows:[order],total:1}});
+ let out=res();await handler(req('GET',{kind:'orders',id:'c1'}),out);assert.equal(out.body.data.fulfillment_status,'fulfilled');
+ out=res();await handler(req('GET',{kind:'orders'}),out);assert.equal(out.body.data.rows[0].fulfillment_status,'fulfilled');
+});

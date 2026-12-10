@@ -16,3 +16,19 @@ const file=new URL('../api/_data/commerce-snapshot.json',import.meta.url);const 
 test('migration accounts for full source collections and stable unique IDs',{skip:!hasSource},()=>{assert.equal(rows.filter(r=>r.table==='commerce_customers').length,571);assert.equal(rows.filter(r=>r.table==='commerce_orders').length,2052);assert.equal(new Set(rows.map(r=>r.table+':'+r.id)).size,rows.length);const schedules=rows.filter(r=>r.table==='commerce_price_lists'&&r.data.kind==='SparkLayer');assert.equal(schedules.length,35);assert.equal(schedules.reduce((n,r)=>n+r.data.rows.length,0),2540);});
 test('Damon decisions preserve known open work and close old refund liabilities',{skip:!hasSource},()=>{const order=n=>rows.find(r=>r.table==='commerce_orders'&&r.data.number===n).data;assert.equal(order('#1057').workflow_state,'archived');assert.notEqual(order('#2879').workflow_state,'archived');assert.notEqual(order('#2568').workflow_state,'archived');assert.match(order('#3021').review_note,/12/);assert.equal(order('#2343').refund_liability,0);assert.match(order('#2965').review_note,/contradictory/);});
 test('Synergy rows retain source pack prices; pending customers not activated',{skip:!hasSource},()=>{const synergy=rows.find(r=>r.table==='commerce_price_lists'&&r.id==='synergy-medical').data;assert.equal(synergy.rows.length,26);assert.ok(synergy.rows.some(r=>r.unit_price===678.9));assert.ok(rows.filter(r=>r.table==='commerce_customers').every(r=>r.data.approval_status==='review_required'));});
+test('store order fulfillment follows the warehouse order: shipped, partly shipped, and never overrides cancelled or imported orders',async()=>{
+ const {shipmentFulfillment,withShipmentFulfillment}=await import('../api/_lib/commerceWorkspace.js');
+ const o={id:'c1',operational_order_id:'UM-1',fulfillment_status:'unfulfilled'};
+ assert.equal(shipmentFulfillment(o,'shipped').fulfillment_status,'fulfilled');
+ assert.equal(shipmentFulfillment({...o,fulfillment_status:undefined},'partially_shipped').fulfillment_status,'partial');
+ assert.equal(shipmentFulfillment(o,'inventory_reserved'),o);
+ assert.equal(shipmentFulfillment({...o,fulfillment_status:'cancelled'},'shipped').fulfillment_status,'cancelled');
+ assert.equal(shipmentFulfillment({id:'h',fulfillment_status:'unfulfilled'},'shipped').fulfillment_status,'unfulfilled');
+ let calls=0;const sql=async(strings,...values)=>{calls++;assert.deepEqual(values,[['UM-1']]);return [{id:'UM-1',status:'shipped'}];};
+ assert.deepEqual((await withShipmentFulfillment(sql,[o,{id:'h'},{...o,id:'c2'}])).map(r=>r.fulfillment_status),['fulfilled',undefined,'fulfilled']);
+ assert.equal(calls,1);assert.deepEqual(await withShipmentFulfillment(async()=>{throw new Error('no query expected');},[{id:'h'}]),[{id:'h'}]);
+});
+test('printed invoice Bill to falls back to the invoice customer name before the internal ID',()=>{
+ assert.match(readFileSync('src/pages/InvoicePrint.jsx','utf8'),/org\?\.name \|\| invoice\.customer_name \|\| invoice\.customer_id/);
+ assert.match(readFileSync('src/lib/documents.js','utf8'),/order\?\.customer_name \|\| invoice\.customer_name \|\| invoice\.customer_id/);
+});
