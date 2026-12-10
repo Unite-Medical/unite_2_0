@@ -182,7 +182,7 @@ export async function emailAccountingJob(sql, jobId, {getContext = qboAccessCont
  if (plan.action === 'review') {
   // Queued before review was required: park it for Finance instead of emailing.
   await sql`UPDATE um_rows SET data=jsonb_set(data,'{invoice_email,status}','"awaiting_review"'),updated_at=now() WHERE tbl='accounting_jobs' AND id=${job.id} AND deleted=false
-   AND data->'invoice_email'->>'status' IN ('pending','failed') AND data->'invoice_email'->>'released_by' IS NULL`;
+   AND data->'invoice_email'->>'status' IN ('pending','failed','sending') AND data->'invoice_email'->>'released_by' IS NULL`;
   return plan;
  }
  let record = plan.record;
