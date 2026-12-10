@@ -131,3 +131,10 @@ test('a shipment invoice is dated when it ships, but net terms run from the cust
   const onReceipt = shipmentBillingOrder({ ...withPo, payment_terms: 'due_on_receipt' }, items, job);
   assert.equal(buildOrderInvoice(onReceipt.order, onReceipt.items, mapping).DueDate, '2026-12-09');
 });
+
+test('shipment invoice row carries the due date QuickBooks will use', async () => {
+  const { shipmentDueDate } = await import('../api/_lib/shipmentInvoicing.js');
+  assert.equal(shipmentDueDate({ payment_terms: 'net30', po_date: '2026-12-01', placed_at: '2026-12-05T10:00:00Z' }, '2026-12-10T18:08:12Z'), '2026-12-31');
+  assert.equal(shipmentDueDate({ payment_terms: 'net30', placed_at: '2026-12-05T10:00:00Z' }, '2026-12-10T18:08:12Z'), '2027-01-04');
+  assert.equal(shipmentDueDate({ payment_terms: 'due_on_receipt', po_date: '2026-12-01' }, '2026-12-10T18:08:12Z'), '2026-12-10');
+});

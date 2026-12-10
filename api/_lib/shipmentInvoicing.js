@@ -4,6 +4,14 @@
 const round = n => Math.round(Number(n) * 100) / 100;
 const SHIPPED_ORDER = ['shipped', 'delivered', 'closed'];
 
+const termsStart = order => order.po_date || String(order.placed_at || order.created_at || '').slice(0, 10);
+// Same rule as the QuickBooks invoice: net terms run from the customer PO date; otherwise due on the invoice date.
+export function shipmentDueDate(order, shippedAt) {
+ const days = Number(String(order.payment_terms).match(/^net(\d+)$/)?.[1] || 0), start = days > 0 && /^\d{4}-\d{2}-\d{2}$/.test(termsStart(order)) ? termsStart(order) : String(shippedAt).slice(0, 10);
+ const due = new Date(start + 'T12:00:00Z'); due.setUTCDate(due.getUTCDate() + days);
+ return Number.isNaN(due.getTime()) ? null : due.toISOString().slice(0, 10);
+}
+
 export const shipmentJobId = (orderId, key) => `qbo-invoice-${orderId}~${key}`;
 export const shipmentInvoiceRowId = (orderId, key) => `INV-${orderId}~${key}`;
 
@@ -89,7 +97,7 @@ export function planShipmentInvoices({order, items = [], purchaseOrders = [], pa
    source_order_number: parent.source_order_number, status: 'queued', attempts: 0, automatic_numbering: true, created_at: at, updated_at: at});
   invoices.push({id: invoiceId, order_id: order.id, kind: 'shipment_invoice', shipment_key: part.key, shipment_label: part.label,
    customer_id: order.customer_id, customer_name: order.customer_name, amount: total, total, balance: total, paid_amount: 0,
-   terms: order.payment_terms, status: 'open', accounting_status: 'queued', created_at: at});
+   terms: order.payment_terms, due_date: shipmentDueDate(order, part.shipped_at || at), status: 'open', accounting_status: 'queued', created_at: at});
  }
  const allInvoiced = items.length > 0 && items.every(i => (invoiced.get(i.id) || 0) >= Number(i.qty));
  return {jobs, invoices, issues, complete: allInvoiced};
@@ -103,7 +111,7 @@ export function shipmentBillingOrder(order, items, job) {
   return {...item, qty: l.qty, quantity: l.qty, ext_price: round(l.qty * Number(item.unit_price))};
  });
  return {
-  order: {...order, freight: job.freight, tax: job.tax, total: job.total, placed_at: job.shipped_at, terms_start: order.po_date || String(order.placed_at || order.created_at || '').slice(0, 10), invoice_note: 'Unite order ' + order.id + ' · ' + job.shipment_label},
+  order: {...order, freight: job.freight, tax: job.tax, total: job.total, placed_at: job.shipped_at, terms_start: termsStart(order), invoice_note: 'Unite order ' + order.id + ' · ' + job.shipment_label},
   items: billed,
  };
 }
