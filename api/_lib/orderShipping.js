@@ -114,18 +114,48 @@ async function shipstationLabel(body, { fetchImpl = fetch } = {}) {
   }
 }
 
-// Staff-entered orders carry no checkout rate: ship the product's approved carton from the warehouse.
+// Staff-entered orders carry no checkout rate: ship the box the warehouse measured, else the product's approved
+// carton, else the box staff saved on the store product for rate quotes. One label is one box.
 // Approval fingerprints stay on the stored order; this only fills the label request.
-export function warehouseShipping(order, items = [], products = [], env = process.env) {
+const BOX_FIELDS = ['weight_lb', 'length_in', 'width_in', 'height_in'];
+const boxNumber = (v) => Math.round(Number(v) * 100) / 100;
+const packageOf = (b) => ({ weight: { value: b.weight_lb, units: 'pounds' }, dimensions: { length: b.length_in, width: b.width_in, height: b.height_in, units: 'inches' } });
+
+export function enteredBox(input) {
+  const box = Object.fromEntries(BOX_FIELDS.map((k) => [k, boxNumber(input?.[k])]));
+  if (!(box.weight_lb > 0 && box.weight_lb <= 150) || !BOX_FIELDS.slice(1).every((k) => box[k] > 0 && box[k] <= 108)) return { ok: false, reason: 'box_weight_and_size_invalid' };
+  return { ok: true, box };
+}
+
+export function savedBox(items = [], storeProducts = []) {
+  if (items.length !== 1) return null;
+  const qty = Number(items[0].qty ?? items[0].quantity);
+  const packs = (storeProducts.find((p) => p.sku === items[0].sku)?.shipping_packages || [])
+    .filter((p) => p?.approved !== false && Number(p.quantity) >= 1 && enteredBox(p).ok)
+    .sort((a, b) => Number(b.quantity) - Number(a.quantity));
+  const exact = packs.find((p) => Number(p.quantity) === qty), big = packs[0];
+  if (exact) return enteredBox(exact).box;
+  if (!big || !(qty > 0) || qty > Number(big.quantity)) return null;
+  return enteredBox({ ...big, weight_lb: Math.max(1, Number(big.weight_lb) / Number(big.quantity) * qty) }).box;
+}
+
+export function warehouseShipping(order, items = [], products = [], env = process.env, { box = null, storeProducts = [] } = {}) {
   if (!order || order.fulfillment_mode || (order.shipping_package && validShippingOrigin(order.ship_from))) return null;
-  const pack = order.shipping_package ? null : shippingPackage(items.map((i) => ({ sku: i.sku, qty: Number(i.qty) })), products);
+  let pack = null, source = null;
+  if (!order.shipping_package) {
+    const carton = box ? null : shippingPackage(items.map((i) => ({ sku: i.sku, qty: Number(i.qty) })), products);
+    const saved = box || carton?.ok ? null : savedBox(items, storeProducts);
+    if (box) { pack = packageOf(box); source = 'warehouse_entry'; }
+    else if (carton.ok) { pack = { weight: carton.weight, dimensions: carton.dimensions }; source = 'approved_carton'; }
+    else if (saved) { pack = packageOf(saved); source = 'saved_box'; }
+  }
   return {
-    ...(pack?.ok ? { shipping_package: { weight: pack.weight, dimensions: pack.dimensions } } : {}),
+    ...(pack ? { shipping_package: pack, box_source: source } : {}),
     ...(validShippingOrigin(order.ship_from) ? {} : { ship_from: shippingOrigin(env) }),
   };
 }
 
-export async function createOrderLabel(sql, orderId, { actorId = 'system', fetchImpl = fetch } = {}) {
+export async function createOrderLabel(sql, orderId, { actorId = 'system', fetchImpl = fetch, box: boxInput = null } = {}) {
   const existingShipment = (await rowsWhere(sql, 'shipments', 'order_id', orderId))[0];
   if (existingShipment?.status === 'label_created' || existingShipment?.status === 'shipped') {
     return { ok: true, idempotent: true, shipment: existingShipment, order: await getRow(sql, 'orders', orderId) };
@@ -135,7 +165,11 @@ export async function createOrderLabel(sql, orderId, { actorId = 'system', fetch
   const needsShipping = order && !order.fulfillment_mode && (!order.shipping_package || !validShippingOrigin(order.ship_from));
   const products = needsShipping ? (await sql`SELECT data FROM um_rows WHERE tbl='products' AND deleted=false AND (data->>'sku' = ANY(${items.map((i) => String(i.sku))}) OR data->'variants' @> ANY(${items.map((i) => JSON.stringify([{ sku: String(i.sku) }]))}::jsonb[]))`).map((r) => r.data) : [];
   const address = order?.ship_to_address_id ? await getRow(sql, 'addresses', order.ship_to_address_id) : null;
-  const request = buildLabelRequest({ order, address, items, fallback: needsShipping ? warehouseShipping(order, items, products) : null });
+  const entered = boxInput && needsShipping && !order.shipping_package ? enteredBox(boxInput) : null;
+  if (entered && !entered.ok) return entered;
+  const storeProducts = needsShipping && !entered ? (await sql`SELECT data FROM um_rows WHERE tbl='commerce_products' AND deleted=false AND data->>'sku' = ANY(${items.map((i) => String(i.sku))})`).map((r) => r.data) : [];
+  const fallback = needsShipping ? warehouseShipping(order, items, products, process.env, { box: entered?.box, storeProducts }) : null;
+  const request = buildLabelRequest({ order, address, items, fallback });
   if (!request.ok) return request;
 
   const operationId = stableId('labelop', orderId);
@@ -148,6 +182,7 @@ export async function createOrderLabel(sql, orderId, { actorId = 'system', fetch
     status: 'processing', processing_nonce: nonce,
     attempt_count: number(previous?.attempt_count) + 1,
     started_at: new Date().toISOString(), actor_id: actorId,
+    ...(fallback?.shipping_package ? { shipping_package: fallback.shipping_package, box_source: fallback.box_source } : {}),
   };
   if (!previous) {
     const acquired = await sql`INSERT INTO um_rows (tbl,id,data,deleted,updated_at)
@@ -179,7 +214,7 @@ export async function createOrderLabel(sql, orderId, { actorId = 'system', fetch
   const audit = {
     id: stableId('aud', `${orderId}:label_created`), kind: 'order.label_created',
     ref_id: orderId, actor_id: actorId,
-    payload: { shipment_id: applied.shipment.id, provider_shipment_id: applied.shipment.provider_shipment_id },
+    payload: { shipment_id: applied.shipment.id, provider_shipment_id: applied.shipment.provider_shipment_id, ...(fallback?.shipping_package ? { shipping_package: fallback.shipping_package, box_source: fallback.box_source } : {}) },
     created_at: completedOperation.completed_at,
   };
   const results = await sql.transaction((txn) => [
@@ -209,17 +244,22 @@ export async function createOrderLabel(sql, orderId, { actorId = 'system', fetch
 export const LABEL_ROLES = ['admin', 'warehouse_manager', 'warehouse_operator'];
 
 // Released single-shipment parcel orders the warehouse can buy (or has bought) a label for.
-export function readyToShipOrders({ orders = [], items = [], addresses = [], shipments = [] } = {}) {
+export function readyToShipOrders({ orders = [], items = [], addresses = [], shipments = [], products = [], storeProducts = [] } = {}) {
   return orders
     .filter((o) => ['inventory_reserved', 'ready_to_ship'].includes(o.status) && !o.fulfillment_mode && !(o.shipment_plan?.length > 1))
     .map((o) => {
       const a = addresses.find((r) => r.id === o.ship_to_address_id) || {};
+      const lines = items.filter((i) => i.order_id === o.id && !i.removed);
+      const pack = o.status === 'inventory_reserved' && !o.shipping_package ? warehouseShipping(o, lines, products, {}, { storeProducts })?.shipping_package : null;
       const shp = shipments.find((r) => r.order_id === o.id && r.tracking_number && r.tracking_number === o.tracking_number) || {};
       return {
         id: o.id, status: o.status, customer_name: o.customer_name || '', po_number: o.po_number || '',
         placed_at: o.placed_at || o.created_at || null, inventory_reserved_at: o.inventory_reserved_at || null,
         carrier: o.carrier || null, tracking_number: o.tracking_number || null, label_created_at: o.label_created_at || null,
         service: shp.service || null, label_cost: shp.label_cost ?? null, total: Number(o.total) || 0,
+        // box_entry: the warehouse may type the packed box; box is the saved default, when there is one.
+        box_entry: o.status === 'inventory_reserved' && !o.shipping_package,
+        box: pack ? { weight_lb: pack.weight.value, length_in: pack.dimensions.length, width_in: pack.dimensions.width, height_in: pack.dimensions.height } : null,
         ship_to: { name: a.recipient || a.company || '', city: a.city || '', state: a.state || a.province || '', zip: a.zip || '' },
         items: items.filter((i) => i.order_id === o.id && !i.removed).map((i) => ({ sku: i.sku, name: i.name, qty: Number(i.qty ?? i.quantity) || 0 })),
       };

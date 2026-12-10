@@ -32,7 +32,10 @@ export default async function handler(req, res) {
       const items = ids.length ? (await sql`SELECT data FROM um_rows WHERE tbl='order_items' AND deleted=false AND data->>'order_id' = ANY(${ids})`).map((r) => r.data) : [];
       const addresses = addressIds.length ? (await sql`SELECT data FROM um_rows WHERE tbl='addresses' AND deleted=false AND id = ANY(${addressIds})`).map((r) => r.data) : [];
       const shipments = ids.length ? (await sql`SELECT data - 'label_data_base64' - 'label_url' AS data FROM um_rows WHERE tbl='shipments' AND deleted=false AND data->>'order_id' = ANY(${ids})`).map((r) => r.data) : [];
-      return sendJson(res, 200, { ok: true, orders: readyToShipOrders({ orders, items, addresses, shipments }) });
+      const skus = [...new Set(items.map((i) => String(i.sku)))];
+      const products = skus.length ? (await sql`SELECT data FROM um_rows WHERE tbl='products' AND deleted=false AND (data->>'sku' = ANY(${skus}) OR data->'variants' @> ANY(${skus.map((sku) => JSON.stringify([{ sku }]))}::jsonb[]))`).map((r) => r.data) : [];
+      const storeProducts = skus.length ? (await sql`SELECT jsonb_build_object('sku',data->'sku','shipping_packages',data->'shipping_packages') AS data FROM um_rows WHERE tbl='commerce_products' AND deleted=false AND data->>'sku' = ANY(${skus})`).map((r) => r.data) : [];
+      return sendJson(res, 200, { ok: true, orders: readyToShipOrders({ orders, items, addresses, shipments, products, storeProducts }) });
     }
     const body = JSON.parse((await readRawBody(req)).toString('utf8') || '{}');
     const orderId = String(body.order_id || '').trim();
@@ -42,7 +45,7 @@ export default async function handler(req, res) {
     const profile = profiles[0]?.data;
     const live = authorizeLiveProfile(session, profile, { roles: LABEL_ROLES });
     if (!live.ok) return sendJson(res, 403, { error: live.reason });
-    const result = await createOrderLabel(sql, orderId, { actorId: session.user_id });
+    const result = await createOrderLabel(sql, orderId, { actorId: session.user_id, box: body.box && typeof body.box === 'object' ? body.box : null });
     if (!result.ok) return sendJson(res, result.reason === 'label_reconciliation_required' ? 409 : 400, { error: result.reason });
     logEvent('orders.label', result.idempotent ? 'reused' : 'created', { order_id: orderId, actor_id: session.user_id });
     return sendJson(res, 200, {

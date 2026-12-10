@@ -90,3 +90,35 @@ test('ready-to-ship list: released parcel orders only, with ship-to and lines', 
   assert.equal(labelled.service, 'ups_ground');
   assert.equal(labelled.label_cost, 9.5);
 });
+
+test('staff order label uses the warehouse-entered box, then the approved carton, then the saved store box', async () => {
+  const { enteredBox, savedBox, readyToShipOrders } = await import('../api/_lib/orderShipping.js');
+  const staff = { id: 'o1', status: 'inventory_reserved' }, env = {};
+  const items = [{ order_id: 'o1', sku: 'A', qty: 100 }];
+  const store = [{ sku: 'A', shipping_packages: [{ quantity: 150, weight_lb: 30, length_in: 20, width_in: 15, height_in: 10 }, { quantity: 1, weight_lb: 0.3, length_in: 4, width_in: 3, height_in: 2 }] }];
+  const carton = [{ sku: 'A', shipping_packages: [{ approved: true, quantity: 100, weight_lb: 22, length_in: 18, width_in: 12, height_in: 9 }] }];
+
+  assert.deepEqual(savedBox(items, store), { weight_lb: 20, length_in: 20, width_in: 15, height_in: 10 });
+  assert.equal(savedBox([{ sku: 'A', qty: 150 }], store).weight_lb, 30);
+  assert.equal(savedBox([{ sku: 'A', qty: 300 }], store), null, 'more than one box is never guessed');
+  assert.equal(savedBox([...items, { sku: 'B', qty: 1 }], store), null);
+  assert.equal(savedBox(items, [{ sku: 'A', shipping_packages: [{ quantity: 150, weight_lb: 30 }] }]), null);
+
+  assert.equal(warehouseShipping(staff, items, [], env, { storeProducts: store }).box_source, 'saved_box');
+  assert.equal(warehouseShipping(staff, items, carton, env, { storeProducts: store }).shipping_package.weight.value, 22);
+  const typed = warehouseShipping(staff, items, carton, env, { box: enteredBox({ weight_lb: '31.456', length_in: 21, width_in: 16, height_in: 11 }).box, storeProducts: store });
+  assert.equal(typed.box_source, 'warehouse_entry');
+  assert.deepEqual(typed.shipping_package, { weight: { value: 31.46, units: 'pounds' }, dimensions: { length: 21, width: 16, height: 11, units: 'inches' } });
+  assert.equal(warehouseShipping(staff, [{ sku: 'A', qty: 300 }], [], env, { storeProducts: store }).shipping_package, undefined);
+
+  for (const bad of [null, {}, { weight_lb: 0, length_in: 1, width_in: 1, height_in: 1 }, { weight_lb: 151, length_in: 1, width_in: 1, height_in: 1 }, { weight_lb: 5, length_in: 109, width_in: 1, height_in: 1 }, { weight_lb: 5, length_in: 'x', width_in: 1, height_in: 1 }]) {
+    assert.equal(enteredBox(bad).reason, 'box_weight_and_size_invalid');
+  }
+
+  const [row] = readyToShipOrders({ orders: [staff], items, storeProducts: store });
+  assert.equal(row.box_entry, true);
+  assert.deepEqual(row.box, { weight_lb: 20, length_in: 20, width_in: 15, height_in: 10 });
+  const [quoted] = readyToShipOrders({ orders: [{ ...staff, shipping_package: { weight: { value: 1 } } }], items, storeProducts: store });
+  assert.equal(quoted.box_entry, false);
+  assert.equal(quoted.box, null);
+});
