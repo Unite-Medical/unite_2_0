@@ -74,7 +74,7 @@ export function createPoIntakeHandler({getSql = () => process.env.DATABASE_URL ?
         if (row.status !== 'failed') return sendJson(res, 409, {error: 'Only an email Unite couldn’t read can be tried again.'});
         await sql`UPDATE um_rows SET data=data||${JSON.stringify({attempts: 0, retry_requested_by: live.session.email || live.session.user_id, retry_requested_at: at})}::jsonb,updated_at=now() WHERE tbl='po_intake' AND id=${row.id} AND data->>'status'='failed'`;
         await audit('po_intake.retry_requested', {previous_error: String(row.error || '').slice(0, 120)});
-        const result = await poll(sql, {limit: 3, budgetMs: 150000});
+        const result = await poll(sql, {limit: 1, budgetMs: 150000, only: row.gmail_message_id});
         if (!result.ok) return sendJson(res, 409, {error: result.reason === 'not_connected' ? 'Connect the po-intake@ mailbox first.' : 'Gmail is unavailable right now. Try again shortly.'});
         const outcome = result.processed.find(p => p.id === row.id);
         return sendJson(res, 200, {ok: true, status: outcome?.status || 'not_found'});

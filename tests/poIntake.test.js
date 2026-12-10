@@ -340,13 +340,22 @@ test('Try again resets a failed email so it is read once more, and refuses anyth
     await handler({method: 'POST', query: {}, headers: {origin: 'https://unite.test', host: 'unite.test'}, body: Buffer.from(JSON.stringify({action: 'retry', id: row.id}))}, res);
     return {res, writes, polls};
   };
-  const failed = {id: 'gmail-m1', status: 'failed', attempts: 12, error: 'po_extraction_failed_429_credit_balance_exhausted'};
+  const failed = {id: 'gmail-m1', gmail_message_id: 'm1', status: 'failed', attempts: 12, error: 'po_extraction_failed_429_credit_balance_exhausted'};
   const ok = await run(failed, [{id: 'gmail-m1', status: 'draft_created'}]);
-  assert.equal(ok.res.statusCode, 200); assert.equal(ok.res.body.status, 'draft_created'); assert.equal(ok.polls.length, 1);
+  assert.equal(ok.res.statusCode, 200); assert.equal(ok.res.body.status, 'draft_created'); assert.equal(ok.polls.length, 1); assert.equal(ok.polls[0].only, 'm1');
   const reset = ok.writes.find(w => w.text.includes("tbl='po_intake'"));
   assert.match(reset.text, /data->>'status'='failed'/); assert.equal(JSON.parse(reset.values[0]).attempts, 0);
   assert.ok(ok.writes.some(w => w.text.includes('audit_log') && w.values[1].includes('po_intake.retry_requested')));
   assert.equal((await run(failed, [])).res.body.status, 'not_found');
   const refused = await run({...failed, status: 'draft_created'}, []);
   assert.equal(refused.res.statusCode, 409); assert.equal(refused.writes.length, 0); assert.equal(refused.polls.length, 0);
+});
+
+test('A retry reads the named message without listing the inbox, so the lookback window does not hide it', async () => {
+  const rows = new Map([['po_intake:' + (await import('../api/_lib/poIntake.js')).intakeIdFor('old1'), {status: 'draft_created'}]]);
+  let listed = 0;
+  const sql = async (strings) => { const text = strings.join('?'); return text.startsWith('SELECT id,data FROM um_rows WHERE tbl=\'po_intake\'') ? [...rows].map(([k, data]) => ({id: k.split(':')[1], data})) : []; };
+  const realFetch = async url => { if (String(url).includes('/messages?')) listed++; return new Response('{}', {status: 200}); };
+  const result = await pollMailbox(sql, {credential: {id: 'c', status: 'connected', access_token: 't', expires_at: Date.now() + 3600000}, fetchImpl: realFetch, only: 'old1'});
+  assert.equal(listed, 0); assert.equal(result.ok, true); assert.deepEqual(result.processed, []);
 });

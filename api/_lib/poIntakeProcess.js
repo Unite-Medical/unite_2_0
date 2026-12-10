@@ -143,7 +143,7 @@ export async function processMessage(sql, gmail, messageId, {env = process.env, 
   }
 }
 
-export async function pollMailbox(sql, {env = process.env, fetchImpl = fetch, now = () => new Date(), limit = 4, budgetMs = 180000, extract, store, credential: provided} = {}) {
+export async function pollMailbox(sql, {env = process.env, fetchImpl = fetch, now = () => new Date(), limit = 4, budgetMs = 180000, extract, store, credential: provided, only} = {}) {
   const started = Date.now();
   const credential = provided || await readCredential(sql);
   if (credential?.status !== 'connected') return {ok: false, reason: 'not_connected', processed: []};
@@ -153,13 +153,17 @@ export async function pollMailbox(sql, {env = process.env, fetchImpl = fetch, no
     await sql`UPDATE um_rows SET data=data||${JSON.stringify({last_poll_at: now().toISOString(), last_poll_status: error.message})}::jsonb WHERE tbl='integration_credentials' AND id=${credential.id}`;
     return {ok: false, reason: error.message, processed: []};
   }
-  const days = Math.min(30, Math.max(1, Number(env.PO_INTAKE_LOOKBACK_DAYS) || 7));
   const ids = [];
-  let pageToken;
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const list = await gmail.list({q: `in:inbox newer_than:${days}d`, maxResults: 100, pageToken});
-    ids.push(...(list.messages || []).map(m => m.id));
-    if (!(pageToken = list.nextPageToken)) break;
+  // A staff retry names its message, so an email older than the lookback is still read.
+  if (only) ids.push(only);
+  else {
+    const days = Math.min(30, Math.max(1, Number(env.PO_INTAKE_LOOKBACK_DAYS) || 7));
+    let pageToken;
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const list = await gmail.list({q: `in:inbox newer_than:${days}d`, maxResults: 100, pageToken});
+      ids.push(...(list.messages || []).map(m => m.id));
+      if (!(pageToken = list.nextPageToken)) break;
+    }
   }
   ids.reverse();
   const known = ids.length ? Object.fromEntries((await sql`SELECT id,data FROM um_rows WHERE tbl='po_intake' AND id=ANY(${ids.map(intakeIdFor)}::text[])`).map(r => [r.id, r.data])) : {};
