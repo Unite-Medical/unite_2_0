@@ -238,7 +238,8 @@ export async function syncAccountingJob(sql, jobId, {getContext = qboAccessConte
  if (!perShipment && !job.invoice && !job.create_attempt) {
   // The order itself is never invoiced in full: each shipment is invoiced as it ships.
   const order = await get('orders', orderId);
-   if (order && settings.invoice_timing !== 'on_approval' && invoicesPerShipment(order)) {
+  const settings = await get('accounting_settings', 'qbo') || {};
+  if (order && settings.invoice_timing !== 'on_approval' && invoicesPerShipment(order)) {
    const at = new Date().toISOString();
    const patch = JSON.stringify({status: 'per_shipment', invoice_timing: 'per_shipment', last_error: null, updated_at: at});
    const moved = await sql`UPDATE um_rows SET data=data||${patch}::jsonb,updated_at=now()
@@ -278,7 +279,8 @@ export async function syncAccountingJob(sql, jobId, {getContext = qboAccessConte
   context = await getContext(sql);
   const order = await get('orders', orderId);
   const customer = await get('commerce_customers', job.commerce_customer_id);
-   const itemRows = await sql`SELECT data FROM um_rows WHERE tbl='order_items' AND data->>'order_id'=${orderId}
+  const settings = await get('accounting_settings', 'qbo') || {};
+  const itemRows = await sql`SELECT data FROM um_rows WHERE tbl='order_items' AND data->>'order_id'=${orderId}
    AND deleted=false ORDER BY length(id),id`;
   const items = itemRows.map(row => row.data);
   const sameRealm = record => record?.qbo_realm_id === context.realmId;
