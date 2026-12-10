@@ -31,6 +31,12 @@ test('changed approved orders reappear in Damon decision queue',()=>{
  assert.equal(buildOperationsDesk({orders:[approved]}).length,0);
  const desk=buildOperationsDesk({orders:[{...approved,total:13000}]});assert.equal(desk[0].kind,'approval');assert.equal(desk[0].owner_email,'damon@unitemedical.net');
 });
+test('an invoice is overdue only after its due day, and never once written off',()=>{
+ const inv={id:'I',status:'open',due_date:'2026-12-31'},kinds=(i,at)=>buildOperationsDesk({invoices:[i]},new Date(at)).map(x=>x.kind);
+ assert.deepEqual(kinds(inv,'2027-01-01T04:00:00Z'),[],'still Dec 31 in Eastern time');
+ assert.deepEqual(kinds(inv,'2027-01-01T06:00:00Z'),['overdue_invoice']);
+ assert.deepEqual(kinds({...inv,status:'written_off'},'2027-02-01T00:00:00Z'),[]);
+});
 test('invalid calendar dates and corrupt estimate expirations fail review',()=>{
  assert.ok(validateExtraction({expiration_date:'2026-02-30'}).flags.includes('invalid_expiration_date'));
  const draft={order:{customer_id:'x'},address:{},lines:[]};assert.equal(validateEstimate({binding:estimateBinding(draft),expires_at:'bad',options:[{id:'a'}]},draft,'a').ok,false);
