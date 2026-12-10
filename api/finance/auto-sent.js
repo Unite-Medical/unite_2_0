@@ -4,8 +4,7 @@ import { sendJson } from '../_lib/http.js';
 
 const MAX_RANGE_MS = 93 * 86400000;
 
-// Ashley's report of what went out without a person clicking send: QuickBooks invoices emailed (or held) after
-// approval, and supplier purchase orders sent, for a day, week or month.
+// Ashley's report of what went out: QuickBooks invoices emailed (or held) after Damon or Ashley released them, and supplier purchase orders sent, for a day, week or month.
 export function autoSentReport({jobs = [], purchaseOrders = []} = {}) {
   const invoices = jobs.map((job) => job.invoice_email).filter(Boolean)
     .map((e) => ({status: e.status, at: e.at, customer_name: e.customer_name, order_id: e.order_id, order_number: e.order_number, shipment_label: e.shipment_label || null, invoice_id: e.invoice_id, invoice_number: e.invoice_number, total: Number(e.total || 0), to: e.to || null, customer_po_number: e.customer_po_number, po_check: e.po_check, customer_po_attached: Boolean(e.customer_po_attached), entered_by: e.entered_by, approved_by: e.approved_by, reason: e.reason || null}))
@@ -37,5 +36,5 @@ export default async function handler(req, res) {
     sql`SELECT data FROM um_rows WHERE tbl='accounting_jobs' AND deleted=false AND data->'invoice_email'->>'at' >= ${fromIso} AND data->'invoice_email'->>'at' < ${toIso}`,
     sql`SELECT data FROM um_rows WHERE tbl='purchase_orders' AND deleted=false AND data->>'sent_at' >= ${fromIso} AND data->>'sent_at' < ${toIso}`,
   ]);
-  return sendJson(res, 200, {from: fromIso, to: toIso, ...autoSentReport({jobs: jobs.map((r) => r.data), purchaseOrders: purchaseOrders.map((r) => r.data)})});
+  return sendJson(res, 200, {ok: true, from: fromIso, to: toIso, ...autoSentReport({jobs: jobs.map((r) => r.data), purchaseOrders: purchaseOrders.map((r) => r.data)})});
 }

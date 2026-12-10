@@ -80,7 +80,7 @@ test('the QuickBooks invoice carries only the shipment, its label and the custom
   assert.equal(payload.TxnDate, '2026-12-09');
   assert.equal(payload.PrivateNote, 'Unite order UM-1 · Shipment 1 of 2 · PO P260707');
   assert.equal(invoicePoReference(payload), 'P260707');
-  const email = planInvoiceEmail({ order: { ...order, approval: { requested_by: 'jacobe@unitemedical.net' }, contact_email: 'ap@luxe.example' }, job: { ...job, status: 'synced', invoice_email: { status: 'pending' } }, invoice: { id: '1', total: job.total, po_reference: 'P260707' }, now });
+  const email = planInvoiceEmail({ order: { ...order, approval: { requested_by: 'jacobe@unitemedical.net' }, contact_email: 'ap@luxe.example' }, job: { ...job, status: 'synced', invoice_email: { status: 'pending', released_by: 'ashley@unitemedical.net' } }, invoice: { id: '1', total: job.total, po_reference: 'P260707' }, now });
   assert.deepEqual([email.action, email.record.shipment_label, email.record.total], ['send', 'Shipment 1 of 2', 23507.5]);
 });
 
