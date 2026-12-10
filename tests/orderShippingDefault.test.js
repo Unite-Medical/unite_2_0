@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {latestOrderShippingAddress,readLatestOrderShipping} from '../api/_lib/orderShippingDefault.js';
+import {latestOrderShippingAddress,readLatestOrderShipping,priorBillingAddresses,readPriorBillingAddresses} from '../api/_lib/orderShippingDefault.js';
 const address={recipient:'Synthetic customer',address1:'2 Fixture Road',city:'Test',zip:'10001',country:'US'};
 const order=(id,date,patch={})=>({id,customer_id:'customer-a',historical:true,created_at:date,shipping_address:address,...patch});
 test('latest actual order wins, independent of saved address order or import update time',()=>{
@@ -23,4 +23,16 @@ test('read is parameterized to selected customer and returns no account credenti
  let query,values;
  const result=await readLatestOrderShipping(async(strings,...args)=>{query=strings.join('?');values=args;return [{data:order('safe','2026-10-01')}];},'customer-a');
  assert.deepEqual(values,['customer-a']);assert.match(query,/tbl='commerce_orders'.*deleted=false.*customer_id/);assert.equal(result.order_id,'safe');assert.equal(result.address.password,undefined);
+});
+test('prior billing addresses: placed orders only, newest first, duplicates collapsed regardless of case or spacing',()=>{
+ const bill=(patch={})=>({...address,company:'Accounts Payable',address1:'9 Ledger Way',...patch});
+ const rows=[order('a','2026-01-01',{number:'1001',billing_address:bill()}),order('b','2026-03-01',{number:'1002',billing_address:bill({address1:' 9 LEDGER way '})}),order('c','2026-02-01',{number:'1003',billing_address:bill({address1:'77 Other St'})}),order('d','2026-04-01',{draft:true,billing_address:bill({address1:'draft only'})}),order('e','2026-04-01',{status:'cancelled',billing_address:bill({address1:'cancelled only'})}),order('f','2026-04-01',{customer_id:'customer-b',billing_address:bill({address1:'someone else'})}),order('g','2026-04-01',{billing_address:{...bill(),zip:''}}),order('h','2026-04-01')];
+ const result=priorBillingAddresses(rows,'customer-a');
+ assert.deepEqual(result.map(r=>[r.order_number,r.address.address1]),[['1002','9 LEDGER way'],['1003','77 Other St']]);
+ assert.equal(result[0].address.company,'Accounts Payable');assert.equal(priorBillingAddresses(rows,'missing').length,0);
+});
+test('billing read is parameterized to the selected customer',async()=>{
+ let query,values;
+ const result=await readPriorBillingAddresses(async(strings,...args)=>{query=strings.join('?');values=args;return [{data:order('safe','2026-10-01',{billing_address:address})}];},'customer-a');
+ assert.deepEqual(values,['customer-a']);assert.match(query,/tbl='commerce_orders'.*deleted=false.*customer_id/);assert.match(query,/billing_address/);assert.equal(result.length,1);
 });
