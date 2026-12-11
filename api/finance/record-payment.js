@@ -1,3 +1,4 @@
+import { shipmentInvoiceDocument } from '../_lib/shipmentInvoicing.js';
 import {atomicTransition} from '../_lib/atomicTransition.js';
 import {isAshley} from '../_lib/launchPolicy.js';
 import crypto from 'node:crypto';
@@ -44,7 +45,9 @@ export default async function handler(req, res) {
         const order=raw.order_id?await row(sql,'orders',raw.order_id):null;
         const lines=raw.order_id?await sql`SELECT data FROM um_rows WHERE tbl='order_items' AND deleted=false AND data->>'order_id'=${raw.order_id}`:[];
         const pick=(r,keys)=>Object.fromEntries(keys.filter(k=>Object.hasOwn(r||{},k)).map(k=>[k,r[k]]));
-        return sendJson(res,200,{ok:true,invoice:financeWorkspace([raw],organizations,syncStates)[0],organization:organizations.find(o=>o.id===raw.customer_id)||null,order:raw.kind==='shipment_freight'?{id:raw.order_id,freight:raw.freight,tax:raw.tax}:pick(order,['id','po_number','freight','tax']),items:raw.kind==='shipment_freight'?[]:lines.map(r=>pick(r.data,['id','sku','name','qty','unit_price','ext_price']))});
+        // A shipment invoice prints only what that shipment billed, from its accounting job.
+        const shipment=raw.kind==='shipment_invoice'?shipmentInvoiceDocument((await sql`SELECT data FROM um_rows WHERE tbl='accounting_jobs' AND deleted=false AND data->>'invoice_id'=${raw.id} LIMIT 1`)[0]?.data,lines.map(r=>r.data)):null;
+        return sendJson(res,200,{ok:true,invoice:financeWorkspace([raw],organizations,syncStates)[0],organization:organizations.find(o=>o.id===raw.customer_id)||null,order:raw.kind==='shipment_freight'?{id:raw.order_id,freight:raw.freight,tax:raw.tax}:{...pick(order,['id','po_number','freight','tax']),...(shipment?{freight:shipment.freight,tax:shipment.tax}:{})},items:raw.kind==='shipment_freight'?[]:shipment?shipment.items:lines.map(r=>pick(r.data,['id','sku','name','qty','unit_price','ext_price']))});
       }
       return sendJson(res,200,{ok:true,invoices:financeWorkspace(invoices.map(r=>r.data),organizations,syncStates),generated_at:new Date().toISOString()});
     }
