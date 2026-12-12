@@ -138,3 +138,13 @@ test('shipment invoice row carries the due date QuickBooks will use', async () =
   assert.equal(shipmentDueDate({ payment_terms: 'net30', placed_at: '2026-12-05T10:00:00Z' }, '2026-12-10T18:08:12Z'), '2027-01-04');
   assert.equal(shipmentDueDate({ payment_terms: 'due_on_receipt', po_date: '2026-12-01' }, '2026-12-10T18:08:12Z'), '2026-12-10');
 });
+
+test('a printed shipment invoice lists only that shipment’s lines, freight and tax', async () => {
+  const { shipmentInvoiceDocument } = await import('../api/_lib/shipmentInvoicing.js');
+  const items = [{ id: 'i1', sku: 'A', name: 'Test A', qty: 300, unit_price: 5.55 }, { id: 'i2', sku: 'B', name: 'Test B', qty: 10, unit_price: 2 }];
+  const doc = shipmentInvoiceDocument({ lines: [{ order_item_id: 'i1', sku: 'A', qty: 100 }], freight: 0, tax: 4.5 }, items);
+  assert.deepEqual(doc, { freight: 0, tax: 4.5, items: [{ id: 'i1', sku: 'A', name: 'Test A', qty: 100, unit_price: 5.55, ext_price: 555 }] });
+  assert.equal(shipmentInvoiceDocument(undefined, items), null);
+  assert.equal(shipmentInvoiceDocument({ lines: [{ order_item_id: 'gone', qty: 1 }] }, items), null);
+});
+

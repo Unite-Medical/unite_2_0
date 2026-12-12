@@ -144,3 +144,13 @@ export async function queueShipmentInvoices(sql, {now = new Date()} = {}) {
  }
  return queued;
 }
+
+// What the printed invoice shows for one shipment: only the lines, freight and tax billed on it, not the whole order.
+export function shipmentInvoiceDocument(job, items) {
+ if (!job?.lines) return null;
+ const lines = job.lines.map(l => {
+  const i = items.find(x => x.id === l.order_item_id);
+  return i ? {id: i.id, sku: i.sku, name: i.name, qty: l.qty, unit_price: i.unit_price, ext_price: round(l.qty * Number(i.unit_price))} : null;
+ });
+ return lines.includes(null) ? null : {freight: job.freight, tax: job.tax, items: lines};
+}
