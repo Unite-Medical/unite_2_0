@@ -12,7 +12,27 @@ export function InvoiceReviewQueue(){
  const load=useCallback(async()=>{try{setData(await workspaceRequest('/api/finance/invoice-review'));setError('');}catch(e){setError(e.message);}},[]);
  useEffect(()=>{Promise.resolve().then(load);},[load]);
  const rows=data?.invoices||[];
- const send=async ids=>{if(!ids.length||busy)return;setBusy(true);setNotice('');try{const out={results:[]};for(let i=0;i<ids.length;i+=25)out.results.push(...(await postWorkspace('/api/finance/invoice-review',{job_ids:ids.slice(i,i+25)})).results);const count={};for(const r of out.results)count[r.status]=(count[r.status]||0)+1;setNotice(Object.entries(count).map(([k,n])=>`${n} ${RESULT[k]||k}`).join(' · ')+(out.results.find(r=>r.reason)?.reason?` — ${out.results.find(r=>r.reason).reason}`:''));setPicked(new Set());await load();}catch(e){await load();setError(e.message);}finally{setBusy(false);}};
+ const send=async ids=>{
+  if(!ids.length||busy)return;
+  setBusy(true);setNotice('');setError('');
+  const results=[],unconfirmed=[];
+  try{
+   for(const id of ids){
+    try{
+     const {results:[result]}=await postWorkspace('/api/finance/invoice-review',{job_ids:[id]});
+     results.push(result);
+    }catch{
+     unconfirmed.push(rows.find(row=>row.job_id===id)?.invoice_number||id);
+    }
+   }
+   const count={};for(const r of results)count[r.status]=(count[r.status]||0)+1;
+   const reason=results.find(r=>r.reason)?.reason;
+   setNotice(Object.entries(count).map(([k,n])=>`${n} ${RESULT[k]||k}`).join(' · ')+(reason?` — ${reason}`:''));
+   setPicked(new Set());
+   await load();
+   if(unconfirmed.length)setError(`Could not confirm the send result for: ${unconfirmed.join(', ')}. Check the queue and sent report before retrying.`);
+  }finally{setBusy(false);}
+ };
  const toggle=id=>setPicked(prev=>{const next=new Set(prev);if(next.has(id))next.delete(id);else next.add(id);return next;});
  return <section className="uw-work-list" aria-label="Invoices ready to send">
   <div className="uw-queue-heading"><h2>Ready to send{data?` (${rows.length})`:''}</h2><div className="uw-queue-filters">{data?.can_send&&rows.length>0&&<button className="uw-button" disabled={busy||!picked.size} onClick={()=>send([...picked])}>Send selected ({picked.size})</button>}<button className="uw-button quiet" onClick={load}>Refresh</button></div></div>

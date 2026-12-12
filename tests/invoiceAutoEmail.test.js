@@ -144,11 +144,11 @@ test('a synced invoice waits for review; only Damon or Ashley releasing it email
   assert.equal(posts.length, 1);
 
   const env = { ORDER_APPROVER_EMAILS: 'ashley@unitemedical.net' };
-  const call = async (session, method) => {
+  const call = async (session, method, jobIds = ['a', 'a']) => {
     const released = [];
     const handler = createInvoiceReviewHandler({ getSql: () => ({}), authorize: async () => ({ ok: true, session }), list: async () => [row], release: async (_s, id) => { released.push(id); return { job_id: id, status: 'sent' }; }, env });
     const res = { setHeader() {}, end(v) { this.body = JSON.parse(v); } };
-    const req = { method, headers: { origin: 'https://x.test', host: 'x.test' }, readable: true, async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify({ job_ids: ['a', 'a', 'b'] })); } };
+    const req = { method, headers: { origin: 'https://x.test', host: 'x.test' }, readable: true, async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify({ job_ids: jobIds })); } };
     await handler(req, res);
     return { status: res.statusCode, body: res.body, released };
   };
@@ -156,6 +156,7 @@ test('a synced invoice waits for review; only Damon or Ashley releasing it email
   assert.deepEqual([finance.status, finance.released], [403, []]);
   assert.equal((await call({ role: 'finance', email: 'other@unitemedical.net' }, 'GET')).body.can_send, false);
   const ashley = await call({ role: 'finance', email: 'ashley@unitemedical.net' }, 'POST');
-  assert.deepEqual([ashley.status, ashley.released], [200, ['a', 'b']]);
+  assert.deepEqual([ashley.status, ashley.released], [200, ['a']]);
+  const oversized = await call({ role: 'finance', email: 'ashley@unitemedical.net' }, 'POST', ['a', 'b']);
+  assert.deepEqual([oversized.status, oversized.released], [400, []]);
 });
-
