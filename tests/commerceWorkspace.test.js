@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,existsSync} from 'node:fs';
-import {resolveSchedulePrice,validateCommercePatch,summarize} from '../api/_lib/commerceWorkspace.js';
+import {resolveSchedulePrice,validateCommercePatch,summarize,readCommerce} from '../api/_lib/commerceWorkspace.js';
 const product={variant_id:'v1',retail:100};
 const fixed={id:'fixed',name:'Customer agreement',status:'active',rows:[{id:'f',variant_id:'v1',status:'active',minimum_quantity:1,unit_price:49}]};
 const volume={id:'volume',name:'Volume',status:'active',rows:[{id:'v',variant_id:'v1',status:'active',minimum_quantity:10,unit_price:40}]};
@@ -20,6 +20,9 @@ test('store order fulfillment follows the warehouse order: shipped, partly shipp
  const {shipmentFulfillment,withShipmentFulfillment}=await import('../api/_lib/commerceWorkspace.js');
  const o={id:'c1',operational_order_id:'UM-1',fulfillment_status:'unfulfilled'};
  assert.equal(shipmentFulfillment(o,'shipped').fulfillment_status,'fulfilled');
+ assert.equal(shipmentFulfillment({...o,workflow_state:'ready'},'shipped').workflow_state,'complete');
+ assert.equal(shipmentFulfillment({...o,workflow_state:'ready'},'partially_shipped').workflow_state,'ready');
+ assert.equal(shipmentFulfillment({...o,workflow_state:'archived'},'shipped').workflow_state,'archived');
  assert.equal(shipmentFulfillment({...o,fulfillment_status:undefined},'partially_shipped').fulfillment_status,'partial');
  assert.equal(shipmentFulfillment(o,'inventory_reserved'),o);
  assert.equal(shipmentFulfillment({...o,fulfillment_status:'cancelled'},'shipped').fulfillment_status,'cancelled');
@@ -34,4 +37,13 @@ test('printed invoice Bill to falls back to the invoice customer name before the
 });
 test('Show selected applies the same warehouse fulfillment as the orders list',()=>{
  assert.match(readFileSync('api/admin/commerce-workspace.js','utf8'),/list_selected[^\n]*withShipmentFulfillment\(sql,data\.rows\)/);
+});
+
+test('The Orders list filters and sorts on the warehouse order’s shipped state, not only the stored value',async()=>{
+ let text='',params=[];const sql=async(strings,...values)=>{text=strings.join('?');params=values;return [];};
+ await readCommerce(sql,{kind:'orders',fulfillment:'fulfilled',sort:'fulfillment_status',dir:'asc'});
+ assert.match(text,/LEFT JOIN um_rows o ON \?='orders' AND o\.tbl='orders' AND o\.deleted=false AND o\.id=r\.data->>'operational_order_id'/);
+ assert.match(text,/o\.data->>'status' IN \('shipped','partially_shipped'\) AND COALESCE\(r\.data->>'fulfillment_status',''\) IN \('','unfulfilled','partial'\)/);
+ assert.equal(params[0],'orders');
+ assert.doesNotMatch(text,/\b(UPDATE|INSERT|DELETE)\b/);
 });
