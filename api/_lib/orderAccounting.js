@@ -120,9 +120,10 @@ export function invoicePoReference(invoice = {}) {
 }
 const normalizedPo = value => String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-// Decides whether QuickBooks may email a synced invoice to the customer. A missing customer PO doesn't block it,
-// but a PO that differs from QuickBooks does, and every send records who entered and approved the order.
-export function planInvoiceEmail({order = {}, job = {}, invoice = {}, settings = {}, customerPoAttached = false, now = new Date()}) {
+// Decides whether QuickBooks may email a synced invoice to the customer. Nothing is emailed until Damon or Ashley
+// release it in Finance. A missing customer PO doesn't block it, but a PO that differs from QuickBooks does, and
+// every send records who entered, approved and released it.
+export function planInvoiceEmail({order = {}, job = {}, invoice = {}, customerPoAttached = false, now = new Date()}) {
  const enteredBy = order.approval?.requested_by || order.created_by_email || (order.order_source && order.order_source !== 'admin' ? 'customer (online order)' : order.created_by) || null;
  const orderPo = String(order.po_number || '').trim();
  const qboPo = invoice.po_reference || null;
@@ -132,12 +133,13 @@ export function planInvoiceEmail({order = {}, job = {}, invoice = {}, settings =
   order_id: order.id || job.order_id || null, order_number: order.source_order_number || order.id || null, customer_name: order.customer_name || null,
   customer_po_number: orderPo || null, qbo_po_number: qboPo, po_check: poCheck, customer_po_attached: Boolean(customerPoAttached),
   shipment_label: job.shipment_label || null, entered_by: enteredBy, approved_by: order.approval?.approver_name || order.approval?.approver_email || (order.approval?.policy ? 'automatic (' + order.approval.policy + ')' : null),
+  released_by: job.invoice_email?.released_by || null, released_at: job.invoice_email?.released_at || null, realm_id: job.invoice_email?.realm_id || null,
  };
  const to = String(invoice.bill_email || order.contact_email || '').trim().toLowerCase();
  const hold = reason => ({action: 'hold', record: {...record, status: 'held', reason, to: to || null}});
  // Only invoices that synced after auto-email went live are marked pending; older ones are never emailed.
  if (job.status !== 'synced' || !invoice.id || !['pending', 'failed', 'sending'].includes(job.invoice_email?.status)) return {action: 'none'};
- if (settings.auto_email_invoices === false) return {action: 'skip', record: {...record, status: 'not_sent', reason: 'Automatic invoice email is turned off.', to: to || null}};
+ if (!job.invoice_email.released_by) return {action: 'review'};
  if (Number(job.invoice_email?.attempts || 0) >= 3) return hold('QuickBooks could not email the invoice after 3 tries.');
  if (poCheck === 'mismatch') return hold('Customer PO ' + orderPo + ' on the order does not match PO ' + qboPo + ' in QuickBooks.');
  if (!enteredBy) return hold('No rep is recorded as entering this order.');
@@ -174,10 +176,15 @@ export async function emailAccountingJob(sql, jobId, {getContext = qboAccessCont
  const orderId = job.order_id;
  const perShipment = job.kind === 'qbo_shipment_invoice';
  const order = await get('orders', orderId) || {};
- const settings = await get('accounting_settings', 'qbo') || {};
  const attached = await sql`SELECT 1 FROM um_rows WHERE tbl='purchase_orders' AND deleted=false AND data->>'order_id'=${orderId} AND data->'customer_po_file' IS NOT NULL LIMIT 1`.catch(() => []);
- const plan = planInvoiceEmail({order, job, invoice: job.invoice, settings, customerPoAttached: attached.length > 0, now});
+ const plan = planInvoiceEmail({order, job, invoice: job.invoice, customerPoAttached: attached.length > 0, now});
  if (plan.action === 'none') return plan;
+ if (plan.action === 'review') {
+  // Queued before review was required: park it for Finance instead of emailing.
+  await sql`UPDATE um_rows SET data=jsonb_set(data,'{invoice_email,status}','"awaiting_review"'),updated_at=now() WHERE tbl='accounting_jobs' AND id=${job.id} AND deleted=false
+   AND data->'invoice_email'->>'status' IN ('pending','failed','sending') AND data->'invoice_email'->>'released_by' IS NULL`;
+  return plan;
+ }
  let record = plan.record;
  if (plan.action === 'send') {
   const attempts = Number(job.invoice_email?.attempts || 0) + 1;
@@ -317,7 +324,7 @@ export async function syncAccountingJob(sql, jobId, {getContext = qboAccessConte
  const result = {
   ...job, ...flags, ...(createAttempt ? {create_attempt: createAttempt} : {}),
   ...(invoice ? {invoice} : {}), status, attempts: (job.attempts || 0) + 1, last_error: lastError, updated_at: updatedAt,
-  ...(status === 'synced' && !job.invoice_email ? {invoice_email: {status: 'pending', realm_id: context?.realmId || null}} : {}),
+  ...(status === 'synced' && !job.invoice_email ? {invoice_email: {status: 'awaiting_review', realm_id: context?.realmId || null}} : {}),
  };
  delete result.claim;
  const resultJson = JSON.stringify(result);
@@ -347,3 +354,31 @@ export async function syncAccountingJob(sql, jobId, {getContext = qboAccessConte
  }
  return result;
 }
+
+// Finance's "Ready to send" list: synced invoices waiting for Damon or Ashley, with what would happen on Send.
+export async function invoicesAwaitingReview(sql, {now = new Date()} = {}) {
+ const jobs = (await sql`SELECT data FROM um_rows WHERE tbl='accounting_jobs' AND deleted=false AND data->>'status'='synced' AND data->'invoice_email'->>'status'='awaiting_review' ORDER BY updated_at ASC LIMIT 200`).map(r => r.data);
+ if (!jobs.length) return [];
+ const orders = new Map((await sql`SELECT id,data FROM um_rows WHERE tbl='orders' AND deleted=false AND id=ANY(${jobs.map(j => String(j.order_id))}::text[])`).map(r => [r.id, r.data]));
+ const local = new Map((await sql`SELECT id,data FROM um_rows WHERE tbl='invoices' AND deleted=false AND id=ANY(${jobs.map(j => String(j.invoice_id || ''))}::text[])`).map(r => [r.id, r.data]));
+ return jobs.map(job => {
+  const order = orders.get(job.order_id) || {};
+  const plan = planInvoiceEmail({order, job: {...job, invoice_email: {...job.invoice_email, status: 'pending', released_by: 'preview'}}, invoice: job.invoice, now});
+  const r = plan.record || {};
+  return {job_id: job.id, invoice_id: r.invoice_id, invoice_number: r.invoice_number, local_invoice_id: job.invoice_id || null, total: r.total, due_date: local.get(job.invoice_id)?.due_date || null,
+   customer_name: r.customer_name, order_id: r.order_id, order_number: r.order_number, shipment_label: r.shipment_label, customer_po_number: r.customer_po_number, po_check: r.po_check,
+   entered_by: r.entered_by, approved_by: r.approved_by, to: r.to || null, bill_to: order.billing_address || null, will_hold: plan.action === 'hold' ? r.reason : null};
+ });
+}
+
+// Damon or Ashley pressed Send: release the invoice once, then have QuickBooks email it.
+export async function releaseInvoiceEmail(sql, jobId, actor, options = {}) {
+ const at = (options.now || new Date()).toISOString();
+ const release = JSON.stringify({status: 'pending', released_by: actor.email || actor.user_id, released_at: at});
+ const released = await sql`UPDATE um_rows SET data=jsonb_set(data,'{invoice_email}',(data->'invoice_email')||${release}::jsonb),updated_at=now() WHERE tbl='accounting_jobs' AND id=${String(jobId)} AND deleted=false
+  AND data->>'status'='synced' AND data->'invoice_email'->>'status'='awaiting_review' RETURNING id`;
+ if (!released.length) return {job_id: jobId, status: 'not_waiting'};
+ const out = await emailAccountingJob(sql, jobId, options);
+ return {job_id: jobId, status: out.record?.status || 'pending', reason: out.record?.reason || null};
+}
+
