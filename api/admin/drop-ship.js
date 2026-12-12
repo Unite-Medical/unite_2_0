@@ -136,6 +136,7 @@ async function saveSupplierDrafts(sql, live, {order, items, pos, shortage}, body
   const input = {
     lines: body.lines, vendor_id: body.vendor_id, ship_to: body.ship_to, payment_terms: body.payment_terms,
     vendor_notes: body.vendor_notes, expected_ship_date: body.expected_ship_date, packing_slip: body.packing_slip,
+    packing_slip_po_id: body.packing_slip_po_id, po_id: body.po_id,
     supplier_freight: body.supplier_freight, freight_by_vendor: body.freight_by_vendor && typeof body.freight_by_vendor === 'object' ? body.freight_by_vendor : undefined,
   };
   const {writes, cancels} = planSupplierPos({order, items, pos, input, vendors, actor: live.session, shortage, upload});

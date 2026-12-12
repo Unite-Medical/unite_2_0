@@ -106,6 +106,7 @@ function DropShipDetail({ orderId }) {
   const [notice, setNotice] = useState(params.get('new') ? 'Order submitted. Upload the customer’s PO, pick the supplier and enter the cost of goods, then save.' : '');
   const [busy, setBusy] = useState('');
   const [selectedPoId, setSelectedPoId] = useState('');
+  const [slipEdit, setSlipEdit] = useState(null);
   const load = useCallback(async () => {
     try {
       const res = await fetch(`${API}?order_id=${encodeURIComponent(orderId)}`, { credentials: 'include' });
@@ -117,9 +118,9 @@ function DropShipDetail({ orderId }) {
       setForm({
         vendor_id: po?.vendor_id || '', lines: linesFrom(json.items, pos), ship_to: po?.ship_to || shipFromOrder(json.order),
         payment_terms: po?.payment_terms || '', vendor_notes: po?.vendor_notes || '', expected_ship_date: po?.expected_ship_date || '',
-        packing_slip: po?.packing_slip || null,
         freight_by_vendor: Object.fromEntries(pos.filter((p) => p.vendor_id).map((p) => [p.vendor_id, p.supplier_freight ? String(p.supplier_freight) : ''])),
       });
+      setSlipEdit(null);
       setIssues(json.issues || []);
     } catch (e) { setError(e.message); }
   }, [orderId]);
@@ -147,8 +148,11 @@ function DropShipDetail({ orderId }) {
   // Lines not yet on an approved PO can still be assigned and costed, even when another supplier's PO has gone out.
   const editable = !po || ['draft', 'cancelled'].includes(po.status) || (multi && form.lines.some((l) => !l.locked));
   const poEditable = !po || ['draft', 'cancelled'].includes(po.status);
+  const slipItems = po ? items.filter((item) => po.line_items?.some((line) => line.order_item_id === item.id)) : items;
+  const selectedSlip = slipEdit?.poId === (po?.id || null) ? slipEdit.value : po?.packing_slip;
   const saveBody = () => ({
     action: 'save_draft', ...form, revisions: Object.fromEntries(pos.map((p) => [p.id, p.revision])),
+    ...(slipEdit ? {packing_slip: slipEdit.value, packing_slip_po_id: slipEdit.poId} : {}),
     lines: form.lines.filter((l) => !l.locked).map((l) => ({ order_item_id: l.order_item_id, cost: l.cost, supplier_sku: l.supplier_sku, vendor_id: multi ? l.vendor_id || form.vendor_id : form.vendor_id })),
   });
   const shortage = data.shortage;
@@ -184,7 +188,7 @@ function DropShipDetail({ orderId }) {
           <FreightCard data={data} form={form} setForm={setForm} editable={editable} multi={multi} />
           {toWarehouse ? <Section title="Ship to"><p className="m-0 text-ink-2">Unite Medical warehouse (receiving).</p></Section> : <ShipToCard form={form} setForm={setForm} editable={editable} order={order} />}
           {!toWarehouse && order.customer_pickup && <PickupCard po={po} busy={busy} run={run} />}
-          {!toWarehouse && <PackingSlipCard po={po} form={form} setForm={setForm} editable={editable} orderId={orderId} items={items} order={order} />}
+          {!toWarehouse && <PackingSlipCard po={po} slip={selectedSlip} onChange={(value) => setSlipEdit({poId: po?.id || null, value})} editable={poEditable} orderId={orderId} items={slipItems} order={order} />}
           {editable && (
             <div className="flex flex-wrap gap-2">
               <Button variant="primary" disabled={!!busy} onClick={() => run('save', saveBody(), (json) => (json.purchase_orders?.length > 1 ? `Saved as ${json.purchase_orders.length} supplier POs, one per supplier. Damon and Ashley approve each one.` : 'Saved. Damon and Ashley can now approve it.'))}>{busy === 'save' ? 'Saving…' : po?.status === 'draft' ? 'Save changes' : 'Save and send for approval'}</Button>
@@ -403,9 +407,9 @@ function ShipToCard({ form, setForm, editable, order }) {
   );
 }
 
-function PackingSlipCard({ po, form, setForm, editable, orderId, items, order }) {
-  const slip = form.packing_slip || defaultSlip(items, order);
-  const set = (patch) => setForm({ ...form, packing_slip: { ...slip, ...patch } });
+function PackingSlipCard({ po, slip: savedSlip, onChange, editable, orderId, items, order }) {
+  const slip = savedSlip || defaultSlip(items, order);
+  const set = (patch) => onChange({ ...slip, ...patch });
   const from = slip.from || {};
   const toggle = (key, label) => <label className="flex items-center gap-2"><input type="checkbox" disabled={!editable} checked={slip[key] !== false} onChange={(e) => set({ [key]: e.target.checked })} />{label}</label>;
   return (

@@ -197,7 +197,14 @@ test('re-saving keeps each supplier its own saved packing-slip lines', () => {
   const lines = [lineFor(items, 'TYF-1', {vendor_id: 'v_cordx', cost: 3}), lineFor(items, 'GEN-2', {vendor_id: 'v_gen', cost: 4})];
   const first = planSupplierPos({order, items, vendors, actor: jacobe, now: at, input: {lines}}).writes.map((w) => w.po);
   first[1].packing_slip.lines = [{order_item_id: items[1].id, sku: 'GEN-2', description: 'Custom', qty: 100}];
+  first[1].packing_slip.show_address = false;
+  first[1].packing_slip.note = 'Supplier B note';
   const again = planSupplierPos({order, items, pos: first, vendors, actor: jacobe, now: at, input: {lines, packing_slip: first[0].packing_slip}}).writes.map((w) => w.po);
   assert.equal(again[1].packing_slip.lines[0].description, 'Custom');
+  assert.equal(again[1].packing_slip.show_address, false);
+  assert.equal(again[1].packing_slip.note, 'Supplier B note');
   assert.deepEqual(again[0].packing_slip.lines.map((l) => l.sku), ['TYF-1']);
+  const updated = planSupplierPos({order, items, pos: again, vendors, actor: jacobe, now: at, input: {lines, packing_slip_po_id: again[1].id, packing_slip: {...again[1].packing_slip, note: 'Updated B'}}}).writes.map((w) => w.po);
+  assert.deepEqual(updated[0].packing_slip, again[0].packing_slip);
+  assert.equal(updated[1].packing_slip.note, 'Updated B');
 });

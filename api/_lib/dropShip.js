@@ -298,6 +298,7 @@ export function planSupplierPos({order, items = [], pos = [], input = {}, vendor
   const used = new Set();
   let nextPart = Math.max(0, ...pos.map(supplierPart)) + 1;
   const writes = [];
+  const slipPoId = input.packing_slip_po_id || (drafts.find((po) => po.id === input.po_id) || drafts[0])?.id;
   for (const [vendorId, groupItems] of groups) {
     const reuse = editable.find((po) => !used.has(po.id) && (po.vendor_id || '') === vendorId && po.status === 'draft')
       || editable.find((po) => !used.has(po.id) && (po.vendor_id || '') === vendorId)
@@ -312,11 +313,13 @@ export function planSupplierPos({order, items = [], pos = [], input = {}, vendor
     });
     const freightInput = input.freight_by_vendor && Object.hasOwn(input.freight_by_vendor, vendorId) ? input.freight_by_vendor[vendorId] : groups.size === 1 && input.supplier_freight !== undefined ? input.supplier_freight : sameVendor ? reuse.supplier_freight : 0;
     const groupIds = new Set(groupItems.map((item) => item.id));
-    const slip = input.packing_slip ?? reuse?.packing_slip;
+    const editsSlip = slipPoId ? sameVendor && reuse.id === slipPoId : !pos.length && !writes.length;
+    const priorSlip = sameVendor ? reuse.packing_slip : null;
+    const slip = (editsSlip ? input.packing_slip : null) ?? priorSlip;
     const ownLines = (source) => (Array.isArray(source?.lines) ? source.lines.filter((l) => (l.order_item_id ? groupIds.has(l.order_item_id) : !writes.length)) : []);
-    // The page edits one PO's slip at a time, so other suppliers keep the slip lines already saved on their PO.
-    const slipLines = ownLines(input.packing_slip).length ? ownLines(input.packing_slip) : ownLines(reuse?.packing_slip);
-    const packingSlip = slip ? {...slip, lines: slipLines?.length ? slipLines : undefined} : slip;
+    const editedLines = editsSlip || !pos.length ? ownLines(input.packing_slip) : [];
+    const slipLines = editedLines.length ? editedLines : ownLines(priorSlip);
+    const packingSlip = slip || slipLines.length ? {...slip, lines: slipLines.length ? slipLines : undefined} : {};
     const paymentTerms = groups.size === 1 && input.payment_terms !== undefined ? input.payment_terms : sameVendor && reuse.payment_terms ? reuse.payment_terms : vendor?.payment_terms;
     const draft = normalizeDropShipDraft({
       input: {...input, lines, supplier_freight: freightInput, payment_terms: paymentTerms, ship_to: input.ship_to ?? reuse?.ship_to, vendor_notes: input.vendor_notes ?? reuse?.vendor_notes, expected_ship_date: input.expected_ship_date ?? reuse?.expected_ship_date, packing_slip: packingSlip},
