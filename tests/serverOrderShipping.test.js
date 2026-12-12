@@ -5,7 +5,7 @@ function reviewed(order){return {...order,finance_release:{actor_id:'ashley',act
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildLabelRequest, applyLabelEvidence, warehouseShipping } from '../api/_lib/orderShipping.js';
+import { buildLabelRequest, applyLabelEvidence, warehouseShipping, testLabelsEnabled, testLabel } from '../api/_lib/orderShipping.js';
 
 const order = reviewed({
   ship_from:{street1:'1 Test Warehouse',city:'Atlanta',state:'GA',postalCode:'30303',country:'US'},
@@ -127,4 +127,37 @@ test('staff order label uses the warehouse-entered box, then the approved carton
   const [quoted] = readyToShipOrders({ orders: [{ ...staff, shipping_package: { weight: { value: 1 } } }], items, storeProducts: store });
   assert.equal(quoted.box_entry, false);
   assert.equal(quoted.box, null);
+});
+
+test('staging test labels are off by default, only honoured on the staging project, and satisfy label evidence without postage', () => {
+  assert.equal(testLabelsEnabled({}), false);
+  assert.equal(testLabelsEnabled({ SHIPSTATION_TEST_LABELS: '1', VERCEL_ENV: 'production', VERCEL_PROJECT_PRODUCTION_URL: 'www.unitemedical.net' }), false);
+  assert.equal(testLabelsEnabled({ SHIPSTATION_TEST_LABELS: '1', VERCEL_ENV: 'production' }), false);
+  assert.equal(testLabelsEnabled({ SHIPSTATION_TEST_LABELS: 'true', VERCEL_ENV: 'preview' }), false);
+  assert.equal(testLabelsEnabled({ SHIPSTATION_TEST_LABELS: '1', VERCEL_ENV: 'production', VERCEL_PROJECT_PRODUCTION_URL: 'staging.unitemedical.net' }), true);
+  assert.equal(testLabelsEnabled({ SHIPSTATION_TEST_LABELS: '1', VERCEL_ENV: 'preview', VERCEL_PROJECT_PRODUCTION_URL: 'www.unitemedical.net' }), false);
+  assert.equal(testLabelsEnabled({ SHIPSTATION_TEST_LABELS: '1' }), false);
+  assert.equal(testLabelsEnabled({ SHIPSTATION_TEST_LABELS: '1', VERCEL_ENV: 'preview', VERCEL_PROJECT_PRODUCTION_URL: 'staging.unitemedical.net' }), true);
+  const request = buildLabelRequest({ order, address, items });
+  const provider = testLabel(request.body);
+  assert.match(provider.trackingNumber, /^TEST[0-9A-F]{16}$/);
+  assert.equal(provider.shipmentCost, 0);
+  assert.deepEqual(testLabel(request.body), provider);
+  const applied = applyLabelEvidence({ order, request, provider });
+  assert.equal(applied.ok, true);
+  assert.equal(applied.order.status, 'ready_to_ship');
+  assert.ok(Buffer.from(applied.shipment.label_data_base64, 'base64').toString().startsWith('%PDF'));
+});
+
+test('customer pickup never appears in the label queue or buys postage with a known package', async () => {
+  const {createOrderLabel, readyToShipOrders} = await import('../api/_lib/orderShipping.js');
+  const pickup = reviewed({...order, shipping_selection: {kind: 'pickup'}});
+  assert.deepEqual(readyToShipOrders({orders: [pickup], items, addresses: [address]}), []);
+  assert.equal(buildLabelRequest({order: pickup, items, address}).reason, 'customer_pickup_no_label');
+  const noStoredBox = {...pickup, shipping_package: null};
+  const carton = [{sku: 'SKU-A', shipping_packages: [{approved: true, quantity: 2, weight_lb: 5, length_in: 10, width_in: 8, height_in: 6}]}];
+  assert.equal(warehouseShipping(noStoredBox, items, carton).shipping_package, undefined);
+  const sql = async (_strings, table) => { assert.equal(table, 'orders'); return [{data: noStoredBox}]; };
+  const result = await createOrderLabel(sql, noStoredBox.id, {fetchImpl: () => assert.fail('pickup must not call ShipStation')});
+  assert.equal(result.reason, 'customer_pickup_no_label');
 });
