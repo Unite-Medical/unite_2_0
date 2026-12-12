@@ -14,6 +14,7 @@ import {IN_STOCK_APPROVAL_POLICY,SPLIT_APPROVAL_POLICY,SUPPLIER_PO_APPROVAL_POLI
 import {normalizeDropShipDraft,shortageItems,shortagePoId,shortageShipment} from '../_lib/dropShip.js';
 import {releasePaidOrder} from '../_lib/orderLifecycle.js';
 import {isJacobe} from '../_lib/launchPolicy.js';
+import {duplicateOf} from '../_lib/poIntake.js';
 export function createOrderDraftHandler({getSql=()=>process.env.DATABASE_URL?neon(process.env.DATABASE_URL):null,authorize=authorizeLiveRequest,syncAccounting=syncOrderAccounting,scopeFor=operationalCustomerScope,loadStock=loadOrderStock,releaseOrder=releasePaidOrder}={}){
 return async function handler(req,res){
  res.setHeader('Cache-Control','no-store, private');
@@ -60,6 +61,16 @@ return async function handler(req,res){
   if(body.action==='save'){
    const saved=existing?await sql`UPDATE um_rows SET data=${JSON.stringify(draft)}::jsonb,updated_at=now() WHERE tbl='commerce_orders' AND id=${id} AND deleted=false AND COALESCE((data->>'revision')::integer,0)=${existing.revision} AND data->>'draft'='true' RETURNING id`:await sql`INSERT INTO um_rows(tbl,id,data) VALUES('commerce_orders',${id},${JSON.stringify(draft)}::jsonb) ON CONFLICT(tbl,id) DO NOTHING RETURNING id`;
    if(!saved.length)throw new Error('This draft changed. Refresh before saving.');return sendJson(res,200,{ok:true,data:draft,issues});
+  }
+  if(draft.intake){
+   if(body.intake_verified!==true)throw new Error('Check this draft against the customer’s emailed PO and tick “I checked this against the PO” before submitting.');
+   const po=String(draft.po_number||'').trim().toLowerCase(),ack=draft.intake.duplicate_acknowledged;
+   if(draft.customer_id&&po&&!(ack&&ack.customer_id===draft.customer_id&&ack.po_number===po)){
+    const same=(await sql`SELECT data FROM um_rows WHERE tbl='commerce_orders' AND deleted=false AND id<>${id} AND data->>'customer_id'=${draft.customer_id} AND lower(trim(data->>'po_number'))=${po}`).map(r=>r.data).filter(r=>r.draft!==true);
+    const dup=duplicateOf(same,{customerId:draft.customer_id,poNumber:draft.po_number,excludeId:id});
+    if(dup)throw new Error(`PO ${draft.po_number} is already on order ${dup.number}. Update that order instead, or dismiss this emailed PO.`);
+   }
+   draft.intake_verified_by=live.session.email||live.session.user_id;draft.intake_verified_at=new Date().toISOString();
   }
   const fulfillment=isJacobe(live.session)?planSubmissionFulfillment({draft,stock:draft.fulfillment_mode==='vendor_drop_ship'?null:await stockFor(),actor:live.session,choice:body.fulfillment}):{mode:'approval'};
   if(fulfillment.mode==='decision_required')return sendJson(res,409,{error:'Some items are short in the warehouse. Choose how to handle the missing stock.',decision_required:true,stock:fulfillment.stock});

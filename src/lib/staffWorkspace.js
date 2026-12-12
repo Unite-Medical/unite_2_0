@@ -11,9 +11,10 @@ export const STAFF_TEAMS = {
 export function staffHome(role) { return STAFF_ROLES.includes(role) ? '/work' : role === 'distributor' ? '/distributor' : '/dashboard'; }
 const APPROVALS={label:'Waiting for approval',path:'/staff/order-approvals',id:'order-approvals'};
 const DROP_SHIP={label:'Drop-ship orders',path:'/staff/drop-ship',id:'drop-ship'};
+const EMAILED_POS={label:'Emailed POs',path:'/staff/emailed-pos',id:'emailed-pos'};
 export function staffShortcuts(role, options) {
  const list=roleShortcuts(role, options),at=list.findIndex(i=>i.id==='orders');
- const extra=['admin','sales','sales_manager','finance'].includes(role)?[APPROVALS,DROP_SHIP]:[APPROVALS];
+ const extra=['admin','sales','sales_manager'].includes(role)?[EMAILED_POS,APPROVALS,DROP_SHIP]:role==='finance'?[APPROVALS,DROP_SHIP]:[APPROVALS];
  if(at>=0)return [...list.slice(0,at+1),...extra.map(i=>({...i,group:list[at].group})),...list.slice(at+1)];
  return [list[0],...extra.map(i=>({...i,group:list[0].group})),...list.slice(1)];
 }

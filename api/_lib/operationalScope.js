@@ -13,4 +13,4 @@ export async function operationalCustomerScope(sql,session,req,env=process.env){
 }
 export const customerInScope=(scope,id)=>scope===null||scope.includes(id);
 
-export const draftInScope=(scope,record,session)=>customerInScope(scope,record.customer_id)||(!record.customer_id&&record.draft===true&&record.created_by===session.user_id);
+export const draftInScope=(scope,record,session)=>customerInScope(scope,record.customer_id)||(!record.customer_id&&record.draft===true&&(record.created_by===session.user_id||record.intake?.source==='email'));

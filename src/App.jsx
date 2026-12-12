@@ -109,6 +109,7 @@ const CommerceChat = lazy(() => import('./pages/admin/CommerceChat.jsx').then(m=
 const CommerceOrderCreate = lazy(() => import('./pages/admin/CommerceOrderCreate.jsx').then(m=>({default:m.CommerceOrderCreate})));
 const CommerceOrders = lazy(() => import('./pages/admin/CommerceOrders.jsx').then(m=>({default:m.CommerceOrders})));
 const OrderApprovals = lazy(() => import('./pages/admin/OrderApprovals.jsx').then(m=>({default:m.OrderApprovals})));
+const EmailedPOs = lazy(() => import('./pages/admin/EmailedPOs.jsx').then(m=>({default:m.EmailedPOs})));
 const DropShipOrders = lazy(() => import('./pages/admin/DropShipOrders.jsx').then(m=>({default:m.DropShipOrders})));
 const CommercePricing = lazy(() => import('./pages/admin/CommercePricing.jsx').then(m=>({default:m.CommercePricing})));
 const CommerceDataReview = lazy(() => import('./pages/admin/CommercePricing.jsx').then(m=>({default:m.CommerceDataReview})));
@@ -320,6 +321,7 @@ export default function App() {
           <Route path="/admin/quotes"    element={<RequireSession roles={['admin','sales','sales_manager']}><AdminQuotes /></RequireSession>} />
           <Route path="/admin/sourcing"  element={<RequireAdmin><AdminSourcing /></RequireAdmin>} />
           <Route path="/admin/orders" element={<RequireAdmin><CommerceOrders /></RequireAdmin>} />
+          <Route path="/staff/emailed-pos" element={<RequireSession roles={['admin','sales','sales_manager']}><EmailedPOs /></RequireSession>} />
           <Route path="/staff/drop-ship" element={<RequireSession roles={['admin','sales','sales_manager','finance']}><DropShipOrders /></RequireSession>} />
           <Route path="/staff/drop-ship/:orderId" element={<RequireSession roles={['admin','sales','sales_manager','finance']}><DropShipOrders /></RequireSession>} />
           <Route path="/staff/order-approvals" element={<RequireSession roles={['admin','sales','sales_manager','customer_service','warehouse_operator','warehouse_manager','finance','sourcing','sourcing_manager']}><OrderApprovals /></RequireSession>} />
