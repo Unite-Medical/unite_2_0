@@ -313,11 +313,11 @@ export function planSupplierPos({order, items = [], pos = [], input = {}, vendor
     });
     const freightInput = input.freight_by_vendor && Object.hasOwn(input.freight_by_vendor, vendorId) ? input.freight_by_vendor[vendorId] : groups.size === 1 && input.supplier_freight !== undefined ? input.supplier_freight : sameVendor ? reuse.supplier_freight : 0;
     const groupIds = new Set(groupItems.map((item) => item.id));
-    const editsSlip = slipPoId ? sameVendor && reuse.id === slipPoId : !pos.length && !writes.length;
+    const editsSlip = slipPoId ? sameVendor && reuse.id === slipPoId : !pos.length;
     const priorSlip = sameVendor ? reuse.packing_slip : null;
     const slip = (editsSlip ? input.packing_slip : null) ?? priorSlip;
     const ownLines = (source) => (Array.isArray(source?.lines) ? source.lines.filter((l) => (l.order_item_id ? groupIds.has(l.order_item_id) : !writes.length)) : []);
-    const editedLines = editsSlip || !pos.length ? ownLines(input.packing_slip) : [];
+    const editedLines = editsSlip ? ownLines(input.packing_slip) : [];
     const slipLines = editedLines.length ? editedLines : ownLines(priorSlip);
     const packingSlip = slip || slipLines.length ? {...slip, lines: slipLines.length ? slipLines : undefined} : {};
     const paymentTerms = groups.size === 1 && input.payment_terms !== undefined ? input.payment_terms : sameVendor && reuse.payment_terms ? reuse.payment_terms : vendor?.payment_terms;
