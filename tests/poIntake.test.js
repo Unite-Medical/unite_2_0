@@ -5,6 +5,36 @@ import {suggestProducts} from '../api/_lib/poIntakeExtract.js';
 import {pollMailbox, processMessage} from '../api/_lib/poIntakeProcess.js';
 import {createOrderDraftHandler} from '../api/admin/order-drafts.js';
 import {draftInScope} from '../api/_lib/operationalScope.js';
+import pollIntakeCron from '../api/internal/po-intake.js';
+
+test('the PO intake cron requires exact opt-in and still requires authorization and a non-staging environment', async () => {
+  const env = process.env;
+  const keys = ['PO_INTAKE_ENABLED', 'UNITE_ENVIRONMENT', 'CRON_SECRET'];
+  const prior = keys.map(key => env[key]);
+  const request = async () => {
+    const res = {setHeader() {}, end(value) { this.body = JSON.parse(value); }};
+    await pollIntakeCron({method: 'GET', headers: {}}, res);
+    return [res.statusCode, res.body];
+  };
+  try {
+    env.CRON_SECRET = 'test-only';
+    for (const environment of ['production', 'staging', 'preview', undefined]) {
+      if (environment === undefined) delete env.UNITE_ENVIRONMENT;
+      else env.UNITE_ENVIRONMENT = environment;
+      for (const flag of [undefined, '0', 'true']) {
+        if (flag === undefined) delete env.PO_INTAKE_ENABLED;
+        else env.PO_INTAKE_ENABLED = flag;
+        assert.deepEqual(await request(), [200, {ok: true, skipped: 'po_intake_disabled'}]);
+      }
+    }
+    env.PO_INTAKE_ENABLED = '1';
+    assert.deepEqual(await request(), [401, {error: 'unauthorized'}]);
+    env.UNITE_ENVIRONMENT = 'staging';
+    assert.deepEqual(await request(), [200, {ok: true, skipped: 'staging_manual_testing'}]);
+  } finally {
+    keys.forEach((key, i) => { if (prior[i] === undefined) delete env[key]; else env[key] = prior[i]; });
+  }
+});
 
 const b64 = value => Buffer.from(value).toString('base64url');
 const customer = {id: 'cust-1', name: 'Pat Buyer', company: 'Synthetic Clinic LLC', email: 'buyer@clinic.example', status: 'active', terms: 'due_on_receipt', tax_exempt: false, price_lists: [], addresses: [{id: 'a1', is_default: true, recipient: 'Pat Buyer', company: 'Synthetic Clinic', address1: '1 Dock Way', city: 'Testville', province: 'NY', zip: '10001', country: 'US'}]};
