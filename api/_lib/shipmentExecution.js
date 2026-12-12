@@ -4,6 +4,7 @@ import {isAshley,isJacobe,isDamon,emailOf,JACOBE_AUTHORITY_EMAILS} from './launc
 import {orderApprovalGate} from './orderApproval.js';
 import {paymentReleaseGate} from './financialDecisions.js';
 import {planPaidOrderRelease,planOrderHandoff} from './orderLifecycle.js';
+import {hasPlannedShipments} from './shipmentPlanShape.js';
 
 const hash=v=>crypto.createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const clean=v=>String(v||'').trim().slice(0,2000);
@@ -28,7 +29,7 @@ export function shipmentExecutionGate(order,shipment,invoice){
 }
 export function planShipmentExecution({order,items=[],invoice=null,record=null,reservations=[],inventory=[],lots=[],ownerLots=[],actor,input,now=new Date()}){
   if(order?.fulfillment_mode==='vendor_drop_ship')return {ok:false,reason:'vendor_drop_ship'};
-  if(!order?.id||!(order.shipment_plan?.length>1))return {ok:false,reason:'split_order_required'};
+  if(!order?.id||!hasPlannedShipments(order))return {ok:false,reason:'split_order_required'};
   if(Number(input.expected_revision)!==Number(order.shipping_plan_revision||0))return {ok:false,reason:'records_changed_refresh'};
   const shipment=order.shipment_plan.find(s=>s.id===input.shipment_id);if(!shipment)return {ok:false,reason:'shipment_not_found'};
   if(shipment.supply?.destination==='customer')return {ok:false,reason:'supplier_ships_direct'};
@@ -66,6 +67,11 @@ export function planShipmentExecution({order,items=[],invoice=null,record=null,r
   const scoped=reservations.filter(r=>r.shipment_plan_id===shipment.id&&['held','committed'].includes(r.status));
   if(input.action==='release'){
     if(!isAshley(actor))return {ok:false,reason:'ashley_release_required'};
+    // Supplier stock already held for this shipment on receipt: release keeps that hold instead of allocating again.
+    if(shipment.stock_held&&shipment.status==='planned'&&!record&&scoped.length&&scoped.every(r=>r.status==='held')){
+      current.status='inventory_reserved';current.release=event;
+      return {ok:true,order:next,record:{reservation_cycle:1,id:shipmentRecordId(order.id,shipment.id),order_id:order.id,shipment_plan_id:shipment.id,status:'inventory_reserved',created_at:at}};
+    }
     if(shipment.status!=='planned'||record&&!['voided'].includes(record.status)||scoped.some(r=>['held','committed'].includes(r.status)))return {ok:false,reason:'shipment_already_released'};
     if(reservations.some(r=>!r.shipment_plan_id&&['held','committed'].includes(r.status)))return {ok:false,reason:'existing_allocation_needs_reconciliation'};
     const selected=[],cycle=Number(record?.reservation_cycle||0)+1;

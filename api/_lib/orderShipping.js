@@ -3,6 +3,7 @@ import { orderApprovalGate } from './orderApproval.js';
 import crypto from 'node:crypto';
 import {shippingOrigin,validShippingOrigin} from './shippingOrigin.js';
 import {shippingPackage} from './checkoutEstimate.js';
+import { hasPlannedShipments } from './shipmentPlanShape.js';
 
 function stableId(prefix, value) {
   return `${prefix}_${crypto.createHash('sha256').update(String(value)).digest('hex').slice(0, 20)}`;
@@ -11,7 +12,7 @@ function number(value) { return Number(value) || 0; }
 const isPickup = order => order?.shipping_selection?.kind === 'pickup' || ['customer_pickup', 'distributor_pickup'].includes(order?.fulfillment_mode);
 
 export function buildLabelRequest({ order, address, items = [], now = new Date(), fallback = null } = {}) {
-  if (order?.shipment_plan?.length > 1) return { ok: false, reason: 'split_shipment_fulfillment_review_required' };
+  if (hasPlannedShipments(order)) return { ok: false, reason: 'split_shipment_fulfillment_review_required' };
   if (!order) return { ok: false, reason: 'order_not_found' };
   if (isPickup(order)) return { ok: false, reason: 'customer_pickup_no_label' };
   const approvalGate=orderApprovalGate(order); if(!approvalGate.ok)return approvalGate;
@@ -268,7 +269,7 @@ export const LABEL_ROLES = ['admin', 'warehouse_manager', 'warehouse_operator'];
 // Released single-shipment parcel orders the warehouse can buy (or has bought) a label for.
 export function readyToShipOrders({ orders = [], items = [], addresses = [], shipments = [], products = [], storeProducts = [] } = {}) {
   return orders
-    .filter((o) => ['inventory_reserved', 'ready_to_ship'].includes(o.status) && !o.fulfillment_mode && !isPickup(o) && !(o.shipment_plan?.length > 1))
+    .filter((o) => ['inventory_reserved', 'ready_to_ship'].includes(o.status) && !o.fulfillment_mode && !isPickup(o) && !hasPlannedShipments(o))
     .map((o) => {
       const a = addresses.find((r) => r.id === o.ship_to_address_id) || {};
       const lines = items.filter((i) => i.order_id === o.id && !i.removed);
