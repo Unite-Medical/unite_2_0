@@ -187,7 +187,7 @@ export function buildInvoicePdf(invoice, order, items) {
   const right = doc.pageWidth - MARGIN;
 
   doc.text(MARGIN, y, 'BILL TO', { size: 8, bold: true, color: GREY });
-  doc.text(MARGIN, y + 12, order?.customer_name || invoice.customer_id || '—', { size: 12, bold: true, color: INK });
+  doc.text(MARGIN, y + 12, order?.customer_name || invoice.customer_name || invoice.customer_id || '—', { size: 12, bold: true, color: INK });
   doc.text(right, y, `Order ${order?.id || invoice.order_id || '—'}`, { size: 9, color: GREY, align: 'right' });
   doc.text(right, y + 14, `Terms: ${invoice.terms || 'net30'}`, { size: 9, color: GREY, align: 'right' });
   doc.text(right, y + 28, `Due ${dateStr(invoice.due_date)}`, { size: 9, color: PLUM, align: 'right' });

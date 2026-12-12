@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import {neon} from '@neondatabase/serverless';
 import {authorizeLiveRequest} from '../_lib/auth.js';
 import {readRawBody,sendJson} from '../_lib/http.js';
-import {isAshley,isDamon} from '../_lib/launchPolicy.js';
+import {isAshley,isAshleyOnly,isDamon} from '../_lib/launchPolicy.js';
 import {atomicTransition,storedRow} from '../_lib/atomicTransition.js';
 import {financialFingerprint,paymentReleaseGate,planFinancialDecision,planFinanceRelease} from '../_lib/financialDecisions.js';
 import {releasePaidOrder} from '../_lib/orderLifecycle.js';
@@ -21,7 +21,7 @@ export default async function handler(req,res) {
       const orders=rows.filter(r=>r.tbl==='orders').map(r=>r.data),invoices=rows.filter(r=>r.tbl==='invoices').map(r=>r.data);
       const decisions=rows.filter(r=>r.tbl==='financial_decisions').map(r=>({...r.data,current:r.data.fingerprint===financialFingerprint((r.data.kind==='write_off'?invoices:orders).find(t=>t.id===r.data.target_id)||{},r.data.kind)}));
       const pick=(r,keys)=>Object.fromEntries(keys.map(k=>[k,r[k]]));
-      return sendJson(res,200,{ok:true,permissions:{review:isAshley(actor),approve:isDamon(actor)},orders:orders.filter(o=>!['shipped','delivered','cancelled','refunded','closed'].includes(o.status)).map(o=>({...pick(o,['id','customer_name','total','paid_amount','payment_status','status','finance_release','shipment_plan']),fingerprint:financialFingerprint(o,'release'),release_required:o.payment_status==='paid'&&!paymentReleaseGate(o).ok})),invoices:invoices.filter(i=>Number(i.balance??Number(i.amount??i.total)-Number(i.paid_amount||0))>0).map(i=>({...pick(i,['id','order_id','customer_name','amount','paid_amount','balance','status']),fingerprint:financialFingerprint(i,'write_off')})),decisions});
+      return sendJson(res,200,{ok:true,permissions:{review:isAshley(actor),request:isAshleyOnly(actor),approve:isDamon(actor)},orders:orders.filter(o=>!['shipped','delivered','cancelled','refunded','closed'].includes(o.status)).map(o=>({...pick(o,['id','customer_name','total','paid_amount','payment_status','status','finance_release','shipment_plan']),fingerprint:financialFingerprint(o,'release'),release_required:o.payment_status==='paid'&&!paymentReleaseGate(o).ok})),invoices:invoices.filter(i=>Number(i.balance??Number(i.amount??i.total)-Number(i.paid_amount||0))>0).map(i=>({...pick(i,['id','order_id','customer_name','amount','paid_amount','balance','status']),fingerprint:financialFingerprint(i,'write_off')})),decisions});
     }
     const input=JSON.parse((await readRawBody(req)).toString('utf8'));
     const decision=input.decision_id?await storedRow(sql,'financial_decisions',input.decision_id):null;

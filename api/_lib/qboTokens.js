@@ -105,7 +105,12 @@ async function setProviderUnknown(sql, credential, reason) {
     WHERE tbl=${ROW_TABLE} AND id=${ROW_ID} AND data->>'refresh_claim_token'=${credential.refresh_claim_token}`;
 }
 
+// QBO_DISABLED=1 keeps a non-production deployment (staging) from touching the real QuickBooks company
+// without revoking the shared Intuit grant, which would also disconnect production.
+export function qboDisabled(env = process.env) { return env.QBO_DISABLED === '1'; }
+
 export async function qboAccessContext(sql, { now = new Date() } = {}) {
+  if (qboDisabled()) throw new Error('qbo_not_connected');
   const encryptionKey = process.env.QBO_TOKEN_ENCRYPTION_KEY;
   let credential = await readQboCredential(sql);
   if (!credential) throw new Error('qbo_not_connected');

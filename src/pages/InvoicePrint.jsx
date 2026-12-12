@@ -123,7 +123,7 @@ export function InvoicePrint() {
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, marginBottom: 28 }}>
           <div>
             <div className="um-print-mono">BILL TO</div>
-            <div style={{ fontSize: 16, fontWeight: 600, marginTop: 6 }}>{org?.name || invoice.customer_id}</div>
+            <div style={{ fontSize: 16, fontWeight: 600, marginTop: 6 }}>{org?.name || invoice.customer_name || invoice.customer_id}</div>
             {org?.billing_email && <div style={{ fontSize: 13, color: D.ink2, marginTop: 4 }}>{org.billing_email}</div>}
           </div>
           <div>

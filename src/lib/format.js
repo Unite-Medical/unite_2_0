@@ -12,7 +12,8 @@ export const fmt = {
   number(v) { return (Number(v) || 0).toLocaleString('en-US'); },
   date(v, opts = {}) {
     if (!v) return '—';
-    const d = new Date(v);
+    // A date-only value is a calendar day, not UTC midnight.
+    const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(v) ? v + 'T12:00:00' : v);
     return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: opts.year ? 'numeric' : undefined });
   },
   dateTime(v) {

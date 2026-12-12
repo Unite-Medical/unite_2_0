@@ -117,3 +117,34 @@ test('an approved terms order waits for shipments instead of invoicing the whole
   assert.equal(writes[0].patch.status, 'per_shipment');
   assert.deepEqual([writes[1].patch.status, writes[1].patch.void_reason], ['void', 'invoiced_per_shipment']);
 });
+
+test('a shipment invoice is dated when it ships, but net terms run from the customer PO date (or the order date)', () => {
+  const mapping = { customer_id: '171', items: { '57508': '9', GLV: '8' }, shipping_item_id: '3', tax_code_id: '5' };
+  const net30 = { ...split('shipped', 'planned'), payment_terms: 'net30' };
+  const [job] = planShipmentInvoices({ order: net30, items, parent, now }).jobs;
+  const fromOrder = buildOrderInvoice(shipmentBillingOrder(net30, items, job).order, shipmentBillingOrder(net30, items, job).items, mapping);
+  assert.deepEqual([fromOrder.TxnDate, fromOrder.DueDate], ['2026-12-09', '2027-01-07']);
+  const withPo = { ...net30, po_date: '2026-12-01' };
+  const billed = shipmentBillingOrder(withPo, items, job);
+  const fromPo = buildOrderInvoice(billed.order, billed.items, mapping);
+  assert.deepEqual([fromPo.TxnDate, fromPo.DueDate], ['2026-12-09', '2026-12-31']);
+  const onReceipt = shipmentBillingOrder({ ...withPo, payment_terms: 'due_on_receipt' }, items, job);
+  assert.equal(buildOrderInvoice(onReceipt.order, onReceipt.items, mapping).DueDate, '2026-12-09');
+});
+
+test('shipment invoice row carries the due date QuickBooks will use', async () => {
+  const { shipmentDueDate } = await import('../api/_lib/shipmentInvoicing.js');
+  assert.equal(shipmentDueDate({ payment_terms: 'net30', po_date: '2026-12-01', placed_at: '2026-12-05T10:00:00Z' }, '2026-12-10T18:08:12Z'), '2026-12-31');
+  assert.equal(shipmentDueDate({ payment_terms: 'net30', placed_at: '2026-12-05T10:00:00Z' }, '2026-12-10T18:08:12Z'), '2027-01-04');
+  assert.equal(shipmentDueDate({ payment_terms: 'due_on_receipt', po_date: '2026-12-01' }, '2026-12-10T18:08:12Z'), '2026-12-10');
+});
+
+test('a printed shipment invoice lists only that shipment’s lines, freight and tax', async () => {
+  const { shipmentInvoiceDocument } = await import('../api/_lib/shipmentInvoicing.js');
+  const items = [{ id: 'i1', sku: 'A', name: 'Test A', qty: 300, unit_price: 5.55 }, { id: 'i2', sku: 'B', name: 'Test B', qty: 10, unit_price: 2 }];
+  const doc = shipmentInvoiceDocument({ lines: [{ order_item_id: 'i1', sku: 'A', qty: 100 }], freight: 0, tax: 4.5 }, items);
+  assert.deepEqual(doc, { freight: 0, tax: 4.5, items: [{ id: 'i1', sku: 'A', name: 'Test A', qty: 100, unit_price: 5.55, ext_price: 555 }] });
+  assert.equal(shipmentInvoiceDocument(undefined, items), null);
+  assert.equal(shipmentInvoiceDocument({ lines: [{ order_item_id: 'gone', qty: 1 }] }, items), null);
+});
+
