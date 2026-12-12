@@ -13,9 +13,11 @@ const REASONS={
   payment_not_released:'Finance has not released this order yet.',
   inventory_not_reserved:'Stock is not reserved for this order yet.',
   shipping_address_not_found:'This order has no ship-to address.',
-  verified_shipping_package_required:'This product has no approved box size and weight. Ask an admin to add one.',
+  verified_shipping_package_required:'Enter the packed box weight and size first.',
+  box_weight_and_size_invalid:'Check the box: weight up to 150 lb, each side up to 108 in.',
   verified_shipping_origin_required:'The warehouse ship-from address is not set up.',
   split_shipment_fulfillment_review_required:'Split shipments are handled on the Split shipments page.',
+  customer_pickup_no_label:'Customer pickup does not need a shipping label.',
   label_reconciliation_required:'A label request for this order is already in progress. Check ShipStation before trying again.',
   label_capability_required:'Your role cannot buy shipping labels.',
 };
@@ -26,21 +28,22 @@ const shortId=id=>String(id||'').replace(/^UM-(\w{8}).*$/,'UM-$1').toUpperCase()
 const CARRIERS={stamps_com:'USPS',usps:'USPS',fedex:'FedEx',ups:'UPS',ups_walleted:'UPS'};
 const carrierName=c=>c?CARRIERS[c]||String(c).toUpperCase():'';
 const serviceName=s=>s?String(s).replace(/^(usps|fedex|ups)_/,'').replace(/_/g,' ').replace(/\b\w/g,m=>m.toUpperCase()):'';
+const BOX=[['weight_lb','Weight (lb)'],['length_in','Length (in)'],['width_in','Width (in)'],['height_in','Height (in)']];
 const units=o=>o.items.reduce((n,i)=>n+i.qty,0);
 const shipTo=o=>[o.ship_to.name,[o.ship_to.city,o.ship_to.state].filter(Boolean).join(', '),o.ship_to.zip].filter(Boolean).join(' · ')||'Address missing';
 
 export function WarehouseLabels(){
   useSEO({title:'Ready to ship · Unite',noindex:true});
-  const [orders,setOrders]=useState(null),[error,setError]=useState(''),[confirm,setConfirm]=useState(''),[busy,setBusy]=useState(''),[results,setResults]=useState({});
+  const [orders,setOrders]=useState(null),[error,setError]=useState(''),[confirm,setConfirm]=useState(''),[busy,setBusy]=useState(''),[results,setResults]=useState({}),[boxes,setBoxes]=useState({});
   const load=useCallback(async(signal)=>{
     try{const r=await fetch('/api/orders/label',{credentials:'include',signal});const d=await r.json().catch(()=>({}));if(!r.ok||!d.ok)throw new Error(reason(d.error));setOrders(d.orders);setError('');}
     catch(e){if(e.name!=='AbortError')setError(e.message);}
   },[]);
   useEffect(()=>{const c=new AbortController();load(c.signal);return()=>c.abort();},[load]);
-  async function buy(id){
+  async function buy(id,box){
     setBusy(id);setConfirm('');setResults(r=>({...r,[id]:null}));
     try{
-      const r=await fetch('/api/orders/label',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({order_id:id})});
+      const r=await fetch('/api/orders/label',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({order_id:id,...(box?{box}:{})})});
       const d=await r.json().catch(()=>({}));
       if(!r.ok||!d.ok)throw new Error(reason(d.error));
       setResults(x=>({...x,[id]:{ok:true,text:`Label bought: ${carrierName(d.shipment?.carrier)} ${d.shipment?.tracking_number||''}`}}));
@@ -53,7 +56,14 @@ export function WarehouseLabels(){
     const result=results[o.id];
     const note=result&&<p role={result.ok?'status':'alert'} className={`m-0 mt-1 text-xs ${result.ok?'text-brand':'text-warn'}`}>{result.text}</p>;
     if(o.status==='ready_to_ship')return <div className="flex flex-col items-end gap-1"><a className="inline-flex h-9 items-center gap-2 rounded-lg border border-line bg-card px-3 text-sm font-semibold text-ink shadow-xs hover:bg-paper md:h-8" href={`/api/orders/label?label=${encodeURIComponent(o.id)}`} target="_blank" rel="noopener noreferrer"><Printer className="h-4 w-4" aria-hidden/><span className="whitespace-nowrap">Print label</span></a>{note}</div>;
-    if(confirm===o.id)return <div className="flex flex-col items-end gap-1"><span className="text-xs text-warn">Buys real postage in ShipStation.</span><div className="flex gap-2"><Button size="sm" variant="ghost" onClick={()=>setConfirm('')}>Cancel</Button><Button size="sm" variant="primary" onClick={()=>buy(o.id)}>Buy label now</Button></div></div>;
+    if(confirm===o.id){
+      const box=boxes[o.id]||o.box||{},ready=!o.box_entry||BOX.every(([k])=>Number(box[k])>0);
+      return <div className="flex flex-col items-end gap-1">
+        {o.box_entry&&<fieldset className="m-0 flex flex-wrap justify-end gap-2 border-0 p-0"><legend className="mb-1 text-xs text-ink-2">{o.box?'Packed box (saved size; correct it if different)':'Packed box'}</legend>{BOX.map(([k,label])=><label key={k} className="flex flex-col text-xs text-ink-2">{label}<input type="number" min="0.01" step="0.01" inputMode="decimal" className="h-8 w-20 rounded-md border border-line bg-card px-2 text-sm text-ink" value={box[k]??''} onChange={e=>setBoxes(b=>({...b,[o.id]:{...box,[k]:e.target.value}}))}/></label>)}</fieldset>}
+        <span className="text-xs text-warn">Buys real postage in ShipStation{o.box_entry?' for one box':''}.</span>
+        <div className="flex gap-2"><Button size="sm" variant="ghost" onClick={()=>setConfirm('')}>Cancel</Button><Button size="sm" variant="primary" disabled={!ready} onClick={()=>buy(o.id,o.box_entry?Object.fromEntries(BOX.map(([k])=>[k,Number(box[k])])):null)}>Buy label now</Button></div>
+      </div>;
+    }
     return <div className="flex flex-col items-end gap-1"><Button size="sm" variant="primary" disabled={busy===o.id} onClick={()=>setConfirm(o.id)}><Truck className="h-4 w-4" aria-hidden/>{busy===o.id?'Buying label…':'Buy label'}</Button>{note}</div>;
   };
   return <AdminShell active="labels"><main id="main" className="ui-root mx-auto w-full max-w-[1500px] px-4 py-6 font-sans text-sm text-ink md:px-8"><div className="flex flex-col gap-5">
