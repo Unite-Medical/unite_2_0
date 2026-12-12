@@ -5,14 +5,14 @@ import {periodRange} from '../../lib/autoSentPeriod.js';
 const money=n=>Number(n||0).toLocaleString('en-US',{style:'currency',currency:'USD'});
 const when=v=>v?new Date(v).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'—';
 const PO_CHECK={matched:'PO matches',no_customer_po:'No customer PO',mismatch:'PO mismatch'};
-const STATUS={sent:'Sent',held:'Held — send manually',failed:'Email failed — retrying',sending:'Sending',not_sent:'Not sent — auto-email off'};
+const STATUS={sent:'Sent',held:'Held — send from QuickBooks',failed:'Email failed — retrying',sending:'Sending',not_sent:'Not sent — auto-email off'};
 export function AutoSentReport(){
  const [period,setPeriod]=useState('day'),[data,setData]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(true);
  const load=useCallback(async(signal)=>{setLoading(true);try{const {from,to}=periodRange(period);setData(await workspaceRequest(`/api/finance/auto-sent?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,{signal}));setError('');}catch(e){if(!signal?.aborted)setError(e.message);}finally{if(!signal?.aborted)setLoading(false);}},[period]);
  useEffect(()=>{const c=new AbortController();Promise.resolve().then(()=>{if(!c.signal.aborted)load(c.signal);});return()=>c.abort();},[load]);
  const t=data?.totals;
- return <section className="uw-work-list" aria-label="Sent automatically">
-  <div className="uw-queue-heading"><h2>Sent automatically</h2><div className="uw-queue-filters"><div>{[['day','Today'],['week','This week'],['month','This month']].map(([key,label])=><button key={key} aria-pressed={period===key} onClick={()=>setPeriod(key)}>{label}</button>)}</div><button className="uw-button quiet" onClick={()=>load()}>Refresh</button></div></div>
+ return <section className="uw-work-list" aria-label="Sent">
+  <div className="uw-queue-heading"><h2>Sent</h2><div className="uw-queue-filters"><div>{[['day','Today'],['week','This week'],['month','This month']].map(([key,label])=><button key={key} aria-pressed={period===key} onClick={()=>setPeriod(key)}>{label}</button>)}</div><button className="uw-button quiet" onClick={()=>load()}>Refresh</button></div></div>
   {error&&<p role="alert" className="uw-error">Report unavailable. {error}</p>}
   <div className="uw-finance-metrics">{[['Invoices emailed',t?`${t.invoices_sent} · ${money(t.invoices_sent_amount)}`:'—'],['Invoices held',t?t.invoices_held:'—'],['Supplier POs sent',t?`${t.supplier_pos_sent} · ${money(t.supplier_pos_amount)}`:'—']].map(([label,value])=><div key={label}><span>{label}</span><strong>{loading?'—':value}</strong></div>)}</div>
   <h3>Customer invoices</h3>
