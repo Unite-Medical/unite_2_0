@@ -2,6 +2,7 @@ import {neon} from '@neondatabase/serverless';
 import {authorizeLiveRequest} from '../_lib/auth.js';
 import {readRawBody, sendJson} from '../_lib/http.js';
 import {ORDER_ENTRY_ROLES} from '../../src/lib/operationalAccess.js';
+import {carrierQuoteKey} from '../../src/lib/salesOrderShipping.js';
 import {audit} from '../_lib/dropShipStore.js';
 import {ShippingInputError, normalizePackages, quoteStaffRates, shipstationProducts} from '../_lib/staffShippingRates.js';
 
@@ -23,7 +24,9 @@ export function createShippingRatesHandler({getSql = () => process.env.DATABASE_
         const lines = (Array.isArray(body.lines) ? body.lines : []).slice(0, 150).map(l => ({product_id: String(l?.product_id || ''), quantity: Number(l?.quantity)}));
         const ids = [...new Set(lines.map(l => l.product_id).filter(Boolean))];
         const products = ids.length ? (await sql`SELECT data FROM um_rows WHERE tbl='commerce_products' AND deleted=false AND id = ANY(${ids})`).map(r => r.data) : [];
-        return sendJson(res, 200, await quoteStaffRates({lines, products, address: body.shipping_address, env, fetchImpl, now: now()}));
+        const key = carrierQuoteKey({lines, shipping_address: body.shipping_address});
+        const result = await quoteStaffRates({lines, products, address: body.shipping_address, env, fetchImpl, now: now()});
+        return sendJson(res, 200, {...result, key});
       }
       if (body.action === 'save_packaging') {
         const packages = normalizePackages(body.packages);

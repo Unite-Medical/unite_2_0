@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {normalizePackages, packOrder, quoteStaffRates} from '../api/_lib/staffShippingRates.js';
 import {reviewedSalesShipping} from '../src/lib/salesOrderShipping.js';
 import {createShippingRatesHandler} from '../api/admin/shipping-rates.js';
+import {planAdminOrderSubmission} from '../api/_lib/adminOrderDraft.js';
 
 const tyfastBox = {id: 'p-box', sku: 'ACT21002-1 OTC 1', name: 'CorDx TyFast', variant: 'Box (1 Test)', status: 'active', shipping_packages: [
   {quantity: 150, weight_lb: 10.36, length_in: 18.5, width_in: 9.25, height_in: 13.18, approved: true},
@@ -76,4 +77,25 @@ test('A UPS quote goes stale when items, ship-to or drop-ship change, and the dr
   assert.match(carrierQuoteIssue({...draft, shipping_address: {...address, zip: '10001'}, shipping_quote: quote}), /changed/);
   assert.match(carrierQuoteIssue({...draft, fulfillment_mode: 'vendor_drop_ship', shipping_quote: quote}), /drop-ship/);
   assert.equal(reviewedSalesShipping({...draft, shipping: 24.43, shipping_quote: quote}).shipping_quote.key, quote.key);
+});
+
+test('The quote is keyed to the request and the submitted order retains the rated service', async () => {
+  const {carrierQuoteIssue} = await import('../src/lib/salesOrderShipping.js');
+  const handler = createShippingRatesHandler({
+    getSql: () => async () => [{data: tyfastBox}],
+    authorize: async () => ({ok: true, session: {role: 'sales'}}),
+    fetchImpl: async () => ({ok: true, json: async () => [{serviceCode: 'ups_ground', shipmentCost: 12}]}),
+    env,
+  });
+  const draft = {id: 'd1', customer_id: 'c1', shipping_kind: 'carrier', shipping_confirmed: true, tax_confirmed: true, events: [],
+    lines: [{product_id: 'p-box', quantity: 150}], shipping_address: {...address, recipient: 'Buyer'}, billing_address: address};
+  const res = mockRes();
+  await handler({method: 'POST', headers: {}, body: {action: 'quote', lines: draft.lines, shipping_address: draft.shipping_address}}, res);
+  assert.equal(res.statusCode, 200, res.body);
+  const {options, key} = JSON.parse(res.body);
+  const shipping_quote = {...options[0], key};
+  assert.equal(carrierQuoteIssue({...draft, shipping_quote}), '');
+  assert.match(carrierQuoteIssue({...draft, shipping_quote, lines: [{product_id: 'p-box', quantity: 300}]}), /changed/);
+  const {order} = planAdminOrderSubmission({...draft, shipping_quote}, {id: 'c1'}, {user_id: 'staff'});
+  assert.deepEqual([order.carrier, order.ship_method], ['ups', 'ups_ground']);
 });

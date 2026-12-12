@@ -12,7 +12,8 @@ async function post(body) {
 }
 
 export function CarrierRatePicker({draft, value, onChange}) {
-  const [quote, setQuote] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const [result, setQuote] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const quote = result?.key === carrierQuoteKey(draft) ? result : null;
   const selected = value.shipping_quote;
   const issue = carrierQuoteIssue({...draft, ...value, shipping_kind: 'carrier'});
   if (draft.fulfillment_mode === 'vendor_drop_ship') return <div className="co-shipping-fields co-carrier-rates"><p className="text-warn">{issue}</p></div>;
@@ -23,12 +24,14 @@ export function CarrierRatePicker({draft, value, onChange}) {
     finally { setBusy(false); }
   }
   function choose(o) {
-    onChange({shipping: o.charge, shipping_name: o.label, shipping_quote: {carrier: o.carrier, service: o.service, label: o.label, carrier_cost: o.carrier_cost, charge: o.charge, per_box: o.per_box, package_count: quote.package_count, total_weight_lb: quote.total_weight_lb, quoted_at: quote.quoted_at, key: carrierQuoteKey(draft)}});
+    if (!quote || busy) return;
+    onChange({shipping: o.charge, shipping_name: o.label, shipping_quote: {carrier: o.carrier, service: o.service, label: o.label, carrier_cost: o.carrier_cost, charge: o.charge, per_box: o.per_box, package_count: quote.package_count, total_weight_lb: quote.total_weight_lb, quoted_at: quote.quoted_at, key: quote.key}});
   }
   return <div className="co-shipping-fields co-carrier-rates">
     <button type="button" onClick={getRates} disabled={busy || !draft.lines.length}>{busy ? 'Getting rates…' : quote || selected ? 'Refresh UPS rates' : 'Get UPS rates'}</button>
     {error && <p className="cw-error" role="alert">{error}</p>}
     {selected && issue && <p className="text-warn" role="alert">{issue}</p>}
+    {result && !quote && !issue && <p className="text-warn" role="alert">The items or ship-to changed since the UPS quote. Get UPS rates again.</p>}
     {quote?.missing?.length > 0 && <div>
       <p className="text-warn">These items need a box size and weight before UPS can quote. Enter them once; they’re saved on the product for every future order.</p>
       {quote.missing.map(m => <PackagingForm key={m.product_id} item={m} onSaved={getRates}/>)}
