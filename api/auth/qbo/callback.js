@@ -1,9 +1,10 @@
 import { neon } from '@neondatabase/serverless';
 import { authorizeLiveRequest } from '../../_lib/auth.js';
 import { sendJson, logEvent } from '../../_lib/http.js';
-import { planQboCredential, readQboCredential, saveQboCredential } from '../../_lib/qboTokens.js';
+import { planQboCredential, readQboCredential, saveQboCredential, qboDisabled } from '../../_lib/qboTokens.js';
 
 export default async function handler(req, res) {
+  if (qboDisabled()) return sendJson(res, 503, { error: 'qbo_disabled' });
   if (req.method !== 'GET') return sendJson(res, 405, { error: 'method_not_allowed' });
   if (!process.env.DATABASE_URL || !process.env.QBO_TOKEN_ENCRYPTION_KEY) return sendJson(res, 503, { error: 'not_configured' });
   const sql = neon(process.env.DATABASE_URL);

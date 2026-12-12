@@ -45,3 +45,13 @@ test('stale QBO refresh claims become provider-unknown instead of retryable', ()
   assert.equal(qboRefreshClaimable({ ...active, refresh_claim_token: 'stale', refresh_claimed_at: '2026-08-06T15:50:00.000Z' }, now), false);
   assert.equal(qboRefreshClaimable({ ...active, status: 'provider_unknown' }, now), false);
 });
+
+test('QBO_DISABLED=1 blocks every QuickBooks call before the credential is read', async () => {
+  const {qboAccessContext} = await import('../api/_lib/qboTokens.js');
+  const before = process.env.QBO_DISABLED;
+  process.env.QBO_DISABLED = '1';
+  let reads = 0;
+  const sql = async () => { reads += 1; return []; };
+  try { await assert.rejects(qboAccessContext(sql), /qbo_not_connected/); } finally { if (before === undefined) delete process.env.QBO_DISABLED; else process.env.QBO_DISABLED = before; }
+  assert.equal(reads, 0);
+});
