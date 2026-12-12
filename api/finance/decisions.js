@@ -6,6 +6,7 @@ import {isAshley,isAshleyOnly,isDamon} from '../_lib/launchPolicy.js';
 import {atomicTransition,storedRow} from '../_lib/atomicTransition.js';
 import {financialFingerprint,paymentReleaseGate,planFinancialDecision,planFinanceRelease} from '../_lib/financialDecisions.js';
 import {releasePaidOrder} from '../_lib/orderLifecycle.js';
+import {hasPlannedShipments} from '../_lib/shipmentPlanShape.js';
 
 export default async function handler(req,res) {
   res.setHeader('Cache-Control','no-store, private');
@@ -47,7 +48,7 @@ export default async function handler(req,res) {
     }
     const saved=await atomicTransition(sql,{checks,writes});if(!saved.ok)return sendJson(res,409,{error:saved.reason});
     let allocation=null;
-    if(input.action==='release'&&!(target.shipment_plan?.length>1))allocation=await releasePaidOrder(sql,target.id,{actorId:actor.user_id});
+    if(input.action==='release'&&!hasPlannedShipments(target))allocation=await releasePaidOrder(sql,target.id,{actorId:actor.user_id});
     return sendJson(res,200,{ok:true,allocation:allocation?{ok:allocation.ok,reason:allocation.reason}:null,notifications:input.action==='release'?'team_tasks_created':null});
   }catch{return sendJson(res,500,{error:'financial_action_failed'});}
 }

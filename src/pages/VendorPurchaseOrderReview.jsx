@@ -147,7 +147,7 @@ export function VendorPurchaseOrderReview() {
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
           <thead><tr style={{ background: D.paperAlt, fontFamily: D.mono, fontSize: 10, color: D.ink3 }}>{['SKU', 'PRODUCT', 'QTY', 'UNIT COST', 'EXTENDED'].map((heading) => <th key={heading} style={{ padding: 11, textAlign: 'left' }}>{heading}</th>)}</tr></thead>
           <tbody>{po.line_items.map((line, index) => <tr key={`${line.sku}-${index}`} style={{ borderTop: `1px solid ${D.line}` }}><td style={{ padding: 11, fontFamily: D.mono }}>{line.sku}</td><td style={{ padding: 11 }}>{line.name}{line.supplier_sku&&<small style={{display:'block',marginTop:4}}>Supplier SKU: {line.supplier_sku}</small>}</td><td style={{ padding: 11 }}>{line.qty}</td><td style={{ padding: 11 }}>{fmt.money(line.cost)}</td><td style={{ padding: 11 }}>{fmt.money(line.qty * line.cost)}</td></tr>)}</tbody>
-          <tfoot><tr style={{ borderTop: `2px solid ${D.ink}` }}><td colSpan={4} style={{ padding: 12, fontWeight: 600 }}>Total</td><td style={{ padding: 12, fontFamily: D.display, fontSize: 20 }}>{fmt.money(po.total_cost)}</td></tr></tfoot>
+          <tfoot>{Number(po.supplier_freight) > 0 && <tr style={{ borderTop: `1px solid ${D.line}` }}><td colSpan={4} style={{ padding: 11 }}>Freight</td><td style={{ padding: 11 }}>{fmt.money(po.supplier_freight)}</td></tr>}<tr style={{ borderTop: `2px solid ${D.ink}` }}><td colSpan={4} style={{ padding: 12, fontWeight: 600 }}>Total</td><td style={{ padding: 12, fontFamily: D.display, fontSize: 20 }}>{fmt.money(po.total_cost)}</td></tr></tfoot>
         </table>
       </div>
 

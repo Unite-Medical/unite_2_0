@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { buildSettlementDrafts } from './distributorSettlement.js';
 import { buildCustomerIoOutbox } from './customerioOutbox.js';
 import { casePackForSku, hasUnreconciledCaseStock, hasVerifiedPackLot, isUniteStock, stockUnitForSku } from '../../src/lib/wms/stockUnits.js';
+import { hasPlannedShipments } from './shipmentPlanShape.js';
 
 function stableId(prefix, value) {
   return `${prefix}_${crypto.createHash('sha256').update(String(value)).digest('hex').slice(0, 20)}`;
@@ -189,7 +190,7 @@ export function planOrderHandoff({
   const reference = String(handoffReference || '').trim();
   if (!actor) return { ok: false, reason: 'handoff_actor_required' };
   if (!reference) return { ok: false, reason: 'handoff_reference_required' };
-  if (order.shipment_plan?.length > 1) return { ok: false, reason: 'split_shipment_fulfillment_review_required' };
+  if (hasPlannedShipments(order)) return { ok: false, reason: 'split_shipment_fulfillment_review_required' };
   if (shipment.status === 'shipped') {
     if (shipment.handoff_reference && shipment.handoff_reference !== reference) return { ok: false, reason: 'handoff_already_recorded' };
     return { ok: true, idempotent: true, order, shipment, reservations, inventory, lots, owner_lots: ownerLots, movements: [], genealogy: [], consignment_movements: [], settlement_candidates: [] };
@@ -380,7 +381,7 @@ export async function releasePaidOrder(sql, orderId, { actorId = 'payment_webhoo
   if (dropShip && !approvedStaffNet30) return { ok: true, vendor_drop_ship: true, order };
   // Split orders with a supplier PO for the missing stock: Net 30 releases terms here; each shipment is released in the shipment workspace.
   const termsOnly = dropShip || (approvedStaffNet30 && Boolean(order.shipment_plan?.some((s) => s.supply)));
-  if(!termsOnly&&order.shipment_plan?.length>1)return {ok:false,reason:'use_shipment_workspace'};
+  if(!termsOnly&&hasPlannedShipments(order))return {ok:false,reason:'use_shipment_workspace'};
   let releaseOrder = order;
   let creditCustomer = null;
   if (approvedStaffNet30) {
