@@ -17,6 +17,7 @@ const REASONS={
   box_weight_and_size_invalid:'Check the box: weight up to 150 lb, each side up to 108 in.',
   verified_shipping_origin_required:'The warehouse ship-from address is not set up.',
   split_shipment_fulfillment_review_required:'Split shipments are handled on the Split shipments page.',
+  customer_pickup_no_label:'Customer pickup does not need a shipping label.',
   label_reconciliation_required:'A label request for this order is already in progress. Check ShipStation before trying again.',
   label_capability_required:'Your role cannot buy shipping labels.',
 };
