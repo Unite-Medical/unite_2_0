@@ -14,7 +14,11 @@ function dateOnly(value) {
 }
 
 export function planContractPriceAction({ organization, product, existing = null, action, unit_price, min_qty = 1, effective_from = null, effective_to = null, actorId, actor = null, now = new Date() } = {}) {
-  if (!organization?.id || organization.status !== 'active' || organization.approval_status !== 'approved') return { ok: false, reason: 'account_not_approved' };
+  // Staff may prepare pricing during manual review. Checkout has its own approval gate.
+  if (!organization?.id || organization.status !== 'active' ||
+      !['approved', 'manual_review'].includes(organization.approval_status)) {
+    return { ok: false, reason: 'account_not_approved' };
+  }
   if (!product?.sku) return { ok: false, reason: 'product_not_found' };
   if (!['set', 'suspend'].includes(action)) return { ok: false, reason: 'invalid_contract_action' };
   const quantity = Number(min_qty);
