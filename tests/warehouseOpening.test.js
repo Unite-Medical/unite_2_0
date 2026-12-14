@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {planOpeningCount,planStockRecord,countPostingWrites,inventorySnapshot} from '../api/_lib/warehouseMobile.js';
+import {loadWarehouseProducts} from '../api/_lib/wms.js';
 const inventory={id:'i',sku:'SKU',warehouse_id:'w',on_hand:100,reserved:0};
 const product={id:'p',sku:'SKU',name:'Product',lot_tracking:'required',expiration_tracking:'required'};
 const session={user_id:'u',role:'warehouse_manager'};
@@ -52,4 +53,28 @@ test('count snapshot survives the atomic write nonce on submission',()=>{
  const submitted=inventorySnapshot({...stored,count_revision:1},[lot]);
  assert.equal(inventorySnapshot({...stored,count_revision:1,operation_nonce:'n3'},[{...lot,operation_nonce:'n4'}]),submitted);
  assert.notEqual(inventorySnapshot({...stored,on_hand:101,operation_nonce:'n3'},[lot]),submitted);
+});
+
+test('a catalog-only SKU can start at zero and be reconciled by a verified opening count', async () => {
+  const warehouses = [{ id: 'w', active: true }];
+  const products = await loadWarehouseProducts(async () => [{
+    tbl: 'commerce_products',
+    data: { id: 'variant', sku: 'SKU', status: 'active' },
+  }]);
+  const start = planStockRecord({
+    body: { sku: 'SKU', warehouse_id: 'w' }, session, products, warehouses,
+  });
+  assert.equal(start.ok, true);
+  assert.equal(start.record.on_hand, 0);
+  assert.equal(start.record.reserved, 0);
+
+  const opening = planOpeningCount({
+    body: { ...body(), snapshot: inventorySnapshot(start.record, []) },
+    session, inventory: start.record, product: products[0], bins,
+  });
+  assert.equal(opening.ok, true, opening.reason);
+  assert.equal(start.record.on_hand, 0);
+  const posted = countPostingWrites(opening.record, start.record, [], session, products[0]);
+  assert.equal(posted.ok, true, posted.reason);
+  assert.equal(posted.writes.find((write) => write.table === 'inventory').data.on_hand, 95);
 });
