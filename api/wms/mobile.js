@@ -442,7 +442,7 @@ export default async function handler(req, res) {
         body,
         session,
         inventory: await rows(sql, "inventory"),
-        products: await rows(sql, "products"),
+        products: await loadWarehouseProducts(sql),
         warehouses: await rows(sql, "warehouses"),
       });
       if (!plan.ok)
