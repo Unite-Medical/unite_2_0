@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { UMLogo } from "../shared/Logo.jsx";
+import { QualityBadge } from "./QualityBadge.jsx";
 import "./HomepageFooter.css";
 
 const MEDIA = "/media/footer";
@@ -104,6 +105,7 @@ export function HomepageFooter() {
       className="um-art-footer"
       aria-label="Unite Medical footer"
     >
+      <QualityBadge />
       <div className="um-art-inner">
         <div className="um-art-grid">
           <div className="um-art-brand">

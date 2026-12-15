@@ -26,15 +26,11 @@ const CREDENTIALS = [
   { label: 'TAA Compliant', val: 'Prioritized', sub: 'TAA-compliant sourcing prioritized', anchor: 'taa' },
   { label: 'Berry Compliant', val: 'Medava PPE line', sub: 'Buy America Act', anchor: 'berry' },
   { label: 'PDAC Approved', val: 'Credentialed', sub: 'All Unite Medical orthotics + RegeniCool™ Pro', anchor: 'pdac' },
-  // Pursuit confirmed active (PRD-28 §3.4) — surfaced with an IN PROGRESS
-  // status pill, tied to the "Quality management" policy below.
-  { label: 'ISO 13485', val: 'Quality management', sub: 'Certification pursuit active', anchor: 'iso', badge: 'IN PROGRESS' },
+  { label: 'ISO 13485:2016', val: 'Quality management system', sub: 'Medical devices', anchor: 'iso', badge: 'CERTIFIED' },
 ];
 
-// Policies per spec §4l: ISO is "pursuing" (not "aligned"). Cold-chain and
-// audit-environment claims that aren't currently true have been removed.
 const POLICIES = [
-  { t: 'Quality management', s: 'Pursuing ISO 13485 certification. Documented procedures across receiving, storage, and order picking. Every lot scanned, every recall traceable to a customer.' },
+  { t: 'Quality management', s: 'The Unite Medical® quality management system is certified to ISO 13485:2016. Documented procedures across receiving, storage, and order picking. Every lot scanned, every recall traceable to a customer.' },
   { t: 'Country-of-origin', s: 'Every SKU tied to a documented country of origin and HTS code. TAA, Buy America, and Berry compliance certifications generated on demand.' },
   // MDR scope corrected (PRD-28 §3.4): Unite files for its OWN products as
   // manufacturer/distributor of record — never on customers' behalf.
@@ -124,7 +120,7 @@ export function Compliance() {
                   <div style={{ height: 2, background: D.grad, borderRadius: 2, opacity: 0.9, marginBottom: 20 }} />
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <div style={{ fontFamily: D.mono, fontSize: 10, letterSpacing: 1, color: D.ink3 }}>{c.label.toUpperCase()}</div>
-                    {c.badge && <StatusPill dotColor={D.terra}>{c.badge}</StatusPill>}
+                    {c.badge && <StatusPill>{c.badge}</StatusPill>}
                   </div>
                   <div style={{ fontFamily: D.display, fontSize: 26, letterSpacing: -0.4, color: D.ink, marginTop: 8 }}>{c.val}</div>
                   <div style={{ fontSize: 12, color: D.ink2, marginTop: 4 }}>{c.sub}</div>

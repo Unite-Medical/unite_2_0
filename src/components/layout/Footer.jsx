@@ -1,3 +1,4 @@
+import { QualityBadge } from './QualityBadge.jsx';
 import { Link } from 'react-router-dom';
 import { D } from '../../tokens.js';
 import { UMLogo } from '../shared/Logo.jsx';
@@ -88,8 +89,9 @@ export function Footer() {
   const cols = isMobile ? '1fr' : isTablet ? '1fr 1fr' : '1.6fr 1fr 1fr 1fr';
 
   return (
-    <footer style={{ background: D.inkDeep, color: D.paper, borderTop: `1px solid rgba(243,242,235,.14)`, padding: `${isMobile ? 44 : 72}px ${padX}px ${isMobile ? 24 : 32}px`, position: 'relative', overflow: 'hidden' }}>
-      <div style={{ maxWidth: 1360, margin: '0 auto', position: 'relative' }}>
+    <footer style={{ background: D.inkDeep, color: D.paper, borderTop: `1px solid rgba(243,242,235,.14)`, position: 'relative', overflow: 'hidden' }}>
+      <QualityBadge />
+      <div style={{ padding: `${isMobile ? 44 : 72}px ${padX}px ${isMobile ? 24 : 32}px`, boxSizing: 'content-box', maxWidth: 1360, margin: '0 auto', position: 'relative' }}>
         <div style={{ display: 'grid', gridTemplateColumns: cols, gap: isMobile ? 32 : 48 }}>
           <div>
             <Link to="/" aria-label="Unite Medical home">

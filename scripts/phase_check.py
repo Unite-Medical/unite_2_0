@@ -571,9 +571,10 @@ PAGE_CHECKS: list[tuple[str, list[tuple[str, str]], list[tuple[str, str]]]] = [
     (
         "pages/Compliance.jsx",
         [
-            ("ISO pursuit", r"Pursuing ISO 13485"),
+            ("ISO certification", r"quality management system is certified to ISO 13485:2016"),
         ],
         [
+            ("stale ISO status", r"Pursuing ISO 13485|Certification pursuit active|IN PROGRESS"),
             ("SOC 2 claim", r"SOC\s*2"),
             ("cold chain claim", r"Cold\s+chain"),
             ("48 SKUs claim", r"48\s+SKUs"),

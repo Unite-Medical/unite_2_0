@@ -1,0 +1,28 @@
+.um-quality-band {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(20px, 3vw, 44px);
+  padding: clamp(24px, 3vw, 36px) max(16px, 4vw);
+  background: #f3f2eb;
+  border-bottom: 1px solid #1d5c4d26;
+}
+
+.um-quality-band img {
+  display: block;
+  width: min(100%, 380px);
+  height: auto;
+}
+
+@media (min-width: 540px) {
+  .um-quality-band::before,
+  .um-quality-band::after {
+    content: "";
+    flex: 1 1 0;
+    max-width: 420px;
+    height: 1px;
+    background: #1d5c4d40;
+  }
+}
