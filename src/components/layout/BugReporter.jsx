@@ -30,6 +30,7 @@ import {
   installAutoBugCapture,
   resetClientErrorState,
   submitBugReport,
+  transcribeVoiceMemo,
 } from '../../lib/bugCapture.js';
 import './BugReporter.css';
 
@@ -112,6 +113,7 @@ async function capturePageScreenshot() {
           if (!(node instanceof Element)) return true;
           return !node.classList.contains('um-bug-fab')
             && !node.classList.contains('um-bug-backdrop')
+            && !node.classList.contains('um-bug-picker-shield')
             && !node.classList.contains('um-bug-picker-bar')
             && !node.classList.contains('um-bug-picker-box');
         },
@@ -212,7 +214,11 @@ export function BugReporter() {
   const [pickingElement, setPickingElement] = useState(false);
   const [hoverRect, setHoverRect] = useState(null);
   const [elementTarget, setElementTarget] = useState(null);
-  const [listening, setListening] = useState(false);
+  const [recordingVoice, setRecordingVoice] = useState(false);
+  const [recordingSec, setRecordingSec] = useState(0);
+  const [transcribing, setTranscribing] = useState(false);
+  const [voiceUrl, setVoiceUrl] = useState('');
+  const [voiceNotice, setVoiceNotice] = useState('');
   const [enriching, setEnriching] = useState(false);
   const [aiResult, setAiResult] = useState(null);
   const [similarReports, setSimilarReports] = useState([]);
@@ -228,7 +234,17 @@ export function BugReporter() {
   const triggerRef = useRef(null);
   const noteRef = useRef(null);
   const fileInputRef = useRef(null);
-  const recognitionRef = useRef(null);
+  const shieldRef = useRef(null);
+  const pickerStartRef = useRef(null);
+  const mediaRecorderRef = useRef(null);
+  const mediaStreamRef = useRef(null);
+  const audioChunksRef = useRef([]);
+  const recordTimerRef = useRef(null);
+  const voiceUrlRef = useRef('');
+  const discardVoiceOnStopRef = useRef(false);
+  const voiceRequestIdRef = useRef(0);
+  const transcribeIdRef = useRef(0);
+  const isOpenRef = useRef(false);
   const canvasRef = useRef(null);
   const drawingRef = useRef(false);
   const screenshotRouteRef = useRef('');
@@ -239,24 +255,75 @@ export function BugReporter() {
   const isStaff = Boolean(session && STAFF_ROLES.includes(session.role));
   const isStaffRoute = STAFF_ROUTE_RE.test(pathname || '');
   const showWidget = isStaff && isStaffRoute;
-  const speechSupported = typeof window !== 'undefined' && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+  const voiceSupported = typeof window !== 'undefined'
+    && typeof navigator !== 'undefined'
+    && Boolean(navigator.mediaDevices?.getUserMedia && typeof window.MediaRecorder === 'function');
 
-  const stopVoice = () => {
+  const clearVoiceUrl = () => {
+    transcribeIdRef.current += 1;
+    setTranscribing(false);
+    if (voiceUrlRef.current) {
+      try {
+        URL.revokeObjectURL(voiceUrlRef.current);
+      } catch {
+        // Ignore revoke errors.
+      }
+      voiceUrlRef.current = '';
+    }
+    setVoiceUrl('');
+    setVoiceNotice('');
+  };
+
+  const stopVoice = ({ discard = true } = {}) => {
+    voiceRequestIdRef.current += 1;
+    if (recordTimerRef.current) {
+      clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+    discardVoiceOnStopRef.current = discard;
     try {
-      recognitionRef.current?.stop();
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop();
+      }
     } catch {
       // Ignore stop errors.
     }
-    recognitionRef.current = null;
-    setListening(false);
+    if (discard) {
+      try {
+        mediaStreamRef.current?.getTracks?.().forEach((t) => t.stop());
+      } catch {
+        // Ignore track cleanup errors.
+      }
+      mediaStreamRef.current = null;
+      mediaRecorderRef.current = null;
+    }
+    setRecordingVoice(false);
+    setRecordingSec(0);
   };
+
+  useEffect(() => {
+    isOpenRef.current = open;
+  }, [open]);
+
+  useEffect(() => () => {
+    isOpenRef.current = false;
+    stopVoice({ discard: true });
+    if (voiceUrlRef.current) {
+      try {
+        URL.revokeObjectURL(voiceUrlRef.current);
+      } catch {
+        // Ignore revoke errors.
+      }
+    }
+  }, []);
 
   useEffect(() => installAutoBugCapture(), []);
 
   useEffect(() => {
     if (lastSessionKeyRef.current && lastSessionKeyRef.current !== sessionKey) {
       resetClientErrorState();
-      stopVoice();
+      stopVoice({ discard: true });
+      clearVoiceUrl();
       setNote('');
       setExpected('');
       setTags([]);
@@ -282,7 +349,8 @@ export function BugReporter() {
   }, [sessionKey]);
 
   const resetForm = () => {
-    stopVoice();
+    stopVoice({ discard: true });
+    clearVoiceUrl();
     setNote('');
     setExpected('');
     setTags([]);
@@ -396,49 +464,74 @@ export function BugReporter() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [showWidget, open, pickingElement]);
 
-  // Element picker mode
-  useEffect(() => {
-    if (!pickingElement) return undefined;
-    const onMove = (event) => {
-      const el = document.elementFromPoint(event.clientX, event.clientY);
-      if (!el || el.closest('.um-bug-picker-bar, .um-bug-picker-box, .um-bug-fab')) {
-        setHoverRect(null);
-        return;
-      }
-      const rect = el.getBoundingClientRect();
-      setHoverRect({
-        top: rect.top,
-        left: rect.left,
-        width: rect.width,
-        height: rect.height,
-      });
-    };
-    const onClick = async (event) => {
-      const target = event.target;
-      if (target instanceof Element && target.closest('.um-bug-picker-bar')) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const info = describeElementTarget(target);
-      setPickingElement(false);
+  const resolveElementUnderPoint = (clientX, clientY) => {
+    const shield = shieldRef.current;
+    if (shield) shield.style.pointerEvents = 'none';
+    const el = document.elementFromPoint(clientX, clientY);
+    if (shield) shield.style.pointerEvents = 'auto';
+    if (!el || el.closest('.um-bug-picker-bar, .um-bug-picker-box, .um-bug-fab, .um-bug-backdrop')) {
+      return null;
+    }
+    return el;
+  };
+
+  const handlePickerMove = (event) => {
+    const el = resolveElementUnderPoint(event.clientX, event.clientY);
+    if (!el) {
       setHoverRect(null);
+      return;
+    }
+    const rect = el.getBoundingClientRect();
+    const label = [
+      String(el.tagName || '').toLowerCase(),
+      el.id ? `#${el.id}` : '',
+    ].filter(Boolean).join('');
+    setHoverRect({
+      top: rect.top,
+      left: rect.left,
+      width: rect.width,
+      height: rect.height,
+      label,
+    });
+  };
+
+  const handlePickerDown = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    pickerStartRef.current = { x: event.clientX, y: event.clientY };
+  };
+
+  const handlePickerUp = async (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const start = pickerStartRef.current;
+    pickerStartRef.current = null;
+    if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) {
+      return;
+    }
+    const el = resolveElementUnderPoint(event.clientX, event.clientY);
+    setPickingElement(false);
+    setHoverRect(null);
+    if (el) {
+      const info = describeElementTarget(el);
       if (info) {
+        invalidateAi();
         setElementTarget(info);
         setCapturing(true);
         const snap = await capturePageScreenshot();
-        const highlighted = snap ? await drawHighlightOnScreenshot(snap, info.rect) : '';
-        setRawScreenshot(snap);
-        setScreenshot(highlighted || snap);
+        const baseSnap = snap || rawScreenshot || screenshot;
+        const highlighted = baseSnap ? await drawHighlightOnScreenshot(baseSnap, info.rect) : '';
+        if (baseSnap) {
+          setRawScreenshot(baseSnap);
+          setScreenshot(highlighted || baseSnap);
+          screenshotRouteRef.current = pathname;
+          screenshotManualRef.current = true;
+        }
         setCapturing(false);
       }
-      setOpen(true);
-    };
-    document.addEventListener('mousemove', onMove, true);
-    document.addEventListener('click', onClick, true);
-    return () => {
-      document.removeEventListener('mousemove', onMove, true);
-      document.removeEventListener('click', onClick, true);
-    };
-  }, [pickingElement]);
+    }
+    setOpen(true);
+  };
 
   // Load image into annotation canvas whenever annotating starts
   useEffect(() => {
@@ -557,31 +650,107 @@ export function BugReporter() {
     }
   };
 
-  const toggleVoice = () => {
-    if (!speechSupported) return;
-    if (listening) {
-      stopVoice();
+  const toggleVoice = async () => {
+    if (!voiceSupported || transcribing) return;
+    if (recordingVoice) {
+      stopVoice({ discard: false });
       return;
     }
-    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-    const recognition = new SpeechRec();
-    recognition.lang = 'en-US';
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-    recognition.onresult = (event) => {
-      const transcript = event?.results?.[0]?.[0]?.transcript || '';
-      if (transcript) {
-        setNote((prev) => (prev.trim() ? `${prev.trim()} ${transcript.trim()}` : transcript.trim()));
-      }
-    };
-    recognition.onerror = () => setListening(false);
-    recognition.onend = () => setListening(false);
-    recognitionRef.current = recognition;
-    setListening(true);
+    setError('');
+    setVoiceNotice('');
+    const requestId = voiceRequestIdRef.current + 1;
+    voiceRequestIdRef.current = requestId;
     try {
-      recognition.start();
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (voiceRequestIdRef.current !== requestId || !isOpenRef.current) {
+        try {
+          stream.getTracks().forEach((t) => t.stop());
+        } catch {
+          // Ignore track stop errors.
+        }
+        return;
+      }
+      const preferredMime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg']
+        .find((m) => typeof window.MediaRecorder.isTypeSupported === 'function' && window.MediaRecorder.isTypeSupported(m));
+      const recorder = preferredMime
+        ? new window.MediaRecorder(stream, { mimeType: preferredMime })
+        : new window.MediaRecorder(stream);
+
+      mediaStreamRef.current = stream;
+      mediaRecorderRef.current = recorder;
+      audioChunksRef.current = [];
+      discardVoiceOnStopRef.current = false;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) audioChunksRef.current.push(ev.data);
+      };
+
+      recorder.onstop = async () => {
+        try {
+          stream.getTracks().forEach((t) => t.stop());
+        } catch {
+          // Ignore track stop errors.
+        }
+        mediaStreamRef.current = null;
+        mediaRecorderRef.current = null;
+        if (discardVoiceOnStopRef.current) return;
+
+        const mimeType = recorder.mimeType || preferredMime || 'audio/webm';
+        const blob = new Blob(audioChunksRef.current, { type: mimeType });
+        audioChunksRef.current = [];
+        if (!blob.size) return;
+
+        clearVoiceUrl();
+        const txId = transcribeIdRef.current + 1;
+        transcribeIdRef.current = txId;
+        const previewUrl = URL.createObjectURL(blob);
+        voiceUrlRef.current = previewUrl;
+        setVoiceUrl(previewUrl);
+        setTranscribing(true);
+        setVoiceNotice('Transcribing voice memo…');
+        try {
+          const dataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+            reader.onerror = () => reject(new Error('read_audio_failed'));
+            reader.readAsDataURL(blob);
+          });
+          if (transcribeIdRef.current !== txId) return;
+          const res = await transcribeVoiceMemo({ audioBase64: dataUrl, mimeType });
+          if (transcribeIdRef.current !== txId) return;
+          const transcript = String(res?.text || '').trim();
+          if (transcript) {
+            invalidateAi();
+            setNote((prev) => (prev.trim() ? `${prev.trim()}\n${transcript}` : transcript));
+            setVoiceNotice('Voice memo transcribed and added above.');
+          } else {
+            setVoiceNotice('Recorded voice memo (no speech detected).');
+          }
+        } catch (err) {
+          if (transcribeIdRef.current !== txId) return;
+          setVoiceNotice('');
+          setError(err?.message || 'Could not transcribe voice memo — you can still type or replay it.');
+        } finally {
+          if (transcribeIdRef.current === txId) {
+            setTranscribing(false);
+          }
+        }
+      };
+
+      recorder.start(250);
+      setRecordingVoice(true);
+      setRecordingSec(0);
+      recordTimerRef.current = setInterval(() => {
+        setRecordingSec((prev) => {
+          if (prev >= 89) {
+            stopVoice({ discard: false });
+            return 90;
+          }
+          return prev + 1;
+        });
+      }, 1000);
     } catch {
-      setListening(false);
+      setError('Microphone permission was blocked. Allow mic access in your browser to record a voice memo.');
     }
   };
 
@@ -629,6 +798,10 @@ export function BugReporter() {
   };
 
   const handleEnrich = async () => {
+    if (recordingVoice || transcribing) {
+      setError('Finish or stop the voice memo before running AI polish.');
+      return;
+    }
     const text = note.trim();
     if (!text && !screenshot) {
       setError(category === 'feature'
@@ -667,6 +840,10 @@ export function BugReporter() {
 
   const submitFinal = async (event) => {
     if (event) event.preventDefault();
+    if (recordingVoice || transcribing) {
+      setError('Wait for the voice memo to finish transcribing before sending.');
+      return;
+    }
     const text = note.trim();
     if (!text && !screenshot) {
       setError(category === 'feature'
@@ -734,9 +911,20 @@ export function BugReporter() {
     <>
       {pickingElement && (
         <>
+          <div
+            ref={shieldRef}
+            className="um-bug-picker-shield"
+            onPointerMove={handlePickerMove}
+            onPointerDown={handlePickerDown}
+            onPointerUp={handlePickerUp}
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+            }}
+          />
           <div className="um-bug-picker-bar" role="status">
             <Crosshair size={14} aria-hidden="true" />
-            <span>Click the element on the page to pinpoint it (Esc to cancel)</span>
+            <span>Click any element on the page to pinpoint it (Esc to cancel)</span>
             <button
               type="button"
               onClick={() => {
@@ -757,7 +945,9 @@ export function BugReporter() {
                 width: `${hoverRect.width}px`,
                 height: `${hoverRect.height}px`,
               }}
-            />
+            >
+              {hoverRect.label && <span className="um-bug-picker-tag">{hoverRect.label}</span>}
+            </div>
           )}
         </>
       )}
@@ -939,15 +1129,18 @@ export function BugReporter() {
                     <label htmlFor="um-bug-note">
                       {isFeature ? 'What would you like Unite to do?' : 'What went wrong?'}
                     </label>
-                    {speechSupported && (
+                    {voiceSupported && (
                       <button
                         type="button"
-                        className={`um-bug-mic ${listening ? 'active' : ''}`}
+                        className={`um-bug-mic ${recordingVoice ? 'active' : ''}`}
                         onClick={toggleVoice}
-                        title={listening ? 'Stop voice input' : 'Dictate by voice'}
+                        disabled={transcribing}
+                        title={recordingVoice ? 'Stop recording and transcribe' : 'Record a voice memo and transcribe it'}
                       >
-                        {listening ? <MicOff size={13} /> : <Mic size={13} />}
-                        {listening ? 'Listening…' : 'Speak'}
+                        {recordingVoice ? <MicOff size={13} /> : <Mic size={13} />}
+                        {recordingVoice
+                          ? `Stop (${Math.floor(recordingSec / 60)}:${String(recordingSec % 60).padStart(2, '0')})`
+                          : (transcribing ? 'Transcribing…' : 'Voice memo')}
                       </button>
                     )}
                   </div>
@@ -961,10 +1154,23 @@ export function BugReporter() {
                       setNote(event.target.value);
                     }}
                     placeholder={isFeature
-                      ? 'Plain English is fine — e.g. "Add a CSV export button on the Orders table"'
-                      : 'Just describe it in plain English — paste a screenshot anytime (Ctrl/Cmd+V)'}
+                      ? 'Plain English or record a voice memo — e.g. "Add a CSV export button on the Orders table"'
+                      : 'Describe it or record a voice memo — paste a screenshot anytime (Ctrl/Cmd+V)'}
                     maxLength={2500}
                   />
+                  {(voiceUrl || voiceNotice) && (
+                    <div className="um-bug-voice-box">
+                      {voiceUrl && (
+                        <div className="um-bug-voice-row">
+                          <audio controls src={voiceUrl} className="um-bug-audio" />
+                          <button type="button" className="um-bug-icon-btn" onClick={clearVoiceUrl} title="Remove voice memo" aria-label="Remove voice memo">
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      )}
+                      {voiceNotice && <span className="um-bug-voice-status">{voiceNotice}</span>}
+                    </div>
+                  )}
                 </div>
 
                 <div className="um-bug-field">
@@ -1203,21 +1409,21 @@ export function BugReporter() {
                         type="button"
                         className="um-bug-btn"
                         onClick={handleEnrich}
-                        disabled={enriching || submitting}
+                        disabled={enriching || submitting || recordingVoice || transcribing}
                       >
                         <Wand2 size={13} aria-hidden="true" />
                         {enriching ? 'Analyzing…' : 'Polish with AI'}
                       </button>
-                      <button type="submit" className="um-bug-btn primary" disabled={submitting || enriching}>
+                      <button type="submit" className="um-bug-btn primary" disabled={submitting || enriching || recordingVoice || transcribing}>
                         {submitting ? 'Sending…' : (isFeature ? 'Send feature' : 'Send bug')}
                       </button>
                     </>
                   ) : (
                     <>
-                      <button type="button" className="um-bug-btn" onClick={handleEnrich} disabled={enriching || submitting}>
+                      <button type="button" className="um-bug-btn" onClick={handleEnrich} disabled={enriching || submitting || recordingVoice || transcribing}>
                         {enriching ? 'Refreshing…' : 'Re-analyze'}
                       </button>
-                      <button type="submit" className="um-bug-btn primary" disabled={submitting || enriching}>
+                      <button type="submit" className="um-bug-btn primary" disabled={submitting || enriching || recordingVoice || transcribing}>
                         {submitting ? 'Sending…' : 'Send to Devin'}
                       </button>
                     </>

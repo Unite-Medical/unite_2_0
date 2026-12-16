@@ -204,6 +204,24 @@ export async function enrichBugReport(payload, { fetchImpl = globalThis.fetch } 
   return data;
 }
 
+export async function transcribeVoiceMemo({ audioBase64, mimeType = 'audio/webm' }, { fetchImpl = globalThis.fetch } = {}) {
+  if (typeof fetchImpl !== 'function') throw new Error('fetch_unavailable');
+  const response = await fetchImpl('/api/bugs/transcribe', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      audio_base64: audioBase64,
+      mime_type: mimeType,
+    }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data?.error || `bug_transcribe_http_${response.status}`);
+  }
+  return data;
+}
+
 export async function submitBugReport(payload, { fetchImpl = globalThis.fetch } = {}) {
   if (typeof fetchImpl !== 'function') throw new Error('fetch_unavailable');
   const route = payload?.route || (typeof window !== 'undefined' ? window.location.pathname : '/');
