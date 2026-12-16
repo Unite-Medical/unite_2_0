@@ -28,6 +28,12 @@
 .ws-row { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:16px 0; border-bottom:1px solid var(--ws-line); }
 .ws-row:last-child { border:0; }
 .ws-row strong { display:block; font-size:15px; margin-bottom:5px; }
+.ws-checkout-line > :first-child { min-width:0; overflow-wrap:anywhere; }
+.ws-checkout-line > :last-child { flex-shrink:0; white-space:nowrap; }
+.um-workspace .ws-checkout-shipping { display:flex; align-items:center; gap:16px; min-height:44px; }
+.ws-checkout-shipping > :first-child { display:flex; align-items:center; gap:8px; min-width:0; overflow-wrap:anywhere; }
+.ws-checkout-shipping > :last-child { flex:none; white-space:nowrap; }
+.um-workspace .ws-checkout-shipping input[type="radio"] { flex:none; min-height:0; padding:0; margin:0; }
 .ws-count { font-size:28px; font-weight:600; margin:10px 0 4px; }
 .ws-pill { display:inline-block; font-size:13px; padding:5px 9px; border-radius:4px; background:#edf2ee; white-space:nowrap; }
 .ws-pill.attention { background:#fff0dc; color:#805015; }

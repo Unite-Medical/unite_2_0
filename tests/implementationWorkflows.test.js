@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {shippingPackage,estimateBinding,validateEstimate,calculateEstimate} from '../api/_lib/checkoutEstimate.js';
+import {shippingPackage,estimateBinding,validateEstimate,calculateEstimate,checkoutEstimateResponse} from '../api/_lib/checkoutEstimate.js';
+import {refreshedShippingOption,reviewDeadline,reviewedPricesChanged,reviewTimeRemaining} from '../src/lib/checkoutReview.js';
 import {buildOperationsDesk} from '../api/_lib/operationsDesk.js';
 import {deletionAllowed} from '../api/_lib/retention.js';
 import {planOrganizationMerge,duplicateOrganizations} from '../api/_lib/organizationMerge.js';
@@ -16,6 +17,44 @@ test('checkout uses an approved packed carton and invalidates changed estimate i
  assert.equal(validateEstimate(e,{...draft,address:{...draft.address,zip:'90210'}},'opt').ok,false);
  assert.equal(validateEstimate(e,{...draft,order:{...draft.order,tax_exempt_basis:true}},'opt').ok,false);
  assert.equal(validateEstimate({...e,expires_at:'2000-01-01'},draft,'opt').ok,false);
+ assert.equal(validateEstimate(e,{...draft,lines:[{...draft.lines[0],unit_price:55}]},'opt').reason,'refresh_shipping_and_tax');
+});
+test('checkout review exposes authoritative line prices without pricing internals',()=>{
+ const lines=[{...draft.lines[0],name:'Sample item',list_price:55,pricing_basis:'contract'}];
+ const estimate={id:'estimate',binding:'internal',expires_at:'2099-01-01',options:[{id:'opt',carrier:'ups',freight:12,tax:6,total:118,carrier_cost:8}]};
+ const response=checkoutEstimateResponse(estimate,lines);
+ assert.deepEqual(response.lines,[{sku:'p',name:'Sample item',qty:2,unit_price:50,ext_price:100}]);
+ assert.equal(response.options[0].total,118);
+ assert.equal(response.options[0].carrier,'ups');
+ assert.equal('carrier_cost' in response.options[0],false);
+ assert.equal('binding' in response,false);
+ assert.equal(reviewedPricesChanged(response.lines,[{sku:'p',qty:2,unit_price:40}]),true);
+ assert.equal(reviewedPricesChanged(response.lines,[{sku:'p',qty:2,unit_price:'50.00'}]),false);
+});
+test('checkout refresh preserves a selected carrier service across regenerated IDs',()=>{
+ const ground={id:'new-ground',carrier:'ups',service:'ground'};
+ const express={id:'new-express',carrier:'ups',service:'express'};
+ const otherCarrier={id:'other-express',carrier:'fedex',service:'express'};
+ const previous={...express,id:'old-express'};
+ assert.deepEqual(refreshedShippingOption([ground,otherCarrier,express],previous),{option:express,changed:false});
+ assert.deepEqual(refreshedShippingOption([ground,express],express),{option:express,changed:false});
+ assert.deepEqual(refreshedShippingOption([ground,otherCarrier],previous),{option:ground,changed:true});
+ assert.deepEqual(refreshedShippingOption([ground],undefined),{option:ground,changed:false});
+});
+test('checkout expiry uses the remaining server TTL rather than the client clock',t=>{
+ const serverNow=new Date('2026-10-15T09:58:00.000Z');
+ t.mock.method(Date,'now',()=>serverNow.getTime()+16*60*1000);
+ const receivedAt=5000;
+ t.mock.method(performance,'now',()=>receivedAt);
+ const estimate=checkoutEstimateResponse({id:'cached',created_at:'2026-10-15T09:45:00.000Z',expires_at:'2026-10-15T10:00:00.000Z',options:[]},[],serverNow);
+ assert.equal(estimate.server_now,serverNow.toISOString());
+ const deadline=reviewDeadline(estimate);
+ assert.equal(reviewTimeRemaining(deadline),120000);
+ assert.equal(reviewTimeRemaining(deadline,deadline-1000),1000);
+ assert.equal(reviewTimeRemaining(deadline,deadline),0);
+ assert.equal(reviewTimeRemaining(deadline,deadline+1000),0);
+ assert.equal(reviewTimeRemaining(reviewDeadline({...estimate,expires_at:'invalid'},receivedAt),receivedAt),0);
+ assert.equal(reviewTimeRemaining(reviewDeadline({...estimate,server_now:undefined},receivedAt),receivedAt),0);
 });
 test('delivered estimate combines provider freight, handling and exclusive tax without client totals',async()=>{
  const calls=[];const r=await calculateEstimate({draft,products,organization:{},env:{SHIPSTATION_API_KEY:'test',SHIPSTATION_API_SECRET:'test',UNITE_SHIP_FROM_ZIP:'30122',UNITE_SHIP_FROM_STREET:'1 Test Warehouse',UNITE_SHIP_FROM_CITY:'Atlanta',UNITE_SHIP_FROM_STATE:'GA',UNITE_RATE_CARRIERS:'fedex',STRIPE_SECRET_KEY:'test'},fetchImpl:async(url,options)=>{calls.push({url,options});return {ok:true,json:async()=>url.includes('shipstation')?[{serviceCode:'fedex_ground',shipmentCost:12,otherCost:2}]:{id:'taxcalc_1',tax_amount_exclusive:903}};}});

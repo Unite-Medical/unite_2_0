@@ -2,7 +2,7 @@ import {neon} from '@neondatabase/serverless';
 import {sessionFromRequest} from '../_lib/auth.js';
 import {readRawBody,sendJson} from '../_lib/http.js';
 import {buildAuthoritativeOrderDraft,loadCommerceContext} from '../_lib/commerce.js';
-import {calculateEstimate,estimateBinding} from '../_lib/checkoutEstimate.js';
+import {calculateEstimate,checkoutEstimateResponse,estimateBinding} from '../_lib/checkoutEstimate.js';
 export default async function handler(req,res){
  res.setHeader('Cache-Control','no-store, private');if(req.method!=='POST')return sendJson(res,405,{error:'method_not_allowed'});
  const session=sessionFromRequest(req);if(!session)return sendJson(res,401,{error:'authentication_required'});
@@ -24,6 +24,6 @@ export default async function handler(req,res){
    return sendJson(res,422,{error:'shipping_review_requested',review_id:review.id,detail:result.reason});
   }
   const e=result.estimate;await sql`INSERT INTO um_rows(tbl,id,data,deleted,updated_at) VALUES('checkout_estimates',${e.id},${JSON.stringify(e)}::jsonb,false,now()) ON CONFLICT(tbl,id) DO NOTHING`;
-  return sendJson(res,200,{ok:true,estimate:{id:e.id,expires_at:e.expires_at,options:e.options.map(({id,label,service,freight,tax,card_surcharge,total})=>({id,label,service,freight,tax,card_surcharge:card_surcharge||0,total}))}});
+  return sendJson(res,200,{ok:true,estimate:checkoutEstimateResponse(e,draft.lines)});
  }catch{return sendJson(res,503,{error:'shipping_or_tax_unavailable'});}
 }
