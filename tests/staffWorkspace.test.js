@@ -5,6 +5,15 @@ import {financeWorkspace} from '../api/_lib/financeWorkspace.js';
 import {planInquiryReview} from '../api/_lib/inquiryReview.js';
 import {refundFingerprint} from '../api/_lib/refundApproval.js';
 import {staffHome,staffShortcuts} from '../src/lib/staffWorkspace.js';
+
+test('the new quote shortcut requires a quote desk role and inquiry capability', () => {
+ const hasNewQuote = (role, inquiries) => staffShortcuts(role, {inquiries}).some(item => item.path === '/quote/new');
+ assert.equal(hasNewQuote('customer_service', true), false);
+ for (const role of ['sales', 'sales_manager']) {
+  assert.equal(hasNewQuote(role, true), true);
+  assert.equal(hasNewQuote(role, false), false);
+ }
+});
 const now=new Date('2026-09-22T12:00:00Z');
 const actors={admin:{role:'admin',email:'damon@unitemedical.net',user_id:'damon',name:'Damon'},sales:{role:'sales',email:'jacobe@unitemedical.net',user_id:'jacobe',name:'Jacobe'},warehouse:{role:'warehouse_operator',email:'warehouse@example.test',user_id:'darren',name:'Darren'},finance:{role:'finance',email:'finance@example.test',user_id:'ashley',name:'Ashley'}};
 const tables={
