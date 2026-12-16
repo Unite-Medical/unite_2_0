@@ -3,11 +3,11 @@
  * Product cutouts via remove.bg — strips backgrounds from catalog hero
  * images so cards can float the product over styled backdrops.
  *
- *   REMOVE_BG_API_KEY=... node scripts/remove_bg.mjs            # rail + first 30
+ *   REMOVE_BG_API_KEY=... node scripts/remove_bg.mjs            # up to 30 new cutouts
  *   REMOVE_BG_API_KEY=... node scripts/remove_bg.mjs --limit 50
  *   REMOVE_BG_API_KEY=... node scripts/remove_bg.mjs --all
  *
- * - Homepage rail products are processed first, then catalog order.
+ * - Priority products are processed first, then catalog order.
  * - Already-processed SKUs are skipped (delete the PNG to redo one).
  * - Results land in public/images/products/cutouts/<sku>.png and the
  *   manifest src/data/productCutouts.json (what the app reads).
@@ -32,8 +32,7 @@ const ALL = process.argv.includes('--all');
 const limitArg = process.argv.indexOf('--limit');
 const LIMIT = ALL ? Infinity : limitArg > -1 ? Number(process.argv[limitArg + 1]) : 30;
 
-// Same priority order as the homepage rail (src/data/index.js).
-const FEATURED_HANDLES = [
+const PRIORITY_HANDLES = [
   'universal-rom-knee-brace',
   'welllife-influenza-rapid-antigen-test-professional-25',
   'avina-pure-4-mil-blue-nitrile-examination-gloves',
@@ -41,11 +40,11 @@ const FEATURED_HANDLES = [
 ];
 
 function orderedProducts() {
-  const featured = FEATURED_HANDLES
+  const priority = PRIORITY_HANDLES
     .map((h) => REAL_PRODUCTS.find((p) => p.handle === h))
     .filter(Boolean);
-  const rest = REAL_PRODUCTS.filter((p) => !featured.includes(p));
-  return [...featured, ...rest].filter((p) => p.sku && p.hero_image);
+  const rest = REAL_PRODUCTS.filter((p) => !priority.includes(p));
+  return [...priority, ...rest].filter((p) => p.sku && p.hero_image);
 }
 
 async function exists(file) {
