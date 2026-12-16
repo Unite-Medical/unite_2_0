@@ -85,7 +85,7 @@ export const STATIC_ROUTES = {
   },
   '/portfolio': {
     title: 'Portfolio',
-    description: 'The brands and product lines Unite Medical manufactures, imports, and distributes.',
+    description: 'Explore Unite Medical programs, including a branded patient recovery store for Total Joint Specialists that grew paid orders 73% over two four-month periods.',
   },
   '/locations': {
     title: 'Locations',
@@ -117,7 +117,7 @@ export const STATIC_ROUTES = {
   },
   '/case-studies/tjs': {
     title: 'Total Joint Specialists — a recovery store, fully supported',
-    description: 'A branded recovery store for Total Joint Specialists. Unite brings together private-label products, care-pathway integration and direct-to-patient fulfillment.',
+    description: 'See how Unite Medical built a branded store for Total Joint Specialists, manufactured private-label products and delivered recovery kits directly to patients.',
   },
   '/privacy': { title: 'Privacy policy', description: 'How Unite Medical collects, uses, and protects your data.' },
   '/terms': { title: 'Terms of service', description: 'Terms governing purchases and use of unitemedical.net.' },
