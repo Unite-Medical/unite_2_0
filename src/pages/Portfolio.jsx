@@ -17,8 +17,7 @@ import { useViewport } from '../lib/viewport.js';
 import { useSEO } from '../lib/seo.js';
 import { PORTFOLIO_IMG } from '../lib/imageMap.js';
 
-// Real TJS storefront art served by the live store itself.
-const TJS_IMG = 'https://tjs.unitemedical.net/api/og';
+const TJS_IMG = '/images/program-films/tjs-recovery.webp';
 
 // Illustrative composites — anonymized per PRD-28 §4.1 (no customer names,
 // no competitor names).
@@ -57,12 +56,7 @@ export function Portfolio() {
   const navigate = useNavigate();
   const { isMobile } = useViewport();
   const padX = isMobile ? 20 : 40;
-  useSEO({
-    title: 'Portfolio — proven outcomes',
-    description:
-      'Proven outcomes: a branded patient-recovery store growing revenue 43% in its first 90 days, $900K+ saved for hospital systems through the Restore Robotics program, and 7 Medava SKUs on the national MSPV contract.',
-    canonical: '/portfolio',
-  });
+  useSEO({ canonical: '/portfolio' });
   return (
     <div style={{ background: D.paper, fontFamily: D.sans, color: D.ink, minHeight: '100vh' }}>
       <Nav />
@@ -81,34 +75,29 @@ export function Portfolio() {
               display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1.15fr 1fr', alignItems: 'stretch',
             }}>
               <div style={{ minHeight: isMobile ? 220 : 440 }}>
-                <PhotoPlaceholder src={TJS_IMG} alt="The Total Joint Specialists patient recovery store" caption="tjs patient recovery store" height="100%" stripeFrom="#243530" stripeTo="#182620" textColor={D.plumSoft} radius={0} />
+                <PhotoPlaceholder src={TJS_IMG} alt="A woman walking along the coast" objectPosition="74% center" eager caption="tjs patient recovery store" height="100%" stripeFrom="#243530" stripeTo="#182620" textColor={D.plumSoft} radius={0} />
               </div>
               <div style={{ padding: isMobile ? 24 : '56px 60px', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'flex-start' }}>
                 <div style={{ fontFamily: D.mono, fontSize: 11, letterSpacing: 1.2, color: D.plumSoft }}>PHYSICIAN GROUP · PATIENT RECOVERY STORE</div>
                 <h3 style={{ fontFamily: D.display, fontSize: isMobile ? 30 : 44, fontWeight: 400, letterSpacing: '-0.02em', lineHeight: 1.05, margin: '14px 0 0' }}>Total Joint Specialists</h3>
                 <div style={{ marginTop: isMobile ? 20 : 32 }}>
-                  <div style={{ fontFamily: D.display, fontSize: isMobile ? 64 : 104, lineHeight: 0.9, letterSpacing: '-0.04em', background: D.grad, WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent' }}>+43%</div>
-                  <div style={{ fontFamily: D.mono, fontSize: 11, letterSpacing: 1, color: 'rgba(243,242,235,.55)', marginTop: 10 }}>REVENUE GROWTH, LAUNCH MONTH TO MONTH THREE</div>
+                  <div style={{ fontFamily: D.display, fontSize: isMobile ? 64 : 104, lineHeight: 0.9, letterSpacing: '-0.04em', color: '#d7efc4' }}>+73%</div>
+                  <div style={{ fontFamily: D.mono, fontSize: 11, letterSpacing: 1, color: 'rgba(243,242,235,.82)', marginTop: 10 }}>PAID ORDER GROWTH · AUG–NOV VS. APR–JUL 2026</div>
                 </div>
                 <p style={{ fontSize: isMobile ? 14.5 : 16, color: 'rgba(243,242,235,.75)', lineHeight: 1.65, margin: `${isMobile ? 18 : 28}px 0 0` }}>
-                  Unite built Total Joint Specialists a complete, branded patient-recovery store
-                  from scratch — a 49-product catalog, private-label bracing we manufacture, and
-                  direct-to-patient fulfillment from our Georgia warehouse. In its first 90 days,
-                  revenue grew every single month — up 43% from launch to month three
-                  ($5,278 → $7,547), on a rising average order value. The surgeon&apos;s brand stays
-                  on every touchpoint; we run everything behind it.
+                  TJS patients can find their surgeon’s recommendations in one place and order a kit or individual products for home delivery.
+                  Unite built and runs the store, manufactures the practice’s private-label line, and picks, packs and ships orders directly to patients.
                 </p>
-                <div style={{ display: 'flex', gap: isMobile ? 14 : 24, marginTop: isMobile ? 18 : 26, flexWrap: 'wrap', fontFamily: D.mono, fontSize: 10.5, letterSpacing: 0.8, color: 'rgba(243,242,235,.6)' }}>
-                  <span>$19.3K REVENUE, FIRST 90 DAYS</span>
-                  <span>49-PRODUCT CATALOG, LIVE AT LAUNCH</span>
-                  <span>REVENUE UP EVERY MONTH</span>
-                </div>
+                <p style={{ fontSize: 15, lineHeight: 1.6, color: D.paper, margin: '16px 0 0' }}>
+                  In the first eight months, <strong>71% of paid orders</strong> included a recovery kit or at least two different products.
+                  The store offers <strong>13 kits</strong> for hip, knee and specialty recovery.
+                </p>
                 <div style={{ display: 'flex', gap: 10, marginTop: isMobile ? 22 : 32, flexWrap: 'wrap' }}>
                   <Link to="/case-studies/tjs" style={{ background: D.paper, color: D.ink, padding: '13px 24px', borderRadius: 4, fontSize: 14, fontWeight: 600 }}>
                     Read the case study →
                   </Link>
-                  <button onClick={() => navigate('/contact')} style={{ background: 'transparent', color: D.paper, border: '1.5px solid rgba(243,242,235,.5)', padding: '12px 24px', borderRadius: 4, cursor: 'pointer', fontSize: 14, fontFamily: D.sans }}>
-                    Could this be your store? →
+                  <button onClick={() => navigate('/contact?reason=New%20account')} style={{ background: 'transparent', color: D.paper, border: '1.5px solid rgba(243,242,235,.5)', padding: '12px 24px', borderRadius: 4, cursor: 'pointer', fontSize: 14, fontFamily: D.sans }}>
+                    Plan my recovery store →
                   </button>
                 </div>
               </div>
