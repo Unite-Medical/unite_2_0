@@ -6,6 +6,9 @@ import { D } from '../tokens.js';
 import { Nav } from '../components/layout/Nav.jsx';
 import { Footer } from '../components/layout/Footer.jsx';
 import { PageHead } from '../components/layout/PageHead.jsx';
+import { auth } from '../lib/auth.js';
+import { getContactPrefill } from '../lib/contactPrefill.js';
+import { db } from '../lib/db.js';
 import { useViewport } from '../lib/viewport.js';
 import { useSEO } from '../lib/seo.js';
 
@@ -15,6 +18,8 @@ import { useSEO } from '../lib/seo.js';
 
 export function Contact() {
   const { isMobile } = useViewport();
+  const session = auth.use();
+  const organization = db.useRow('organizations', session?.org_id);
   const padX = isMobile ? 20 : 40;
   useSEO({
     title: 'Contact — call us, we answer',
@@ -22,18 +27,25 @@ export function Contact() {
       'Every inbound goes to a real person. Mon–Fri 8am–5pm EST. Accounting & billing at ext. 3; all other inquiries — sales, support, general — on 833.868.6483.',
     canonical: '/contact',
   });
-  // ?reason= deep-link picks the initial dropdown value; the user takes over
-  // afterwards via the select. We deliberately don't re-sync mid-session to
-  // avoid React 19's set-state-in-effect lint and the resulting render storm.
   const [params] = useSearchParams();
-  const initialReason = params.get('reason') && REASONS.includes(params.get('reason')) ? params.get('reason') : 'New account';
-  const [form, setForm] = useState({ first: '', last: '', org: '', email: '', message: params.get('document')?`Please send ${params.get('document').slice(0,300)}.`:'', reason: initialReason, route_to_rep: true });
+  const [initial] = useState(() => ({
+    reason: REASONS.includes(params.get('reason')) ? params.get('reason') : 'New account',
+    quote: params.get('quote'),
+    document: params.get('document'),
+  }));
+  const [edits, setEdits] = useState({});
+  const form = {
+    reason: initial.reason,
+    route_to_rep: true,
+    ...getContactPrefill({ ...initial, session, organization }),
+    ...edits,
+  };
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(null);
   const [error,setError]=useState(''),requestRef=useRef(null),busyRef=useRef(false);
   const [honeypot,setHoneypot]=useState('');
 
-  function set(k, v) { setForm((f) => ({ ...f, [k]: v })); }
+  function set(k, v) { setEdits((f) => ({ ...f, [k]: v })); }
 
   async function handleSubmit(e) {
     e.preventDefault();if(busyRef.current)return;
