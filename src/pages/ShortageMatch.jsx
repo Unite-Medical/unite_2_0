@@ -6,7 +6,7 @@
  * matcher ranks every line against the stocked catalog in real time:
  *
  *   stocked    → exact item is on our shelf, add straight to cart
- *   equivalent → we stock functional alternates worth reviewing
+ *   ambiguous or incomplete specifications → sourcing review
  *   sourcing   → goes to the quoting engine / vendor network
  *
  * Matching runs fully client-side (src/lib/matching.js) so results appear
@@ -43,13 +43,12 @@ surgical gowns level 3, 2 cases`;
 const STATUS_META = {
   stocked:    { label: 'IN STOCK',    color: '#3b8760', bg: 'rgba(59,135,96,.1)' },
   source:     { label: 'WE SOURCE',   color: D.terra,   bg: 'rgba(184,80,44,.1)' },
-  equivalent: { label: 'EQUIVALENTS', color: D.terra,   bg: 'rgba(184,80,44,.1)' },
   sourcing:   { label: 'QUOTE',       color: D.plum,    bg: 'rgba(29,92,77,.08)' },
 };
 
 function MatchRow({ line, isMobile, commerce, priceBySku }) {
   const meta = STATUS_META[line.status];
-  const picks = (line.status === 'stocked' || line.status === 'source') ? [line.match] : line.alternates;
+  const picks = line.match ? [line.match] : [];
   return (
     <div style={{ background: D.card, border: `1px solid ${D.line}`, borderRadius: 16, padding: isMobile ? 14 : 20 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
@@ -67,7 +66,7 @@ function MatchRow({ line, isMobile, commerce, priceBySku }) {
           {picks.filter(Boolean).map((p) => (
             <div key={p.sku} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 12px', background: D.paper, border: `1px solid ${D.line}`, borderRadius: 12 }}>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <Link to={`/products/${encodeURIComponent(p.sku)}`} style={{ fontSize: 14, fontWeight: 600, color: D.ink, display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <Link to={`/products/${encodeURIComponent(p.parentSku)}?variant=${encodeURIComponent(p.sku)}&qty=${line.qty}`} style={{ fontSize: 14, fontWeight: 600, color: D.ink, display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {p.name}
                 </Link>
                 <div style={{ fontFamily: D.mono, fontSize: 10.5, color: D.ink3, marginTop: 2 }}>
@@ -81,7 +80,7 @@ function MatchRow({ line, isMobile, commerce, priceBySku }) {
               </div>
               {line.status === 'stocked' && commerce.can_use_cart && priceBySku.get(p.sku)?.unit_price > 0 ? (
                 <button
-                  onClick={() => cartStore.add(p.sku, line.qty)}
+                  onClick={() => cartStore.add(p.parentSku, line.qty, { sku: p.sku, title: p.variantTitle })}
                   aria-label={`Add ${p.name} to cart`}
                   style={{ background: D.ink, color: D.paper, border: 'none', width: 36, height: 36, borderRadius: 18, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
                 >
@@ -104,7 +103,7 @@ function MatchRow({ line, isMobile, commerce, priceBySku }) {
       )}
       {line.status === 'sourcing' && (
         <div style={{ marginTop: 10, fontSize: 13, color: D.ink2 }}>
-          Not in our catalog — this line opens an RFQ with our sourcing desk when you submit below.
+          We couldn’t confirm one exact item. Add the SKU or specify the size and unit (box or case), or submit this line for sourcing review.
         </div>
       )}
     </div>
@@ -137,7 +136,7 @@ export function ShortageMatch() {
   const [submittedId, setSubmittedId] = useState(null);
   const [error, setError] = useState(null);
 
-  const result = useMemo(() => (text.trim() ? matchShortageList(text) : null), [text]);
+  const result = useMemo(() => (text.trim() ? matchShortageList(text, session?.email) : null), [text, session?.email]);
 
   function onUpload(e) {
     const file = e.target.files?.[0];

@@ -95,15 +95,20 @@ export function paragraphs(list) {
   }).slice(0, 6);
 }
 
-export function useDesignProduct(sku) {
+export function useDesignProduct(sku, requestedSku, requestedQty) {
   const product = useMemo(() => storefrontProduct(sku), [sku]);
   const session = auth.use();
   const organization = db.useRow('organizations', session?.org_id || '__anonymous__');
   const commerce = commerceAccessFor(session, organization);
   const accountPrices = db.useTable('account_prices');
-  const [variantIdx, setVariantIdx] = useState(0);
-  const [qty, setQty] = useState(1);
   const variants = (product?.variants || []).filter((v) => v.title !== 'Default Title');
+  // A stale variant link must never silently select a different size.
+  const [variantIdx, setVariantIdx] = useState(() => {
+    if (!requestedSku) return 0;
+    if (variants.length < 2) return requestedSku === product?.sku ? 0 : -1;
+    return variants.findIndex(v => v.sku === requestedSku);
+  });
+  const [qty, setQty] = useState(() => Math.min(1000000, Math.max(1, Math.round(Number(requestedQty) || 1))));
   const selectedVariant = variants.length > 1 ? variants[Math.min(variantIdx, variants.length - 1)] : null;
   const priceSku = selectedVariant?.sku || product?.sku || sku;
   const tiers = accountPrices.filter((row) => row.ok !== false && row.sku === priceSku && (!row.org_id || row.org_id === session?.org_id))
@@ -112,7 +117,7 @@ export function useDesignProduct(sku) {
   const hasPrice = commerce.can_view_prices && price > 0 && !product?.quote_only;
   const internal = session && !['customer', 'distributor'].includes(session.role);
   const sourcing = product?.quote_only || selectedVariant?.available === false || internal;
-  const quotePath = sourcing ? `/quote?sku=${encodeURIComponent(priceSku)}&path=source` : `/portal/quote?sku=${encodeURIComponent(priceSku)}&qty=${qty}`;
+  const quotePath = sourcing ? `/quote?sku=${encodeURIComponent(priceSku)}&path=source&qty=${qty}` : `/portal/quote?sku=${encodeURIComponent(priceSku)}&qty=${qty}`;
   const gallery = product ? [...new Set([studioImage(product.sku), ...(product.images?.length ? product.images : [PRODUCT_IMG[product.sku]])].filter(Boolean))] : [];
   const category = product ? categorize(product) : '';
   const related = product ? STOREFRONT_PRODUCTS.filter((p) => p.sku !== product.sku && categorize(p) === category && imageFor(p)).slice(0, 4) : [];

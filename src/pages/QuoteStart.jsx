@@ -39,10 +39,10 @@ const PATHS = [
   },
 ];
 
-function PathForm({ path, prefillSku }) {
+function PathForm({ path, prefillSku, prefillQty }) {
   const [form, setForm] = useState({
     item: prefillSku || '',
-    qty: '',
+    qty: path.id === 'source' && prefillSku && /^[1-9]\d{0,5}$|^1000000$/.test(prefillQty) ? prefillQty : '',
     spec: '',
     label_pref: 'My label',
     org: '',
@@ -119,7 +119,7 @@ export function QuoteStart() {
   return <div className="uc-page us-page"><Nav overlay heroSelector=".umc-masthead"/><main id="main">
     <CommerceHero eyebrow="SOURCE & QUOTE" title="Tell us what you need." accent="We’ll take it from here." description="A product you can’t find. A specification that needs care. A supply gap that needs closing. Start with Unite." image="/images/homepage-2026/supply-hero-1600.webp" imageAlt="Supplies being prepared for distribution" action={{to:'/portal/quote',label:'Build a catalog quote'}} index="03"/>
     <section className="uc-wrap us-paths"><div className="us-section-intro"><p className="uc-eyebrow">A DIRECT PATH TO WHAT’S NEXT</p><h2>How can we help?</h2></div>{PATHS.map(path=><button key={path.id} className="us-path" aria-pressed={selected===path.id} onClick={()=>{if(path.id==='shortage'){navigate('/shortage-list');return;}setSelected(path.id);requestAnimationFrame(()=>document.getElementById('quote-request')?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'}));}}><span className="uc-eyebrow">{path.n}</span><h3>{path.h}</h3><p>{path.p}</p><span className="us-path-arrow" aria-hidden="true">{selected===path.id?'↓':'↗'}</span></button>)}</section>
-    {active&&active.id!=='shortage'&&<section className="us-request" id="quote-request"><div className="uc-wrap us-request-grid"><div><p className="uc-eyebrow">LET’S GET STARTED</p><h2>{active.id==='source'?<>Your request.<br/>Our attention.</>:<>Built around<br/>your needs.</>}</h2><p>{active.id==='source'?'Share the product, brand, and quantity. We’ll confirm the details and work through pricing and availability with you.':'From the first specification to packaging and delivery, tell us what matters for your project.'}</p><a href="tel:+18338686483">Prefer to talk? 833.868.6483 ↗</a></div><PathForm key={active.id} path={active} prefillSku={prefillSku}/></div></section>}
+    {active&&active.id!=='shortage'&&<section className="us-request" id="quote-request"><div className="uc-wrap us-request-grid"><div><p className="uc-eyebrow">LET’S GET STARTED</p><h2>{active.id==='source'?<>Your request.<br/>Our attention.</>:<>Built around<br/>your needs.</>}</h2><p>{active.id==='source'?'Share the product, brand, and quantity. We’ll confirm the details and work through pricing and availability with you.':'From the first specification to packaging and delivery, tell us what matters for your project.'}</p><a href="tel:+18338686483">Prefer to talk? 833.868.6483 ↗</a></div><PathForm key={active.id} path={active} prefillSku={prefillSku} prefillQty={params.get('qty')}/></div></section>}
     <section className="uc-wrap us-closing"><p className="uc-eyebrow">ALREADY KNOW YOUR ITEMS?</p><h2>A few clicks.<br/>A clear quote.</h2><Link className="uc-button" to="/portal/quote">Build a Quick Quote <span>↗</span></Link></section>
   </main><HomepageFooter/></div>;
 }

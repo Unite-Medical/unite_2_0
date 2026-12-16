@@ -1,4 +1,4 @@
-import { Link, Navigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { QuickOrder, WaysToBuy, ProductB2B } from './b2b.jsx';
 import { useMotion, zoomHandlers, prefersReducedMotion } from './motion.js';
@@ -119,16 +119,19 @@ export function HomeD() {
 
 export function ProductD() {
   const { sku, id } = useParams();
+  const [params] = useSearchParams();
+  const variant = params.get('variant');
+  const qty = params.get('qty');
   const productSku = sku || id;
   const canonicalSku = productSkuForRoute(productSku);
   if (canonicalSku !== productSku) {
-    return <Navigate replace to={productHref('d', canonicalSku)} />;
+    return <Navigate replace to={{pathname: productHref('d', canonicalSku), search: params.toString()}} />;
   }
-  return <ProductPage key={productSku} sku={productSku} />;
+  return <ProductPage key={JSON.stringify([productSku, variant, qty])} sku={productSku} variant={variant} qty={qty} />;
 }
 
-function ProductPage({ sku }) {
-  const d = useDesignProduct(sku);
+function ProductPage({ sku, variant, qty }) {
+  const d = useDesignProduct(sku, variant, qty);
   const [img, setImg] = useState(0);
   const [tab, setTab] = useState('overview');
   const [added, setAdded] = useState(false);
@@ -153,7 +156,7 @@ function ProductPage({ sku }) {
     const io = new IntersectionObserver(([e]) => setSticky(!e.isIntersecting && e.boundingClientRect.top < 0));
     io.observe(el); return () => io.disconnect();
   }, [d.product]);
-  if (!d.product) return (
+  if (!d.product || d.variantIdx < 0) return (
     <div className="dl dl-d"><Nav /><main id="main" className="dl-wrap d-missing">
       <p className="a-kicker">Product not found</p><h1>We couldn’t find that product.</h1>
       <p>It may have moved or been renamed. Search the catalog, or tell us what you need and we’ll source it.</p>

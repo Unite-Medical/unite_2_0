@@ -1,26 +1,6 @@
-/**
- * Catalog matching engine — the "no-EDI intake" play (Cato-gap feature).
- *
- * Two jobs:
- *   1. parse + match a free-text shortage / backorder list against the
- *      full supply chain (exact SKU, HCPCS, or fuzzy description match), and
- *   2. suggest stocked functional equivalents ("substitutes") for any
- *      product or unmatched description.
- *
- * PRD-29 §4.1: a line "matches" if Unite can supply via ANY of the 3 supply
- * states — (1) In Stock = real availability (on-hand − reserved, the B2 fix),
- * (2) Source = catalog / vetted-manufacturer line with no shelf stock right
- * now, (3) Available to Quote = no match, goes to open RFQ. Confirmed
- * customer cross-reference pairs (cross_references table) are consulted
- * before fuzzy scoring so validated equivalents always win.
- *
- * Deterministic and synchronous — runs entirely in the browser so the
- * matcher feels instant (results re-rank on every keystroke). On the real
- * backend this same scoring moves behind POST /v1/shortage-lists with
- * pg_trgm doing the heavy lifting; the Claude layer (prompts/) can then
- * re-rank ambiguous lines. See PRD-13.
- */
-
+// Catalog search uses relevance scores. Orderable shortage requests use
+// stricter checks against the public catalog, including the exact variant.
+import { isStorefrontSku, shortageCandidate } from './shortageCandidates.js';
 import { REAL_PRODUCTS } from '../data/realCatalog.js';
 import { db } from './db.js';
 import { availability } from './wms/availability.js';
@@ -166,28 +146,43 @@ export function findSubstitutes(product, limit = 4) {
 function parseLine(raw) {
   let s = raw.trim().replace(/\s{2,}|\t+/g, '  ');
   let qty = null;
+  // Some SKUs are numeric or end in a space and a number (e.g. APN 3003).
+  if (isStorefrontSku(s)) return { raw: raw.trim(), qty: 1, code: s, desc: s };
+
+  // Keep SKUs with embedded spaces intact while removing the quantity.
+  const tokens = s.split(/[\s,;|]+/);
+  let embedded = '';
+  for (let width = 3; width >= 1 && !embedded; width--) {
+    for (let i = 0; i <= tokens.length - width; i++) {
+      const value = tokens.slice(i, i + width).join(' ');
+      if (isStorefrontSku(value)) { embedded = value; break; }
+    }
+  }
 
   // "qty 12" / "x12" / "12x" / trailing bare integer
   const qtyPatterns = [
+    /\b(\d{1,5})\s+(?=box(?:es)?\b|cases?\b|packs?\b)/i,
     /\bqty[.:\s]*(\d{1,5})\b/i,
     /\bx\s?(\d{1,5})\b/i,
     /^(\d{1,5})\s?x\b/i,
-    /^(\d{1,5})\b/,
+    /^(\d{1,5})(?=\s|,)/,
     /[,\s](\d{1,5})\s*$/,
   ];
   for (const re of qtyPatterns) {
     const m = s.match(re);
-    if (m) { qty = Number(m[1]); s = s.replace(m[0], ' '); break; }
-  }
-
-  // A part-number-looking token: letters+digits, length >= 4 (e.g. KGN-200, A4466)
-  let code = '';
-  const codeMatch = s.match(/\b([A-Za-z]*\d[A-Za-z0-9]*(?:-[A-Za-z0-9]+)*)\b/);
-  if (codeMatch && normCode(codeMatch[1]).length >= 4) {
-    code = codeMatch[1];
+    if (!m || /\b(?:level|of)\s+\d+$/i.test(s.slice(0, m.index + m[0].length))) continue;
+    if (embedded && !s.replace(m[0], ' ').replace(/[,;|\s]+/g, ' ').includes(embedded)) continue;
+    qty = Number(m[1]);
+    s = s.replace(m[0], ' ');
+    break;
   }
 
   const desc = s.replace(/[,;|]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+  // A count like 25ct is a pack specification, not an item number.
+  const part = desc.split(/\s+/).find(t => /\d/.test(t) && normCode(t).length >= 4 &&
+    !/^\d+(?:ct|ml|mm|mil|oz|pk|g|mg|in)$/i.test(t) && !/^covid-?19$/i.test(t) &&
+    (isStorefrontSku(t) || /^[a-z]+[-.]?\d[\w.-]*$/i.test(t)));
+  const code = isStorefrontSku(desc) ? desc : embedded || part || '';
   return { raw: raw.trim(), qty: qty || 1, code, desc };
 }
 
@@ -204,68 +199,34 @@ export function parseShortageList(text) {
 /* Full pipeline: parse → match → summarize                            */
 /* ------------------------------------------------------------------ */
 
-const MATCH_THRESHOLD = 38;
-
-/**
- * Customer-validated cross-reference lookup (PRD-29 §4.1.3): pairs captured
- * from submitted shortage lists + client-approved substitutes. A confirmed
- * pair beats fuzzy scoring — these are the only "equivalents" we assert
- * without the client's own approval (medical-safety guardrail §4.1.4).
- */
-function crossReferenceFor(code, desc) {
-  if (!code && !desc) return null;
-  const nCode = normCode(code);
-  const rows = db.list('cross_references');
-  const hit = rows.find((r) =>
-    (nCode && normCode(r.customer_code) === nCode) ||
-    (r.customer_desc && desc && r.customer_desc.toLowerCase() === desc.toLowerCase()));
-  if (!hit) return null;
-  return REAL_PRODUCTS.find((p) => p.sku === hit.unite_sku) || null;
+// Never reuse machine suggestions as approvals. Customer item numbers
+// are not globally unique. Anonymous requests use the catalog only.
+function crossReferenceFor(line, email) {
+  if (!email) return '';
+  const hits = db.list('cross_references').filter(r => r.validated === true &&
+    r.submitted_by?.toLowerCase() === email.toLowerCase() &&
+    (line.code ? normCode(r.customer_code) === normCode(line.code)
+      : r.customer_desc?.toLowerCase() === line.desc.toLowerCase()));
+  const codes = new Set(hits.map(r => r.unite_sku));
+  return codes.size === 1 ? hits[0].unite_sku : '';
 }
 
-/**
- * Match a pasted shortage list against all 3 supply states (PRD-29 §4.1).
- * Each output line: { ...parsed, status, match, score, alternates }.
- *   status:
- *     'stocked'    — matched + REAL available inventory (on-hand − reserved)
- *     'source'     — matched to a catalog / vetted-manufacturer line, no
- *                    shelf stock right now → sourced through the network
- *     'equivalent' — no direct match, but we can supply alternates
- *     'sourcing'   — no match at all → open RFQ (Available to Quote)
- */
-export function matchShortageList(text) {
-  const lines = parseShortageList(text).map((line) => {
-    const crossRef = crossReferenceFor(line.code, line.desc);
-    const ranked = rankCatalog(line.desc, { code: line.code, limit: 4 });
-    const top = crossRef
-      ? { product: crossRef, score: 100 }
-      : ranked[0];
-    if (top && top.score >= MATCH_THRESHOLD) {
-      // B2 fix: 'stocked' requires real available inventory, not mere
-      // catalog presence.
-      const available = availability.availableToPromise(top.product.sku);
-      return {
-        ...line,
-        status: available > 0 ? 'stocked' : 'source',
-        match: top.product,
-        available,
-        crossRef: !!crossRef,
-        score: Math.round(top.score),
-        alternates: findSubstitutes(top.product, 2),
-      };
+export function matchShortageList(text, email = '') {
+  const lines = parseShortageList(text).map(line => {
+    const approved = crossReferenceFor(line, email);
+    const match = shortageCandidate(line, approved);
+    if (!match) {
+      return { ...line, status: 'sourcing', match: null, available: 0, crossRef: false, score: 0, alternates: [] };
     }
-    if (top) {
-      return {
-        ...line,
-        status: 'equivalent',
-        match: null,
-        available: 0,
-        crossRef: false,
-        score: Math.round(top.score),
-        alternates: ranked.slice(0, 3).map((r) => r.product),
-      };
-    }
-    return { ...line, status: 'sourcing', match: null, available: 0, crossRef: false, score: 0, alternates: [] };
+    const available = availability.availableToPromise(match.sku);
+    const crossRef = !!approved && match.sku === approved && !isStorefrontSku(line.code);
+    return {
+      ...line, status: available > 0 ? 'stocked' : 'source',
+      match, available, crossRef,
+      // Only exact codes or approved mappings receive an exact-match score.
+      score: crossRef || isStorefrontSku(line.code) ? 100 : null,
+      alternates: [],
+    };
   });
 
   const summary = {
