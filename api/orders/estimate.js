@@ -3,13 +3,35 @@ import {sessionFromRequest} from '../_lib/auth.js';
 import {readRawBody,sendJson} from '../_lib/http.js';
 import {buildAuthoritativeOrderDraft,loadCommerceContext} from '../_lib/commerce.js';
 import {calculateEstimate,estimateBinding} from '../_lib/checkoutEstimate.js';
+
+async function reviewStatus(req,res,sql,orgId){
+ const queryIds=new URL(req.url||'', 'http://localhost').searchParams.getAll('review_id');
+ const id=queryIds.length===1?queryIds[0]:queryIds.length===0?req.query?.review_id:null;
+ if(typeof id!=='string'||!/^packing_[a-f0-9]{64}$/.test(id))return sendJson(res,400,{error:'invalid_review_id'});
+ const [review]=await sql`
+  SELECT r.data->>'status' AS status, e.data->>'expires_at' AS expires_at
+  FROM um_rows r
+  LEFT JOIN um_rows e ON e.tbl='checkout_estimates' AND e.deleted=false
+    AND e.id=r.data->>'estimate_id' AND e.data->>'customer_id'=r.data->>'customer_id'
+    AND e.data->>'binding'=r.data->>'binding'
+  WHERE r.tbl='checkout_reviews' AND r.deleted=false AND r.id=${id}
+    AND r.data->>'customer_id'=${orgId}
+ `;
+ if(!review)return sendJson(res,404,{error:'packing_review_not_found'});
+ const expiresAt=review.status==='approved'?review.expires_at:null;
+ const expiration=Date.parse(expiresAt);
+ const status=review.status==='pending'?'pending':expiration>Date.now()?'ready':'expired';
+ return sendJson(res,200,{ok:true,review_id:id,status,...(Number.isFinite(expiration)?{expires_at:expiresAt}:{})});
+}
+
 export default async function handler(req,res){
- res.setHeader('Cache-Control','no-store, private');if(req.method!=='POST')return sendJson(res,405,{error:'method_not_allowed'});
+ res.setHeader('Cache-Control','no-store, private');if(req.method!=='POST'&&req.method!=='GET')return sendJson(res,405,{error:'method_not_allowed'});
  const session=sessionFromRequest(req);if(!session)return sendJson(res,401,{error:'authentication_required'});
  if(!process.env.DATABASE_URL)return sendJson(res,503,{error:'not_configured'});
  const sql=neon(process.env.DATABASE_URL);
  try{
   const context=await loadCommerceContext(sql,session);if(!context.ok)return sendJson(res,403,{error:context.reason});
+  if(req.method==='GET')return await reviewStatus(req,res,sql,context.organization.id);
   const request=JSON.parse((await readRawBody(req)).toString('utf8'));
   const tables=['products','pricing','customer_contract_prices','volume_breaks','account_payment_methods','addresses'];
   const rows=await Promise.all(tables.map(async t=>(await sql`SELECT data FROM um_rows WHERE tbl=${t} AND deleted=false`).map(r=>r.data)));

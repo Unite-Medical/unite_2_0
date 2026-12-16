@@ -119,12 +119,14 @@ const ERRORS = {
   content_type_not_allowed:'Choose a PDF, PNG or JPEG file.',
   file_signature_invalid:'This file could not be verified as a PDF or image.',
 };
-export async function workspaceRequest(url, options={}) {
+export async function workspaceRequest(url, options={}, acceptResponse) {
   let response;
   try { response=await fetch(url,{credentials:'include',...options}); }
   catch { throw new Error('Could not connect. Check your connection and try again.'); }
   const body=await response.json().catch(()=>null);
+  const accepted=acceptResponse?.(response,body);
+  if(accepted)return accepted;
   if(!response.ok || !body?.ok) throw new Error(ERRORS[body?.error] || (response.status===401?'Please sign in again.':response.status===403?'This account does not have access.':'Could not complete this action. Try again or contact support.'));
   return body;
 }
-export function postWorkspace(url,body) { return workspaceRequest(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); }
+export function postWorkspace(url,body,acceptResponse) { return workspaceRequest(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},acceptResponse); }
