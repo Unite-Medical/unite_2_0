@@ -575,7 +575,9 @@ export default async function handler(req, res) {
         return failure(res, "valid_expiration_required");
       return receive(
         {
-          ...req,
+          method: req.method,
+          url: req.url,
+          headers: req.headers,
           body: {
             warehouse_id: body.warehouse_id,
             ref_type: "purchase_order",
