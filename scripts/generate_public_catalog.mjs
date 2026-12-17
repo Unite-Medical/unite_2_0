@@ -11,6 +11,12 @@ const stagingSnapshot=process.argv.includes('--staging-snapshot')?JSON.parse(awa
 const candidates=stagingSnapshot?[...stagingSnapshot.products.filter(p=>p.published||(p.quote_only&&p.launch_decision==='Launch'&&p.status==='active')),...EXTRA_PRODUCTS]:REAL_PRODUCTS;
 const sourceProducts=candidates.filter(p=>p.sku!=='UMSL1016'&&p.handle!=='surgilock-instrument-platform');
 const publicHandles=new Set(sourceProducts.map(p=>p.handle));
+const productPhotos = {
+  '81001': '/images/products/bair-hugger-gowns/81001-solventum.webp',
+  '81003': '/images/products/bair-hugger-gowns/81003-solventum.webp',
+  '81201': '/images/products/bair-hugger-gowns/81201-solventum.webp',
+  '81202': '/images/products/bair-hugger-gowns/81202-solventum.webp',
+};
 
 function cleanVariant(variant = {}) {
   return {
@@ -25,6 +31,8 @@ function cleanVariant(variant = {}) {
 }
 
 function cleanProduct(product) {
+  const hero = productPhotos[product.sku] ?? product.hero_image ?? null;
+  const images = [...new Set([hero, ...(product.images || [])].filter(Boolean))];
   return {
     sku: product.sku,
     handle: product.handle,
@@ -36,8 +44,8 @@ function cleanProduct(product) {
     img: product.img || product.summary || product.name,
     summary: product.summary || '',
     description: product.description || '',
-    images: product.images || [],
-    hero_image: product.hero_image || null,
+    images: productPhotos[product.sku] ? images : product.images || [],
+    hero_image: hero || null,
     variants: (product.variants || []).map(cleanVariant),
     tags: product.tags || [],
     collections: product.collections || [],

@@ -147,8 +147,10 @@ export const PUBLIC_CATALOG = {
       "img": "Bair Hugger Plus warming gown, X-Large, with second clinical hose port; 20/case",
       "summary": "Bair Hugger Plus warming gown, X-Large, with second clinical hose port; 20/case",
       "description": "Bair Hugger Plus warming gown, X-Large, with second clinical hose port; 20/case",
-      "images": [],
-      "hero_image": null,
+      "images": [
+        "/images/products/bair-hugger-gowns/81202-solventum.webp"
+      ],
+      "hero_image": "/images/products/bair-hugger-gowns/81202-solventum.webp",
       "variants": [
         {
           "variant_id": "variant_shopify_b69ae83895bc934c4d93",
@@ -188,8 +190,10 @@ export const PUBLIC_CATALOG = {
       "img": "Bair Hugger warming gown, X-Large; OR gown; 20/case",
       "summary": "Bair Hugger warming gown, X-Large; OR gown; 20/case",
       "description": "Bair Hugger warming gown, X-Large; OR gown; 20/case",
-      "images": [],
-      "hero_image": null,
+      "images": [
+        "/images/products/bair-hugger-gowns/81201-solventum.webp"
+      ],
+      "hero_image": "/images/products/bair-hugger-gowns/81201-solventum.webp",
       "variants": [
         {
           "variant_id": "variant_shopify_8738e7ca25e5fe6d3e7d",
@@ -229,8 +233,10 @@ export const PUBLIC_CATALOG = {
       "img": "Bair Hugger Flex warming gown, Standard; supports upper, torso or lower-body warming; 30/case",
       "summary": "Bair Hugger Flex warming gown, Standard; supports upper, torso or lower-body warming; 30/case",
       "description": "Bair Hugger Flex warming gown, Standard; supports upper, torso or lower-body warming; 30/case",
-      "images": [],
-      "hero_image": null,
+      "images": [
+        "/images/products/bair-hugger-gowns/81003-solventum.webp"
+      ],
+      "hero_image": "/images/products/bair-hugger-gowns/81003-solventum.webp",
       "variants": [
         {
           "variant_id": "variant_shopify_61403d9105be031579a2",
@@ -270,8 +276,10 @@ export const PUBLIC_CATALOG = {
       "img": "Bair Hugger warming gown, Standard; OR gown; 30/case",
       "summary": "Bair Hugger warming gown, Standard; OR gown; 30/case",
       "description": "Bair Hugger warming gown, Standard; OR gown; 30/case",
-      "images": [],
-      "hero_image": null,
+      "images": [
+        "/images/products/bair-hugger-gowns/81001-solventum.webp"
+      ],
+      "hero_image": "/images/products/bair-hugger-gowns/81001-solventum.webp",
       "variants": [
         {
           "variant_id": "variant_shopify_3176da27c19295534c31",
@@ -7322,8 +7330,10 @@ export const PUBLIC_CATALOG = {
       "img": "RegeniCool™ Pro Cold Compression Therapy System",
       "summary": "FDA-listed Class 2 cold compression therapy system for post-operative recovery — developed by Unite Medical with Total Joint Specialists, PDAC approved.",
       "description": "The RegeniCool™ Pro is Unite Medical’s cold compression therapy system for post-operative recovery, combining circulating cold-water therapy with compression to manage pain and swelling after orthopedic procedures. It is FDA-listed as a Class 2 water-circulating hot/cold therapy device (product code ILO, 21 CFR 890.5720), developed by Unite Medical, LLC with Total Joint Specialists, and carries PDAC approval. Deployed today through surgeon-led patient recovery programs, it is available to practices, ASCs, and DME suppliers through Unite Medical.",
-      "images": [],
-      "hero_image": null,
+      "images": [
+        "/images/regenicool/red-device.png"
+      ],
+      "hero_image": "/images/regenicool/red-device.png",
       "variants": [],
       "tags": [
         "DME",
@@ -7341,72 +7351,6 @@ export const PUBLIC_CATALOG = {
       "mspv_listed": false,
       "latex_free": false,
       "country_of_origin": "US"
-    },
-    {
-      "sku": "18-CPF02-R1",
-      "handle": "single-use-foam-tray-corner-protectors",
-      "name": "Single-Use Foam Tray Corner Protectors",
-      "category": "Surgical",
-      "pack_size": "80 sets of four (320 pieces) per case",
-      "hcpcs": "—",
-      "moq": 1,
-      "img": "Blue single-use, high-density foam corner protectors for wrapped instrument trays.",
-      "summary": "Blue single-use, high-density foam corner protectors for wrapped instrument trays.",
-      "description": "Blue high-density foam cushions the corners or feet of surgical trays to help protect sterilization wrap from tears. Each protector measures 6 × 6 × 1.25 in. One case contains 80 sets of four protectors (320 pieces).",
-      "images": [
-        "/images/products/single-use-foam-tray-corner-protectors/foam-corner-protectors.webp"
-      ],
-      "hero_image": "/images/products/single-use-foam-tray-corner-protectors/foam-corner-protectors.webp",
-      "variants": [],
-      "tags": [
-        "Tray protection",
-        "Corner protectors",
-        "Sterile processing"
-      ],
-      "collections": [],
-      "product_type": "Sterilization Accessories",
-      "m6_category": "Surgical & Sterile Processing",
-      "quote_only": true,
-      "fda_registered": false,
-      "pdac_approved": false,
-      "taa_compliant": false,
-      "berry_compliant": false,
-      "mspv_listed": false,
-      "latex_free": false,
-      "country_of_origin": null
-    },
-    {
-      "sku": "BF-RE-Corners",
-      "handle": "reusable-silicone-tray-corner-protectors",
-      "name": "Reusable Silicone Tray Corner Protectors",
-      "category": "Surgical",
-      "pack_size": "100 protectors per case",
-      "hcpcs": "—",
-      "moq": 1,
-      "img": "Red reusable silicone corner protectors for wrapped instrument trays.",
-      "summary": "Red reusable silicone corner protectors for wrapped instrument trays.",
-      "description": "Red reusable silicone protectors form a flexible barrier between sharp tray corners and sterilization wrap. The triangular protectors measure 2 × 2 in. One case contains 100 protectors. Ask for instructions for use to confirm compatibility with your sterilization process.",
-      "images": [
-        "/images/products/reusable-silicone-tray-corner-protectors/reusable-corner-protectors.webp"
-      ],
-      "hero_image": "/images/products/reusable-silicone-tray-corner-protectors/reusable-corner-protectors.webp",
-      "variants": [],
-      "tags": [
-        "Tray protection",
-        "Corner protectors",
-        "Sterile processing"
-      ],
-      "collections": [],
-      "product_type": "Sterilization Accessories",
-      "m6_category": "Surgical & Sterile Processing",
-      "quote_only": true,
-      "fda_registered": false,
-      "pdac_approved": false,
-      "taa_compliant": false,
-      "berry_compliant": false,
-      "mspv_listed": false,
-      "latex_free": false,
-      "country_of_origin": null
     }
   ],
   "categories": [
@@ -7432,7 +7376,7 @@ export const PUBLIC_CATALOG = {
       "slug": "surgical",
       "name": "Surgical",
       "parent": null,
-      "count": 26
+      "count": 24
     },
     {
       "slug": "orthotics",

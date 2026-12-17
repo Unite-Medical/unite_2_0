@@ -40,13 +40,16 @@ test('generated launch catalog contains every Shopify product and confirmed SynG
   assert.equal(synguard.variants.find((variant) => variant.sku === 'NGPF7000').shipping_weight_lb, 8);
 });
 
-test('the public catalog offers both tray protectors by quote and excludes SurgiLock', () => {
+test('unverified corner protector identifiers and SurgiLock stay out of the public catalog', () => {
   const { products, collections } = PUBLIC_CATALOG;
-  assert(!products.some((product) => product.sku === 'UMSL1016'));
+  const withheld = new Set(['18-CPF02-R1', 'BF-RE-Corners', 'UMSL1016']);
+  assert(!products.some((product) => withheld.has(product.sku)));
   assert(!collections.some((collection) => collection.handles.includes('surgilock-instrument-platform')));
-  for (const sku of ['18-CPF02-R1', 'BF-RE-Corners']) {
-    const product = products.find((entry) => entry.sku === sku);
-    assert.equal(product.m6_category, 'Surgical & Sterile Processing');
-    assert.equal(product.quote_only, true);
+});
+
+test('the catalog has reference photos for the four warming gowns and RegeniCool', () => {
+  for (const sku of ['81001', '81003', '81201', '81202', 'REGENICOOL-PRO']) {
+    const product = PUBLIC_CATALOG.products.find((entry) => entry.sku === sku);
+    assert(product.hero_image && product.images.includes(product.hero_image), sku);
   }
 });

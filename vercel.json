@@ -695,16 +695,6 @@
       "permanent": true
     },
     {
-      "source": "/products/single-use-foam-tray-corner-protectors",
-      "destination": "/products/18-CPF02-R1",
-      "permanent": true
-    },
-    {
-      "source": "/products/reusable-silicone-tray-corner-protectors",
-      "destination": "/products/BF-RE-Corners",
-      "permanent": true
-    },
-    {
       "source": "/products/basic-vinyl-synthetic-exam-gloves",
       "destination": "/products/VGPF3002",
       "permanent": true

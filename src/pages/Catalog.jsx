@@ -154,7 +154,7 @@ export function Catalog() {
             const stock=stockBySku.get(p.sku)||0;
             const accountPrice=priceBySku.get(p.sku);
             return <article key={p.sku} className="uc-product">
-              <Link className="uc-product-image" to={`/products/${encodeURIComponent(p.sku)}`} aria-label={`View ${p.name}`}><PhotoPlaceholder src={PRODUCT_IMG[p.sku]} alt={p.name} caption="Image coming soon" height={240} stripeFrom="#f1f1ea" quiet /></Link>
+              <Link className="uc-product-image" to={`/products/${encodeURIComponent(p.sku)}`} aria-label={`View ${p.name}`}><PhotoPlaceholder src={p.hero_image || p.images?.[0] || PRODUCT_IMG[p.sku]} alt={p.name} caption="Image coming soon" height={240} stripeFrom="#f1f1ea" quiet /></Link>
               <div className="uc-product-body"><div className="uc-product-meta"><span>{categorize(p)}</span></div>
                 <h2><Link to={`/products/${encodeURIComponent(p.sku)}`}>{p.name}</Link></h2><p className="uc-sku">{p.sku}{p.hcpcs&&p.hcpcs!=='—'?` · HCPCS ${p.hcpcs}`:''}</p>
                 <div className="uc-product-bottom"><p>{p.quote_only?'Quote on request':commerce.can_view_prices?(accountPrice?.unit_price!=null?fmt.money(accountPrice.unit_price):'Request pricing'):'Request business pricing'}<small>{p.variants?.length>1?`${p.variants.length} options available`:p.pack_size&&p.pack_size!=='1 ea'?p.pack_size:'Pack size confirmed with quote'}{p.moq>1?` · MOQ ${p.moq}`:''}</small></p>
