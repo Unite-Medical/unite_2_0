@@ -1,3 +1,4 @@
+import { isDamon } from '../_lib/launchPolicy.js';
 import crypto from 'node:crypto';
 import { neon } from '@neondatabase/serverless';
 import { authorizeLiveRequest } from '../_lib/auth.js';
@@ -9,9 +10,14 @@ function stableId(prefix, value) {
   return `${prefix}_${crypto.createHash('sha256').update(String(value)).digest('hex').slice(0, 20)}`;
 }
 
-export function planPaymentMethodAction({ organization, existing = null, method, action, credit_limit, actorId, now = new Date() } = {}) {
+export function planPaymentMethodAction({ organization, existing = null, method, action, credit_limit, actorId, actor, now = new Date() } = {}) {
   if (!organization?.id) return { ok: false, reason: 'organization_not_found' };
-  if (organization.status !== 'active' || organization.approval_status !== 'approved') return { ok: false, reason: 'account_not_approved' };
+  // An explicit prepaid card choice may be prepared during review. No credit,
+  // session or order access is granted by this setting.
+  const prepareCard = organization.approval_status === 'manual_review' &&
+    method === 'card' && isDamon(actor) && actor.user_id === actorId &&
+    ((organization.terms === 'card' && action === 'enable') || action === 'suspend');
+  if (organization.status !== 'active' || (organization.approval_status !== 'approved' && !prepareCard)) return { ok: false, reason: 'account_not_approved' };
   if (!METHODS.has(method)) return { ok: false, reason: 'invalid_payment_method' };
   if (!['enable', 'suspend', 'set_limit'].includes(action)) return { ok: false, reason: 'invalid_payment_action' };
   if (action !== 'enable' && (!existing || existing.method !== method || existing.org_id !== organization.id)) {
@@ -56,7 +62,7 @@ export default async function handler(req, res) {
     const plan = planPaymentMethodAction({
       organization: orgRows[0]?.data, existing: methodRows[0]?.data || null,
       method, action: body.action, credit_limit: body.credit_limit,
-      actorId: live.session.user_id,
+      actorId: live.session.user_id, actor: live.session,
     });
     if (!plan.ok) return sendJson(res, plan.reason === 'organization_not_found' || plan.reason === 'payment_method_not_found' ? 404 : 400, { error: plan.reason });
     const audit = {

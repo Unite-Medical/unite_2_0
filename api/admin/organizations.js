@@ -19,7 +19,7 @@ function stableId(value) {
   return `aud_${crypto.createHash('sha256').update(String(value)).digest('hex').slice(0, 24)}`;
 }
 
-export function planOrganizationUpdate(organization, patch, { actorId, now = new Date() } = {}) {
+export function planOrganizationUpdate(organization, patch, { actorId, cardGrant = null, now = new Date() } = {}) {
   if (!organization?.id) return { ok: false, reason: 'organization_not_found' };
   const input = patch && typeof patch === 'object' && !Array.isArray(patch) ? patch : {};
   const keys = Object.keys(input);
@@ -41,7 +41,9 @@ export function planOrganizationUpdate(organization, patch, { actorId, now = new
     normalized = {
       ...normalized,
       tier: 'C',
-      terms: 'ach',
+      terms: organization.terms === 'card' && (!input.terms || input.terms === 'card') &&
+        cardGrant?.org_id === organization.id && cardGrant.method === 'card' &&
+        cardGrant.status === 'active' ? 'card' : 'ach',
       credit_limit: 0,
       approved_at: at,
       approved_by: actorId,
@@ -76,7 +78,11 @@ export default async function handler(req, res) {
     if ((/^net/.test(body.patch?.terms || '') || Number(body.patch?.credit_limit) > 0) && live.session.email?.toLowerCase() !== 'damon@unitemedical.net') return sendJson(res, 403, { error: 'damon_credit_approval_required' });
     const orgId = String(body.organization_id || '');
     const rows = await sql`SELECT data FROM um_rows WHERE tbl='organizations' AND id=${orgId} AND deleted=false LIMIT 1`;
-    const plan = planOrganizationUpdate(rows[0]?.data, body.patch, { actorId: live.session.user_id });
+    const cardGrant = rows[0]?.data?.terms === 'card' && body.patch?.approval_status === 'approved'
+      ? (await sql`SELECT data FROM um_rows WHERE tbl='account_payment_methods' AND deleted=false
+            AND data->>'org_id'=${orgId} AND data->>'method'='card' AND data->>'status'='active' LIMIT 1`)[0]?.data
+      : null;
+    const plan = planOrganizationUpdate(rows[0]?.data, body.patch, { actorId: live.session.user_id, cardGrant });
     if (!plan.ok) return sendJson(res, plan.reason === 'organization_not_found' ? 404 : 400, { error: plan.reason });
     const audit = {
       id: stableId(`${orgId}:${plan.expected_revision + 1}:organization_updated`), kind: 'organization.updated',

@@ -165,3 +165,33 @@ test('rep authority accepts only eligible active reps, known grants, and bounded
   assert.equal(revoked.ok, true);
   assert.equal(revoked.remove, true);
 });
+
+test('explicit card setup survives approval without enabling pending orders or credit', () => {
+  const company = {...organization, terms:'card'};
+  const actor = {role:'admin', user_id:'owner', email:'damon@unitemedical.net'};
+  const input = {organization:company, method:'card', action:'enable', actor, actorId:actor.user_id};
+  const grant = planPaymentMethodAction(input);
+  assert.ok(grant.ok);
+  assert.equal(grant.row.credit_limit, null);
+  for (const patch of [{actor:null}, {actor:{...actor,role:'sales'}}, {actor:{...actor,email:'other@example.test'}},
+    {method:'net30'}, {method:'ach'}, {action:'set_limit'}, {organization}, {organization:{...company,status:'disabled'}},
+    {organization:{...company,approval_status:'suspended'}}]) assert.equal(planPaymentMethodAction({...input,...patch}).ok,false);
+  const revoked = planPaymentMethodAction({...input,action:'suspend',existing:grant.row});
+  assert.equal(revoked.row.status,'suspended');
+  const approval = cardGrant => planOrganizationUpdate(company,{approval_status:'approved'},{actorId:actor.user_id,cardGrant});
+  assert.equal(approval(null).organization.terms,'ach');
+  assert.equal(approval({...grant.row,org_id:'other'}).organization.terms,'ach');
+  assert.equal(approval(revoked.row).organization.terms,'ach');
+  const approved=approval(grant.row);
+  assert.equal(approved.organization.terms,'card');
+  assert.equal(approved.ensure_ach,true);
+  assert.equal(approved.organization.credit_limit,0);
+  const org_id=company.id;
+  const context={organization:company,profile:{id:'u',org_id,role:'customer',status:'active'},
+    session:{user_id:'u',org_id,role:'customer'},membership:{org_id,user_id:'u',role:'owner',status:'active'}};
+  const order={context,products:[{sku:'EXAMPLE',price:10}],request:{payment_method:'card',ship_to_address_id:'x',po_number:'test',lines:[{sku:'EXAMPLE',qty:1}]},addresses:[{org_id,id:'x'}],paymentMethods:[grant.row]};
+  assert.equal(buildAuthoritativeOrderDraft(order).reason,'account_not_approved');
+  context.organization=approved.organization;
+  assert.equal(buildAuthoritativeOrderDraft(order).order.payment_method,'card');
+  assert.equal(buildAuthoritativeOrderDraft({...order,paymentMethods:[revoked.row]}).reason,'payment_method_not_allowed');
+});
