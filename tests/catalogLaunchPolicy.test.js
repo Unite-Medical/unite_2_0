@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyDamonCatalogDecision, applyDamonDecisionsToCatalog, summarizeDamonCatalogDecisions } from '../src/lib/catalogLaunchPolicy.js';
 import launchCatalog from '../src/data/shopifyLaunchCatalog.generated.json' with { type: 'json' };
+import { PUBLIC_CATALOG } from '../src/data/publicCatalog.generated.js';
 
 test('Damon catalog policy archives test-product and prevents ordering', () => {
   const product = { handle: 'test-product', sku: 'test-product', available: true, published: true };
@@ -37,4 +38,15 @@ test('generated launch catalog contains every Shopify product and confirmed SynG
   assert.equal(launchCatalog.products.filter((product) => product.launch_decision === 'Launch').length, 140);
   const synguard = launchCatalog.products.find((product) => product.variants.some((variant) => variant.sku === 'NGPF7000'));
   assert.equal(synguard.variants.find((variant) => variant.sku === 'NGPF7000').shipping_weight_lb, 8);
+});
+
+test('the public catalog offers both tray protectors by quote and excludes SurgiLock', () => {
+  const { products, collections } = PUBLIC_CATALOG;
+  assert(!products.some((product) => product.sku === 'UMSL1016'));
+  assert(!collections.some((collection) => collection.handles.includes('surgilock-instrument-platform')));
+  for (const sku of ['18-CPF02-R1', 'BF-RE-Corners']) {
+    const product = products.find((entry) => entry.sku === sku);
+    assert.equal(product.m6_category, 'Surgical & Sterile Processing');
+    assert.equal(product.quote_only, true);
+  }
 });

@@ -8,7 +8,8 @@ import { EXTRA_PRODUCTS } from '../src/data/extraProducts.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUTPUT = path.join(ROOT, 'src', 'data', 'publicCatalog.generated.js');
 const stagingSnapshot=process.argv.includes('--staging-snapshot')?JSON.parse(await readFile(path.join(ROOT,'migration-data/snapshot-prepared.json'),'utf8')):null;
-const sourceProducts=stagingSnapshot?[...stagingSnapshot.products.filter(p=>p.published||(p.quote_only&&p.launch_decision==='Launch'&&p.status==='active')),...EXTRA_PRODUCTS]:REAL_PRODUCTS;
+const candidates=stagingSnapshot?[...stagingSnapshot.products.filter(p=>p.published||(p.quote_only&&p.launch_decision==='Launch'&&p.status==='active')),...EXTRA_PRODUCTS]:REAL_PRODUCTS;
+const sourceProducts=candidates.filter(p=>p.sku!=='UMSL1016'&&p.handle!=='surgilock-instrument-platform');
 const publicHandles=new Set(sourceProducts.map(p=>p.handle));
 
 function cleanVariant(variant = {}) {

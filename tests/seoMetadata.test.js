@@ -31,7 +31,7 @@ test('quote, private and missing pages are noindex and query secrets never enter
  assert(!JSON.stringify(resolveMetadata('/catalog?token=SECRET')).includes('SECRET'));
 });
 test('every public SKU has an encoded product route and custom card, without invented price or reviews',()=>{
- assert.equal(REAL_PRODUCTS.length,118);
+ assert.equal(REAL_PRODUCTS.length,119);
  for(const p of REAL_PRODUCTS){const meta=productMetadata(p);assert.equal(meta.canonical,`/products/${encodeURIComponent(p.sku)}`);assert(meta.ogImage.endsWith('.jpg'));assert(!JSON.stringify(meta).includes('aggregateRating'));}
  assert.equal(productMetadata({sku:'Binax-COV/FLU',name:'BinaxNOW'}).canonical,'/products/Binax-COV%2FFLU');
  assert(!JSON.stringify(organizationSchema()).includes('555'));

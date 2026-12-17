@@ -181,7 +181,7 @@ function ProductPage({ sku }) {
           <TierTable d={d} />
           <div className="d-buyrow" ref={buyRef}><QtyStepper qty={d.qty} setQty={d.setQty} />{cta}</div>
           {!d.session && <Link className="dl-btn dl-btn-block" to={d.signInPath}>Sign in for your price</Link>}
-          <Cutoff /><ul className="ap-assure"><li><Check />Card, ACH or Net-30 with a PO</li><li><Check />Volume and contract pricing</li></ul>
+          {!p.quote_only && <Cutoff />}<ul className="ap-assure"><li><Check />Card, ACH or Net-30 with a PO</li><li><Check />Volume and contract pricing</li></ul>
           <div className="bp-specialist"><img src={CREATIVE('b-sourcing')} alt="" /><div><b>Talk to a supply specialist</b><span>Sizing, case packs, HCPCS and PDAC questions.</span><a href={PHONE_HREF}>{PHONE}</a></div></div>
         </aside>
       </section>
@@ -200,16 +200,16 @@ function ProductPage({ sku }) {
             {p.hcpcs && p.hcpcs !== '—' && <tr><th>HCPCS</th><td>{p.hcpcs}</td></tr>}
             <tr><th>Category</th><td>{d.category}</td></tr>
             {d.variants.length > 1 && <tr><th>Options</th><td>{d.variants.length}</td></tr>}
-            <tr><th>Ships from</th><td>Lithia Springs, GA</td></tr>
+            <tr><th>{p.quote_only ? 'Lead time' : 'Ships from'}</th><td>{p.quote_only ? 'Confirmed with your quote' : 'Lithia Springs, GA'}</td></tr>
           </tbody></table>}
           {tab === 'docs' && <ul className="bp-docs">{d.documents.map((doc) => <li key={doc.label}><span>{doc.label}</span><Link to={doc.href}>Request a copy <Arrow /></Link></li>)}</ul>}
-          {tab === 'shipping' && <ul className="bp-docs"><li><span>Ships from Lithia Springs, GA</span><span>Same day by 2pm ET</span></li><li><span>Payment</span><span>Card, ACH or Net-30 for approved accounts</span></li><li><span>Volume pricing</span><Link to={d.quotePath}>Request a quote <Arrow /></Link></li></ul>}
+          {tab === 'shipping' && <ul className="bp-docs"><li>{p.quote_only ? <><span>Shipping and lead time</span><span>Confirmed with your quote</span></> : <><span>Ships from Lithia Springs, GA</span><span>Same day by 2pm ET</span></>}</li><li><span>Payment</span><span>Card, ACH or Net-30 for approved accounts</span></li><li><span>Volume pricing</span><Link to={d.quotePath}>Request a quote <Arrow /></Link></li></ul>}
         </div>
       </section>
       <section className="ap-why" data-reveal>
         <div className="ap-why-media"><img data-parallax="0.1" src={inUseImage(p.sku) || CATEGORY_META[d.category]?.image || CREATIVE('warehouse')} alt="" loading="lazy" /></div>
         <div><p className="a-kicker">Why buy from Unite</p><h2>Clinical-grade supply, with a team behind it.</h2>
-          <ul><li><Check /><span><b>Veteran-owned</b> and VA MSPV BPA holder</span></li><li><Check /><span><b>Ships same day</b> from Lithia Springs, GA</span></li><li><Check /><span><b>Account pricing</b> and Net-30 terms</span></li><li><Check /><span><b>Real people</b> at {PHONE}</span></li></ul>
+          <ul><li><Check /><span><b>Veteran-owned</b> medical supplier</span></li>{!p.quote_only && <li><Check /><span><b>Ships same day</b> from Lithia Springs, GA</span></li>}<li><Check /><span><b>Account pricing</b> and Net-30 terms</span></li><li><Check /><span><b>Real people</b> at {PHONE}</span></li></ul>
         </div>
       </section>
       {d.related.length > 0 && <section className="d-section"><div className="d-head" data-reveal><h2>Often ordered together</h2></div><div className="c-rail" data-reveal-group>{d.related.map((r) => <DCard key={r.sku} product={r} />)}</div></section>}

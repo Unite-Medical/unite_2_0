@@ -695,8 +695,13 @@
       "permanent": true
     },
     {
-      "source": "/products/surgilock-instrument-platform",
-      "destination": "/products/UMSL1016",
+      "source": "/products/single-use-foam-tray-corner-protectors",
+      "destination": "/products/18-CPF02-R1",
+      "permanent": true
+    },
+    {
+      "source": "/products/reusable-silicone-tray-corner-protectors",
+      "destination": "/products/BF-RE-Corners",
       "permanent": true
     },
     {

@@ -23,6 +23,7 @@ export const M6_CATEGORIES = [
   'Diagnostic Tests',
   'American-Made PPE',
   'Syringes',
+  'Surgical & Sterile Processing',
   'Supplements',
   'Other / Medava',
 ];
@@ -43,6 +44,7 @@ export function categorize(p) {
   if (legacy === 'orthotics' || hasTag(p, 'orthosis', 'brace')) return 'Bracing & Orthotics';
   if (legacy === 'diagnostics' || hasTag(p, 'diagnostic test')) return 'Diagnostic Tests';
   if (legacy === 'supplements' || hasTag(p, 'supplement')) return 'Supplements';
+  if (legacy === 'surgical') return 'Surgical & Sterile Processing';
   if (legacy === 'ppe' || hasTag(p, 'gloves', 'masks', 'gown') || name.includes('shoe cover')) return 'American-Made PPE';
   return 'Other / Medava';
 }

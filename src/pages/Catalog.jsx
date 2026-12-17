@@ -1,9 +1,8 @@
 import { STOREFRONT_PRODUCTS } from '../lib/storefrontCatalog.js';
 import { CommerceHero } from '../components/shared/CommerceHero.jsx';
 // Catalog — reworked per PRD-28 §5.1:
-//   · 3-supply-state model (In Stock / Source / Available to Quote) replaces
-//     the binary IN STOCK/LOW badge. OOS items still SHOW, with a sourcing
-//     path (per M1) — never hidden, never claimed in stock.
+//   · Availability controls the order and quote actions. The catalog lists
+//     products without an availability badge or filter.
 //   · Hero no longer claims "everything in stock".
 //   · Category chips run on the M6 taxonomy (§5.6).
 //   · Compliance filters wired to real product flags.
@@ -20,7 +19,7 @@ import { Icon } from '../components/shared/Icon.jsx';
 import { cartStore } from '../store/cart.js';
 import { db } from '../lib/db.js';
 import { availability } from '../lib/wms/availability.js';
-import { categorize, M6_CATEGORIES, SUPPLY_STATES } from '../lib/taxonomy.js';
+import { categorize, M6_CATEGORIES } from '../lib/taxonomy.js';
 import { fmt } from '../lib/format.js';
 import { useViewport } from '../lib/viewport.js';
 import { useSEO } from '../lib/seo.js';
@@ -41,21 +40,12 @@ const LEGACY_CAT_MAP = {
   orthotics: 'Bracing & Orthotics',
   diagnostics: 'Diagnostic Tests',
   ppe: 'American-Made PPE',
-  surgical: 'Other / Medava',
+  surgical: 'Surgical & Sterile Processing',
   supplements: 'Supplements',
 };
 
 const PAGE_SIZE = 24;
 const FILTER_HEADING = { fontSize: 13, fontWeight: 600, color: D.ink2, marginBottom: 10 };
-
-function SupplyBadge({ state }) {
-  const color = state.id === 'in_stock' ? '#3b8760' : D.terra;
-  return (
-    <span style={{ color, display: 'inline-flex', alignItems: 'center', gap: 5 }} title={state.desc}>
-      <Icon.dot /> {state.short}
-    </span>
-  );
-}
 
 export function Catalog() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -95,7 +85,6 @@ export function Catalog() {
     const flag = COMPLIANCE_FILTERS.find(([, id]) => id.startsWith(f) && f)?.[1];
     return new Set(flag ? [flag] : []);
   });
-  const [supplyFilter, setSupplyFilter] = useState('all'); // all | in_stock | source
 
   useEffect(() => {
     const params = new URLSearchParams(searchParams);
@@ -122,15 +111,13 @@ export function Catalog() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return PRODUCTS.filter((p) => {
-      const stocked = (stockBySku.get(p.sku) || 0) > 0;
       return (cat === 'All' || categorize(p) === cat) &&
         (compliance.size === 0 || [...compliance].every((flag) => p[flag])) &&
-        (supplyFilter === 'all' || (supplyFilter === 'in_stock' ? stocked : !stocked)) &&
         (!q || `${p.name} ${p.sku} ${p.hcpcs} ${(p.variants||[]).map(v=>`${v.sku} ${v.title}`).join(' ')}`.toLowerCase().includes(q));
     });
-  }, [PRODUCTS, cat, compliance, supplyFilter, search, stockBySku]);
+  }, [PRODUCTS, cat, compliance, search]);
 
-  const filterKey = `${cat}|${[...compliance].sort()}|${supplyFilter}|${search.trim().toLowerCase()}`;
+  const filterKey = `${cat}|${[...compliance].sort()}|${search.trim().toLowerCase()}`;
   const [visible, setVisible] = useState({ key: filterKey, count: PAGE_SIZE });
   // Any change to search or filters starts the list over at the first page.
   if (visible.key !== filterKey) setVisible({ key: filterKey, count: PAGE_SIZE });
@@ -143,21 +130,9 @@ export function Catalog() {
     setCompliance(n);
   };
 
-  const supplyStates = [
-    ['all', 'All products'],
-    ['in_stock', SUPPLY_STATES.in_stock.label],
-    ['source', SUPPLY_STATES.source.label],
-  ];
-
   const filterPanel = (
     <>
-      <div style={FILTER_HEADING}>Availability</div>
-      {supplyStates.map(([id, label]) => (
-        <label key={id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0', fontSize: 14, color: D.ink2, cursor: 'pointer' }}>
-          <input type="radio" name="supply" checked={supplyFilter === id} onChange={() => setSupplyFilter(id)} style={{ accentColor: D.plum }} /> {label}
-        </label>
-      ))}
-      <div style={{ ...FILTER_HEADING, marginTop: 24 }}>Compliance</div>
+      <div style={FILTER_HEADING}>Compliance</div>
       {COMPLIANCE_FILTERS.map(([label, flag]) => (
         <label key={flag} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0', fontSize: 14, color: D.ink2, cursor: 'pointer' }}>
           <input type="checkbox" checked={compliance.has(flag)} onChange={() => toggleCompliance(flag)} style={{ accentColor: D.plum }} /> {label}
@@ -166,7 +141,7 @@ export function Catalog() {
     </>
   );
 
-  const resetFilters = () => { setCat('All'); setCompliance(new Set()); setSupplyFilter('all'); setSearch(''); };
+  const resetFilters = () => { setCat('All'); setCompliance(new Set()); setSearch(''); };
   return <div className="uc-page">
     <Nav overlay heroSelector=".umc-masthead" />
     <main id="main">
@@ -177,14 +152,13 @@ export function Catalog() {
         <div className="uc-catalog-layout"><aside className="uc-filters"><details open={!isMobile}><summary>Refine your search</summary><div>{filterPanel}<button className="uc-text-button" onClick={resetFilters}>Reset filters</button></div></details></aside>
           <div className="uc-products">{shown.map(p=>{
             const stock=stockBySku.get(p.sku)||0;
-            const state=stock>0?SUPPLY_STATES.in_stock:SUPPLY_STATES.source;
             const accountPrice=priceBySku.get(p.sku);
             return <article key={p.sku} className="uc-product">
               <Link className="uc-product-image" to={`/products/${encodeURIComponent(p.sku)}`} aria-label={`View ${p.name}`}><PhotoPlaceholder src={PRODUCT_IMG[p.sku]} alt={p.name} caption="Image coming soon" height={240} stripeFrom="#f1f1ea" quiet /></Link>
-              <div className="uc-product-body"><div className="uc-product-meta"><span>{categorize(p)}</span><SupplyBadge state={state}/></div>
+              <div className="uc-product-body"><div className="uc-product-meta"><span>{categorize(p)}</span></div>
                 <h2><Link to={`/products/${encodeURIComponent(p.sku)}`}>{p.name}</Link></h2><p className="uc-sku">{p.sku}{p.hcpcs&&p.hcpcs!=='—'?` · HCPCS ${p.hcpcs}`:''}</p>
                 <div className="uc-product-bottom"><p>{p.quote_only?'Quote on request':commerce.can_view_prices?(accountPrice?.unit_price!=null?fmt.money(accountPrice.unit_price):'Request pricing'):'Request business pricing'}<small>{p.variants?.length>1?`${p.variants.length} options available`:p.pack_size&&p.pack_size!=='1 ea'?p.pack_size:'Pack size confirmed with quote'}{p.moq>1?` · MOQ ${p.moq}`:''}</small></p>
-                {stock>0&&commerce.can_use_cart&&accountPrice?.unit_price>0?<button className="uc-button uc-button-small" onClick={()=>cartStore.add(p.sku)} aria-label={`Add ${p.name} to cart`}>Add to cart +</button>:<Link className="uc-product-action" to={p.quote_only||stock<=0?`/quote?sku=${encodeURIComponent(p.sku)}&path=source`:`/portal/quote?sku=${encodeURIComponent(p.sku)}`}>{p.quote_only||stock<=0?'Request sourcing':'Add to quote'} <span>↗</span></Link>}
+                {!p.quote_only&&stock>0&&commerce.can_use_cart&&accountPrice?.unit_price>0?<button className="uc-button uc-button-small" onClick={()=>cartStore.add(p.sku)} aria-label={`Add ${p.name} to cart`}>Add to cart +</button>:<Link className="uc-product-action" to={p.quote_only||stock<=0?`/quote?sku=${encodeURIComponent(p.sku)}&path=source`:`/portal/quote?sku=${encodeURIComponent(p.sku)}`}>{p.quote_only||stock<=0?'Request sourcing':'Add to quote'} <span>↗</span></Link>}
                 </div>
               </div>
             </article>;

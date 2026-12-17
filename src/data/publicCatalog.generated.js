@@ -5102,49 +5102,6 @@ export const PUBLIC_CATALOG = {
       "country_of_origin": null
     },
     {
-      "sku": "UMSL1016",
-      "handle": "surgilock-instrument-platform",
-      "name": "SurgiLock Surgical Instrument Platform",
-      "category": "Surgical",
-      "pack_size": "1 ea",
-      "hcpcs": "—",
-      "moq": 1,
-      "img": "The SurgiLock Instrument Platform provides a stable and organized solution for managing surgical tools during procedures. Designed specifically for surgery centers, this platform ensures that instruments remain securely ",
-      "summary": "The SurgiLock Instrument Platform provides a stable and organized solution for managing surgical tools during procedures. Designed specifically for surgery centers, this platform ensures that instruments remain securely ",
-      "description": "The SurgiLock Instrument Platform provides a stable and organized solution for managing surgical tools during procedures. Designed specifically for surgery centers, this platform ensures that instruments remain securely in place, improving efficiency and safety during operations. The SurgiLock platform is crafted for ease of use, with a durable surface that supports a wide range of surgical instruments. Ideal for high-traffic surgical environments, the SurgiLock platform enhances procedural organization and helps reduce the risk of contamination by keeping instruments safely positioned. Key Features Provides a stable platform for surgical instruments Enhances procedural efficiency and safety Ideal for use in surgery centers and high-traffic ORs Durable surface supports a wide range of surgical tools Reduces risk of contamination with secure instrument placement",
-      "images": [
-        "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/Surgilock1.jpg?v=1696442195",
-        "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/Surgilock3.jpg?v=1696442195",
-        "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/Surgilock2.jpg?v=1696442196"
-      ],
-      "hero_image": "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/Surgilock1.jpg?v=1696442195",
-      "variants": [
-        {
-          "variant_id": "variant_shopify_bd9c8c7d2947cf23ee5e",
-          "sku": "UMSL1016",
-          "title": "Case of 15 Pads",
-          "available": true,
-          "weight_grams": 4989.51607,
-          "options": {
-            "Pack Size": "Case of 15 Pads"
-          },
-          "image": "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/Surgilock1.jpg?v=1696442195"
-        }
-      ],
-      "tags": [],
-      "collections": [],
-      "product_type": "Surgical Supplies",
-      "m6_category": null,
-      "quote_only": false,
-      "fda_registered": false,
-      "pdac_approved": false,
-      "taa_compliant": false,
-      "berry_compliant": false,
-      "mspv_listed": false,
-      "latex_free": false,
-      "country_of_origin": null
-    },
-    {
       "sku": "VGPF3002",
       "handle": "basic-vinyl-synthetic-exam-gloves",
       "name": "Vinyl Synthetic Exam Gloves",
@@ -7384,6 +7341,72 @@ export const PUBLIC_CATALOG = {
       "mspv_listed": false,
       "latex_free": false,
       "country_of_origin": "US"
+    },
+    {
+      "sku": "18-CPF02-R1",
+      "handle": "single-use-foam-tray-corner-protectors",
+      "name": "Single-Use Foam Tray Corner Protectors",
+      "category": "Surgical",
+      "pack_size": "80 sets of four (320 pieces) per case",
+      "hcpcs": "—",
+      "moq": 1,
+      "img": "Blue single-use, high-density foam corner protectors for wrapped instrument trays.",
+      "summary": "Blue single-use, high-density foam corner protectors for wrapped instrument trays.",
+      "description": "Blue high-density foam cushions the corners or feet of surgical trays to help protect sterilization wrap from tears. Each protector measures 6 × 6 × 1.25 in. One case contains 80 sets of four protectors (320 pieces).",
+      "images": [
+        "/images/products/single-use-foam-tray-corner-protectors/foam-corner-protectors.webp"
+      ],
+      "hero_image": "/images/products/single-use-foam-tray-corner-protectors/foam-corner-protectors.webp",
+      "variants": [],
+      "tags": [
+        "Tray protection",
+        "Corner protectors",
+        "Sterile processing"
+      ],
+      "collections": [],
+      "product_type": "Sterilization Accessories",
+      "m6_category": "Surgical & Sterile Processing",
+      "quote_only": true,
+      "fda_registered": false,
+      "pdac_approved": false,
+      "taa_compliant": false,
+      "berry_compliant": false,
+      "mspv_listed": false,
+      "latex_free": false,
+      "country_of_origin": null
+    },
+    {
+      "sku": "BF-RE-Corners",
+      "handle": "reusable-silicone-tray-corner-protectors",
+      "name": "Reusable Silicone Tray Corner Protectors",
+      "category": "Surgical",
+      "pack_size": "100 protectors per case",
+      "hcpcs": "—",
+      "moq": 1,
+      "img": "Red reusable silicone corner protectors for wrapped instrument trays.",
+      "summary": "Red reusable silicone corner protectors for wrapped instrument trays.",
+      "description": "Red reusable silicone protectors form a flexible barrier between sharp tray corners and sterilization wrap. The triangular protectors measure 2 × 2 in. One case contains 100 protectors. Ask for instructions for use to confirm compatibility with your sterilization process.",
+      "images": [
+        "/images/products/reusable-silicone-tray-corner-protectors/reusable-corner-protectors.webp"
+      ],
+      "hero_image": "/images/products/reusable-silicone-tray-corner-protectors/reusable-corner-protectors.webp",
+      "variants": [],
+      "tags": [
+        "Tray protection",
+        "Corner protectors",
+        "Sterile processing"
+      ],
+      "collections": [],
+      "product_type": "Sterilization Accessories",
+      "m6_category": "Surgical & Sterile Processing",
+      "quote_only": true,
+      "fda_registered": false,
+      "pdac_approved": false,
+      "taa_compliant": false,
+      "berry_compliant": false,
+      "mspv_listed": false,
+      "latex_free": false,
+      "country_of_origin": null
     }
   ],
   "categories": [
@@ -7409,7 +7432,7 @@ export const PUBLIC_CATALOG = {
       "slug": "surgical",
       "name": "Surgical",
       "parent": null,
-      "count": 25
+      "count": 26
     },
     {
       "slug": "orthotics",
@@ -7655,9 +7678,7 @@ export const PUBLIC_CATALOG = {
     {
       "slug": "instrument-platforms",
       "name": "Instrument Platforms",
-      "handles": [
-        "surgilock-instrument-platform"
-      ],
+      "handles": [],
       "category": "Surgical"
     }
   ]
