@@ -1,3 +1,4 @@
+import { loadQuickQuoteCatalog } from '../_lib/quickQuoteCatalog.js';
 import {neon} from '@neondatabase/serverless';
 import {sessionFromRequest} from '../_lib/auth.js';
 import {readRawBody,sendJson} from '../_lib/http.js';
@@ -11,9 +12,10 @@ export default async function handler(req,res){
  try{
   const context=await loadCommerceContext(sql,session);if(!context.ok)return sendJson(res,403,{error:context.reason});
   const request=JSON.parse((await readRawBody(req)).toString('utf8'));
-  const tables=['products','pricing','customer_contract_prices','volume_breaks','account_payment_methods','addresses'];
+  const tables=['pricing','customer_contract_prices','volume_breaks','account_payment_methods','addresses'];
   const rows=await Promise.all(tables.map(async t=>(await sql`SELECT data FROM um_rows WHERE tbl=${t} AND deleted=false`).map(r=>r.data)));
-  const [products,pricingRows,contractRows,volumeBreakRows,paymentMethods,addresses]=rows;
+  const products=await loadQuickQuoteCatalog(sql);
+  const [pricingRows,contractRows,volumeBreakRows,paymentMethods,addresses]=rows;
   const draft=buildAuthoritativeOrderDraft({context,request,products,pricingRows,contractRows,volumeBreakRows,paymentMethods,addresses});if(!draft.ok)return sendJson(res,400,{error:draft.reason});
   const binding=estimateBinding(draft);
   const ready=await sql`SELECT data FROM um_rows WHERE tbl='checkout_estimates' AND deleted=false AND data->>'binding'=${binding} AND data->>'customer_id'=${session.org_id} AND (data->>'expires_at')::timestamptz>now() ORDER BY updated_at DESC LIMIT 1`;

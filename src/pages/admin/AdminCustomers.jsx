@@ -9,7 +9,7 @@ import { AdminShell } from '../../components/layout/AdminShell.jsx';
 import { db } from '../../lib/db.js';
 import { fmt } from '../../lib/format.js';
 import { useViewport } from '../../lib/viewport.js';
-import { resolveCustomerPrice } from '../../lib/customerPricing.js';
+import { auth } from '../../lib/auth.js';
 import { PAYMENT_METHODS, METHOD_LABEL, TERMS_METHODS, approvedMethodsFor } from '../../lib/paymentMethods.js';
 import { NOTIFY_EVENTS } from '../../lib/notifications.js';
 import { updateAccountPaymentMethod, updateContractPrice, updateNotificationRecipient, updateOrganizationPolicy } from '../../lib/serverAccountAdmin.js';
@@ -177,7 +177,7 @@ export function AdminCustomers() {
               </table>
               </div>
 
-              <details className="ws-details"><summary>Customer pricing</summary><ContractPricingPanel org={active} isMobile={isMobile} /></details>
+              <details className="ws-details"><summary>Customer pricing</summary><ContractPricingPanel key={active.id} org={active} /></details>
               <details className="ws-details"><summary>Payment methods</summary><PaymentMethodsPanel org={active} /></details>
               <details className="ws-details"><summary>Email recipients</summary><NotificationsPanel org={active} /></details>
             </>
@@ -189,7 +189,7 @@ export function AdminCustomers() {
 }
 
 // PRD-26 §5/§12 Phase 1 — per-customer contract pricing editor.
-function ContractPricingPanel({ org, isMobile }) {
+function ContractPricingPanel({ org }) {
   const allRows = db.useTable('customer_contract_prices', { where: { org_id: org.id }, orderBy: 'product_sku' });
   const rows = allRows.filter((row) => !row.status || row.status === 'active');
   const [sku, setSku] = useState('');
@@ -197,7 +197,7 @@ function ContractPricingPanel({ org, isMobile }) {
   const [minQty, setMinQty] = useState('1');
   const [notice, setNotice] = useState('');
 
-  const preview = sku && price ? resolveCustomerPrice({ org, sku: sku.trim().toUpperCase(), qty: Number(minQty) || 1, basePrice: db.get('products', sku.trim().toUpperCase())?.price ?? Number(price) }) : null;
+  const actor = auth.use();
 
   async function add() {
     const s = sku.trim().toUpperCase();
@@ -207,7 +207,7 @@ function ContractPricingPanel({ org, isMobile }) {
       await updateContractPrice(org.id, s, 'set', { unit_price: Number(price), min_qty: Number(minQty) || 1 });
       setSku(''); setPrice(''); setMinQty('1'); setNotice('Contract price saved');
     } catch (error) {
-      setNotice(error.minimum_price ? `Not saved: 30% margin floor requires at least ${fmt.money(error.minimum_price)}` : `Not saved: ${error.message}`);
+      setNotice(error.minimum_price ? `Not saved: 35% margin floor requires at least ${fmt.money(error.minimum_price)}` : `Not saved: ${error.message}`);
     }
   }
 
@@ -257,8 +257,8 @@ function ContractPricingPanel({ org, isMobile }) {
           <input type="number" step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0.00" style={inputStyle} />
         </label>
         <button onClick={add} disabled={!sku || !price} style={{ background: D.plum, color: D.paper, border: 'none', padding: '9px 16px', borderRadius: 8, fontSize: 12, fontFamily: D.mono, letterSpacing: 0.6, cursor: sku && price ? 'pointer' : 'default', opacity: sku && price ? 1 : 0.5 }}>ADD CONTRACT PRICE</button>
-        {preview && <span style={{ fontSize: 12, color: D.ink2, marginLeft: 4 }}>Resolves to <b>{fmt.money(preview.unit_price)}</b> ({preview.basis}{isMobile ? '' : `, list ${fmt.money(preview.list_price)}`})</span>}
       </div>
+      {actor?.role === 'admin' && actor.email?.toLowerCase() === 'damon@unitemedical.net' && <ContractReview org={org} />}
     </>
   );
 }
@@ -369,3 +369,60 @@ function EditField({ label, children }) {
 }
 
 const inputStyle = { width: '100%', padding: '8px 10px', background: D.paperAlt, border: `1px solid ${D.line}`, borderRadius: 6, fontSize: 12, color: D.ink, outline: 'none', fontFamily: 'inherit', boxSizing: 'border-box' };
+
+function ContractReview({ org }) {
+  const [customer, setCustomer] = useState('');
+  const [items, setItems] = useState('');
+  const [view, setView] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  function reset() { setView(null); setMessage(''); }
+  async function review(apply = false) {
+    const lines = items.trim().split(/\n/).map(line => {
+      const [sku, qty, ...extra] = line.trim().split(/[\s,]+/);
+      return { sku: sku.toUpperCase(), qty: extra.length ? 0 : Number(qty || 1) };
+    });
+    const send = async action => {
+      const response = await fetch('/api/admin/contract-prices', {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, organization_id: org.id, customer_id: customer.trim(), lines, check: view?.check }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.error || 'Could not verify the prices.');
+      return data;
+    };
+    setBusy(true);
+    reset();
+    let count = 0;
+    try {
+      if (apply) {
+        const saved = await send('import');
+        count = saved.saved.length;
+        db.applyRemoteSnapshot({ customer_contract_prices: saved.saved });
+      }
+      const result = await send('preview');
+      setView(result);
+      if (count) setMessage(count + ' prices saved. Approval unchanged.');
+    } catch (err) {
+      setMessage((apply ? 'Recheck saved prices before retrying. ' : '') + err.message);
+    } finally { setBusy(false); }
+  }
+  return <div style={{marginTop:24, borderTop:'1px solid '+D.line, paddingTop:16, fontSize:13}}>
+    <strong>Checkout price preview</strong>
+    <p>Compare this account with its existing schedules. Enter one SKU and quantity per line. No order or approval is created.</p>
+    <label>Imported customer number<input style={inputStyle} disabled={busy} value={customer} onChange={e=>{reset(); setCustomer(e.target.value);}} /></label>
+    <label>SKUs and quantities<textarea style={{...inputStyle, display:'block', minHeight:88}} disabled={busy} value={items} onChange={e=>{reset(); setItems(e.target.value);}} /></label>
+    <button className="ws-button" type="button" disabled={busy || !customer.trim() || !items.trim()} onClick={()=>review()}>Preview checkout prices</button>
+    <p role="status">{busy ? 'Checking prices…' : message}</p>
+    {view && <>
+      <div className="um-scroll-x"><table style={{width:'100%',textAlign:'left',lineHeight:1.8}}>
+        <thead><tr>{['SKU','Qty','Current unit','Current line','Agreed unit','Source','Result'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+        <tbody>{view.comparison.map(r=><tr key={r.sku}><td>{r.sku}</td><td>{r.qty}</td><td>{fmt.money(r.unit_price)}</td><td>{fmt.money(r.ext_price)}</td><td>{r.agreed==null?'—':fmt.money(r.agreed)}</td><td>{r.source}</td><td>{r.issue || (r.matched?'Contract verified':'Not attached')}</td></tr>)}</tbody>
+      </table></div>
+      <p><b>Current merchandise subtotal {fmt.money(view.subtotal)}</b>{view.check && ' · After import '+fmt.money(view.proposed)}</p>
+      <p>{view.approval.replaceAll('_',' ')} · {view.addresses} saved addresses · Payment methods {view.methods.join(', ') || 'none'}</p>
+      <p>Excludes shipping, tax and card fees. {view.packingReview && 'Packing review required for a new shipping estimate.'}</p>
+      {view.check && <button type="button" className="ws-button" disabled={busy} onClick={()=>review(true)}>Attach {view.count} agreed prices to {org.name}</button>}
+    </>}
+  </div>;
+}

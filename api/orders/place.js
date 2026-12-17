@@ -1,3 +1,4 @@
+import { loadQuickQuoteCatalog } from '../_lib/quickQuoteCatalog.js';
 import { validateEstimate } from '../_lib/checkoutEstimate.js';
 import { orderApprovalGate } from '../_lib/orderApproval.js';
 import crypto from 'node:crypto';
@@ -151,7 +152,7 @@ export default async function handler(req, res) {
     }
 
     const [products, pricingRows, contractRows, volumeBreakRows, paymentMethods, addresses, inventoryRows] = await Promise.all([
-      rowsFor(sql, 'products'), rowsFor(sql, 'pricing'), rowsFor(sql, 'customer_contract_prices'),
+      loadQuickQuoteCatalog(sql), rowsFor(sql, 'pricing'), rowsFor(sql, 'customer_contract_prices'),
       rowsFor(sql, 'volume_breaks'), rowsFor(sql, 'account_payment_methods'), rowsFor(sql, 'addresses'), rowsFor(sql, 'inventory'),
     ]);
     const draft = buildAuthoritativeOrderDraft({

@@ -5,6 +5,7 @@ import { planPaymentMethodAction } from '../api/admin/payment-methods.js';
 import { planContractPriceAction } from '../api/admin/contract-prices.js';
 import { planNotificationRecipientAction } from '../api/admin/notification-recipients.js';
 import { planRepGrantAction } from '../api/admin/rep-grants.js';
+import { buildAuthoritativeOrderDraft } from '../api/_lib/commerce.js';
 
 const organization = {
   id: 'org_review', name: 'Review Account', approval_status: 'manual_review', status: 'active',
@@ -59,6 +60,52 @@ test('payment rails fail closed until the account is approved and retain explici
   assert.equal(planPaymentMethodAction({
     organization: approved, method: 'ach', action: 'set_limit', credit_limit: 1000, actorId: 'usr_admin',
   }).reason, 'payment_method_not_found');
+});
+
+test('staff can save contract pricing before approval and checkout applies it only after approval', () => {
+  const product = { sku: 'SKU-1', name: 'Test product', landed_cost: 10, price: 30 };
+  const actor = { role: 'sales', email: 'jacobe@unitemedical.net' };
+  const input = { organization, product, action: 'set', unit_price: 20, actorId: 'usr_sales', actor };
+  const saved = planContractPriceAction(input);
+  assert.equal(saved.ok, true);
+  assert.equal(saved.row.org_id, organization.id);
+  assert.equal(saved.row.unit_price, 20);
+  assert.equal(planContractPriceAction({ ...input, actor: { role: 'customer' } }).reason, 'pricing_authority_required');
+  assert.equal(planContractPriceAction({
+    ...input, organization: { ...organization, approval_status: 'suspended' },
+  }).reason, 'account_not_approved');
+  assert.equal(planContractPriceAction({
+    ...input, organization: { ...organization, status: 'disabled' },
+  }).reason, 'account_not_approved');
+
+  const profile = { id: 'usr_buyer', org_id: organization.id, role: 'customer', status: 'active' };
+  const draft = {
+    context: {
+      session: { user_id: profile.id, org_id: organization.id, role: 'customer' },
+      profile,
+      organization,
+      membership: { user_id: profile.id, org_id: organization.id, role: 'owner', status: 'active' },
+    },
+    request: {
+      po_number: 'PO-1', payment_method: 'ach', ship_to_address_id: 'address-1',
+      lines: [{ sku: product.sku, qty: 2 }],
+    },
+    products: [product],
+    contractRows: [saved.row],
+    paymentMethods: [{ method: 'ach', org_id: organization.id, status: 'active' }],
+    addresses: [{ id: 'address-1', org_id: organization.id }],
+  };
+  assert.equal(buildAuthoritativeOrderDraft(draft).reason, 'account_not_approved');
+
+  const approved = planOrganizationUpdate(organization, { approval_status: 'approved' }, {
+    actorId: 'usr_admin',
+  });
+  const afterApproval = buildAuthoritativeOrderDraft({
+    ...draft, context: { ...draft.context, organization: approved.organization },
+  });
+  assert.equal(afterApproval.ok, true);
+  assert.equal(afterApproval.lines[0].pricing_basis, 'contract');
+  assert.equal(afterApproval.order.subtotal, 40);
 });
 
 test('contract prices require an authoritative cost and enforce Jacobe’s 35 percent authority', () => {

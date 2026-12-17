@@ -13,15 +13,26 @@ export function buildQuickQuoteCatalog(legacyProducts = [], commerceProducts = [
     publicSkus.set(product.sku, product);
     for (const variant of product.variants || []) publicSkus.set(variant.sku, product);
   }
+  const activeCounts = new Map();
+  for (const { sku: raw, status } of commerceProducts) {
+    const sku = String(raw || '').trim();
+    if (status === 'active') activeCounts.set(sku, (activeCounts.get(sku) || 0) + 1);
+  }
+  const legacy = new Map(legacyProducts.map(p => [p.sku, p]));
   return commerceProducts.flatMap(product => {
     const sku = String(product.sku || '').trim();
     const published = publicSkus.get(sku);
-    if (!published) return [];
+    if (!published || (activeCounts.has(sku) && product.status !== 'active')) return [];
+    const previous = legacy.get(sku);
+    const variant = published.variants?.find(v => v.sku === sku);
     const price = Number(product.retail);
-    const quoteOnly = published.quote_only || product.status !== 'active' || !Number.isFinite(price) || price <= 0;
+    const quoteOnly = activeCounts.get(sku) !== 1 || published.quote_only || product.status !== 'active' || !Number.isFinite(price) || price <= 0;
     return [{
       id: product.id, sku,
-      name: product.name || published.name,
+      name: [product.name || published.name, variant?.title].filter(Boolean).join(' · '),
+      variant_id: product.variant_id,
+      shipping_packages: product.shipping_packages ?? previous?.shipping_packages,
+      stripe_tax_code: product.stripe_tax_code ?? previous?.stripe_tax_code,
       price: quoteOnly ? null : price,
       quote_only: Boolean(quoteOnly),
       catalog_source: 'commerce_products',

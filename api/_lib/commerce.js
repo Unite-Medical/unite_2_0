@@ -110,40 +110,9 @@ export function buildAuthoritativeOrderDraft({
   const address = addresses.find((row) => row.id === request.ship_to_address_id && row.org_id === authorization.organization.id);
   if (!address) return { ok: false, reason: 'shipping_address_not_owned' };
 
-  const quantityBySku = new Map();
-  for (const raw of requestedLines) {
-    const sku = String(raw?.sku || '').trim();
-    const qty = Number(raw?.qty);
-    if (!sku || !Number.isInteger(qty) || qty < 1) return { ok: false, reason: 'invalid_order_line' };
-    quantityBySku.set(sku, (quantityBySku.get(sku) || 0) + qty);
-  }
-  const lines = [];
-  for (const [sku, qty] of quantityBySku) {
-    const parent = products.find((row) => (
-      row.sku === sku || row.id === sku || (row.variants || []).some((variant) => variant.sku === sku)
-    ));
-    const variant = parent?.variants?.find((candidate) => candidate.sku === sku);
-    const product = variant
-      ? { ...parent, sku, name: `${parent.name} · ${variant.title}`, price: variant.price, quote_only: parent.quote_only || variant.price == null }
-      : parent;
-    const priced = resolveAuthoritativePrice({
-      product, quantity: qty, organization: authorization.organization,
-      pricingRows, contractRows, volumeBreakRows, now,
-    });
-    if (!priced.ok) return { ...priced, sku };
-    lines.push({
-      sku: product.sku,
-      product_id: parent.sku || parent.id,
-      inventory_sku: parent.sku || parent.id,
-      name: product.name,
-      qty,
-      unit_price: priced.unit_price,
-      list_price: priced.list_price,
-      pricing_basis: priced.basis,
-      ext_price: money(qty * priced.unit_price),
-    });
-  }
-  const subtotal = money(lines.reduce((sum, line) => sum + line.ext_price, 0));
+  const priced = priceOrderLines({ requestedLines, organization: authorization.organization, products, pricingRows, contractRows, volumeBreakRows, now });
+  if (!priced.ok) return priced;
+  const { lines, subtotal } = priced;
   const freight = 0; // Preliminary merchandise draft; placement requires a server estimate.
   const total = money(subtotal + freight);
   if (paymentGrant.credit_limit != null && /^net\d+$/.test(paymentMethod) && total > Number(paymentGrant.credit_limit)) {
@@ -194,4 +163,45 @@ export async function loadCommerceContext(sql, session) {
     organization: organizations[0]?.data || null,
     membership: memberships[0]?.data || null,
   });
+}
+
+
+// Shared merchandise calculation only. The buyer flow always checks authorization,
+// payment method and ship-to ownership before building a transactional draft.
+export function priceOrderLines({ requestedLines, organization, products, pricingRows, contractRows, volumeBreakRows, now = new Date() }) {
+  const quantityBySku = new Map();
+  for (const raw of requestedLines) {
+    const sku = String(raw?.sku || '').trim();
+    const qty = Number(raw?.qty);
+    if (!sku || !Number.isInteger(qty) || qty < 1) return { ok: false, reason: 'invalid_order_line' };
+    quantityBySku.set(sku, (quantityBySku.get(sku) || 0) + qty);
+  }
+  const lines = [];
+  for (const [sku, qty] of quantityBySku) {
+    const parent = products.find((row) => (
+      row.sku === sku || row.id === sku || (row.variants || []).some((variant) => variant.sku === sku)
+    ));
+    const variant = parent?.variants?.find((candidate) => candidate.sku === sku);
+    const product = variant
+      ? { ...parent, sku, name: `${parent.name} · ${variant.title}`, price: variant.price, quote_only: parent.quote_only || variant.price == null }
+      : parent;
+    const priced = resolveAuthoritativePrice({
+      product, quantity: qty, organization,
+      pricingRows, contractRows, volumeBreakRows, now,
+    });
+    if (!priced.ok) return { ...priced, sku };
+    lines.push({
+      sku: product.sku,
+      product_id: parent.sku || parent.id,
+      inventory_sku: parent.sku || parent.id,
+      name: product.name,
+      qty,
+      unit_price: priced.unit_price,
+      list_price: priced.list_price,
+      pricing_basis: priced.basis,
+      ext_price: money(qty * priced.unit_price),
+    });
+  }
+  const subtotal = money(lines.reduce((sum, line) => sum + line.ext_price, 0));
+  return { ok: true, lines, subtotal };
 }
