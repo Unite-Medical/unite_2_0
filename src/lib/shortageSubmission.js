@@ -33,5 +33,6 @@ export async function sendShortageRequest(input, attempt, send = fetch) {
   const result = await response.json();
   if (!response.ok || result?.ok !== true || !/^src_[0-9a-f]{24}$/.test(result.request?.id))
     throw new Error('Sourcing receipt unavailable');
+  attempt.current = null;
   return result.request.id;
 }

@@ -25,12 +25,23 @@ test('no success on failed responses, missing receipts or network errors', async
   for (const send of [async()=>Response.json({ok:true}),async()=>Response.json({ok:false}),async()=>Response.json({ok:true,request:{id:'src_'+'1'.repeat(24)}},{status:500}),async()=>new Response('invalid'),async()=>{throw Error('offline');}])
     await assert.rejects(sendShortageRequest(shortageRequest(fixture),{},send));
 });
-test('a retry keeps its key, changed requests use a fresh key', async () => {
+test('a retry after failure keeps its key; fresh and changed requests use a fresh key', async () => {
   const attempt = {}, keys = [];
-  const send = async (_,o)=>{keys.push(JSON.parse(o.body).idempotency_key);return Response.json({ok:true,request:{id:'src_'+'a'.repeat(24)}});};
-  for (const text of [fixture.text,fixture.text,'new list']) await sendShortageRequest(shortageRequest({...fixture,text}),attempt,send);
-  assert.equal(keys[0],keys[1]);
-  assert.notEqual(keys[0],keys[2]);
+  let failOnce = true;
+  const send = async (_, o) => {
+    keys.push(JSON.parse(o.body).idempotency_key);
+    if (failOnce) { failOnce = false; throw Error('lost response'); }
+    return Response.json({ ok: true, request: { id: 'src_' + 'a'.repeat(24) } });
+  };
+  await assert.rejects(sendShortageRequest(shortageRequest(fixture), attempt, send));
+  await sendShortageRequest(shortageRequest(fixture), attempt, send);
+  await sendShortageRequest(shortageRequest(fixture), attempt, send);
+  failOnce = true;
+  await assert.rejects(sendShortageRequest(shortageRequest(fixture), attempt, send));
+  await sendShortageRequest(shortageRequest({ ...fixture, text: 'new list' }), attempt, send);
+  assert.equal(keys[0], keys[1]);
+  assert.notEqual(keys[1], keys[2]);
+  assert.notEqual(keys[3], keys[4]);
 });
 test('oversize submissions are rejected without dropping lines',()=>{
   for(const text of ['item\n'.repeat(201),'x'.repeat(20001)])assert.throws(()=>shortageRequest({...fixture,text}));
