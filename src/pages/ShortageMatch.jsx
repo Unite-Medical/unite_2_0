@@ -235,7 +235,9 @@ export function ShortageMatch() {
             />
           </div>
 
-          {error && !result?.summary.total && <p role="alert">{error}</p>}
+          {error && (!result?.summary.total || submittedId) && (
+            <p role="alert" style={{ marginTop: 10, fontSize: 13.5, color: D.terra }}>{error}</p>
+          )}
           {/* Live results */}
           {result && result.summary.total > 0 && (
             <div style={{ marginTop: isMobile ? 28 : 44 }}>
