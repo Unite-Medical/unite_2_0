@@ -149,14 +149,13 @@ export function ShortageMatch() {
     if (!file) return;
     const reader = new FileReader();
     if (file.size > 80000) {
-      updateList('');
       setError('Please split this file into smaller lists of up to 20,000 characters.');
       e.target.value = '';
       return;
     }
     setBusy(true);
     reader.onload = () => updateList(String(reader.result || ''));
-    reader.onerror = () => { updateList(''); setError('Unable to read this file. Paste the list instead.'); };
+    reader.onerror = () => setError('Unable to read this file. Paste the list instead.');
     reader.onloadend = () => setBusy(false);
     reader.readAsText(file);
     e.target.value = '';
