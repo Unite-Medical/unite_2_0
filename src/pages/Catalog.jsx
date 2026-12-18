@@ -39,7 +39,9 @@ const COMPLIANCE_FILTERS = [
 const LEGACY_CAT_MAP = {
   orthotics: 'Bracing & Orthotics',
   diagnostics: 'Diagnostic Tests',
-  ppe: 'American-Made PPE',
+  ppe: 'medava® · American-Made PPE',
+  'american-made ppe': 'medava® · American-Made PPE',
+  'other / medava': 'Clinical Essentials',
   surgical: 'Surgical & Sterile Processing',
   supplements: 'Supplements',
 };
@@ -103,7 +105,7 @@ export function Catalog() {
       ? 'Medical supply catalog · Unite Medical'
       : `${cat} · Catalog`,
     description: cat === 'All'
-      ? 'The Unite catalog: bracing & orthotics, diagnostic tests, American-made PPE, syringes, and supplements — stocked items ship same-day before 2pm EST, and anything we don\u2019t stock, we source. No minimums on stocked items.'
+      ? 'Browse bracing and orthotics, RegeniCool™ Pro, diagnostic tests, American-made medava® PPE, general PPE, syringes and supplements.'
       : `${cat} from Unite Medical — stocked items ship same-day on orders before 2pm EST; out-of-stock items are sourced through our vetted network. No minimums on stocked items.`,
     canonical: cat === 'All' ? '/catalog' : `/catalog?cat=${encodeURIComponent(cat)}`,
   });

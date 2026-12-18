@@ -596,8 +596,8 @@
     },
     {
       "source": "/products/speedy-swab-rapid-covid-19-flu-antigen-test",
-      "destination": "/products/LFA0462-25N",
-      "permanent": true
+      "destination": "/catalog?cat=diagnostics",
+      "permanent": false
     },
     {
       "source": "/products/tall-walking-boot-pneumatic",
@@ -616,13 +616,18 @@
     },
     {
       "source": "/products/speedy-swab-covid-19-flu-self-test-2-pack",
-      "destination": "/products/LFA0462-2V6-BIO",
-      "permanent": true
+      "destination": "/catalog?cat=diagnostics",
+      "permanent": false
     },
     {
       "source": "/products/speedyswab-covid-19-flu-self-test",
-      "destination": "/products/LFA0462-1V10-BIO",
-      "permanent": true
+      "destination": "/catalog?cat=diagnostics",
+      "permanent": false
+    },
+    {
+      "source": "/products/:sku(LFA0462-25N|LFA0462-25N40|LFA0462-1V10-BIO|LFA0462-1V10C48-BIO|LFA0462-2V6-BIO|LFA0462-2V6C45-BIO)",
+      "destination": "/catalog?cat=diagnostics",
+      "permanent": false
     },
     {
       "source": "/products/ihealth-rapid-covid-flu-test",

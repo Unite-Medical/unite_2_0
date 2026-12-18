@@ -5,9 +5,10 @@
  */
 import { PUBLIC_CATALOG } from '../../src/data/publicCatalog.generated.js';
 import { withQaProducts } from '../../src/data/qaCatalog.js';
+import { isSpeedySwab } from '../../src/data/catalogMerchandising.js';
 
 export function buildQuickQuoteCatalog(legacyProducts = [], commerceProducts = [], publicProducts = withQaProducts(PUBLIC_CATALOG.products, process.env.UNITE_ENVIRONMENT)) {
-  if (!commerceProducts.length) return legacyProducts;
+  if (!commerceProducts.length) return legacyProducts.filter(product => !isSpeedySwab(product));
   const publicSkus = new Map();
   for (const product of publicProducts) {
     publicSkus.set(product.sku, product);

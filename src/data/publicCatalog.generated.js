@@ -3625,61 +3625,6 @@ export const PUBLIC_CATALOG = {
       "country_of_origin": null
     },
     {
-      "sku": "LFA0462-25N",
-      "handle": "speedy-swab-rapid-covid-19-flu-antigen-test",
-      "name": "SpeedySwab­™  Rapid COVID-19 + Flu A&B Antigen Test | 25 Tests (POC)",
-      "category": "Diagnostics",
-      "pack_size": "1 ea",
-      "hcpcs": "—",
-      "moq": 1,
-      "img": "The Speedy Swab™ Rapid COVID-19 + Flu A&B Antigen Test is a lateral flow immunochromatographic assay designed for the simultaneous and qualitative detection and differentiation of SARS-CoV-2, influenza A, and influenza B",
-      "summary": "The Speedy Swab™ Rapid COVID-19 + Flu A&B Antigen Test is a lateral flow immunochromatographic assay designed for the simultaneous and qualitative detection and differentiation of SARS-CoV-2, influenza A, and influenza B",
-      "description": "The Speedy Swab™ Rapid COVID-19 + Flu A&B Antigen Test is a lateral flow immunochromatographic assay designed for the simultaneous and qualitative detection and differentiation of SARS-CoV-2, influenza A, and influenza B antigens. Utilizing anterior nasal swab specimens, this test provides rapid results for individuals exhibiting symptoms of respiratory infection within the first five days of onset. Authorized for use in CLIA-certified laboratories and Point-of-Care settings, the test combines accuracy and convenience, supporting efficient clinical decisions. Its integrated quality controls and comprehensive instructions ensure reliability and ease of use in diverse healthcare environments. Key Features Multiplex Detection: Simultaneously detects and differentiates antigens from SARS-CoV-2, influenza A, and influenza B viruses. Intended Use: Designed for use with anterior nasal swab specimens from individuals with symptoms of respiratory infections within the first 5 days of symptom onset. Ease of Use: Suitable for Point of Care (POC) testing in settings operating under a CLIA Certificate of Waiver, Compliance, or Accreditation. Rapid Results: Employs a lateral flow immunochromatographic assay for quick and qualitative detection. Built-In Quality Control: Internal control line (\"C\") on the test device ensures the reliability of results. Includes external quality controls as part of the kit. Complementary Instructions: Comes with detailed “Instructions for Use” and “Quick Reference Instructions.” FDA Authorization: Authorized under the EUA for emergency testing needs during public health emergencies. Clinical Relevance: Results support differential diagnosis for respiratory infections, particularly during flu season coinciding with COVID-19 outbreaks. Ancillary Materials: Additional materials for sample collection, processing, and testing are provided or specific for authorized use. Training Requirements: Requires operators to be trained in test performance and result interpretation. Instructions For Use Patient Fact Sheet Healthcare Provider Fact Sheet Product Spec Sheet",
-      "images": [
-        "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/1.png?v=1732124281",
-        "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/2.png?v=1732124286"
-      ],
-      "hero_image": "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/1.png?v=1732124281",
-      "variants": [
-        {
-          "variant_id": "variant_shopify_ea134e22c11299993a30",
-          "sku": "LFA0462-25N",
-          "title": "Box (25 Tests)",
-          "available": true,
-          "weight_grams": 368.543800625,
-          "options": {
-            "Pack Size": "Box (25 Tests)"
-          },
-          "image": "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/1.png?v=1732124281"
-        },
-        {
-          "variant_id": "variant_shopify_8f3c3ad3112c0fd22c9c",
-          "sku": "LFA0462-25N40",
-          "title": "Case (1000 Tests)",
-          "available": true,
-          "weight_grams": 14741.76336480925,
-          "options": {},
-          "image": "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/1.png?v=1732124281"
-        }
-      ],
-      "tags": [
-        "Covid Tests",
-        "Diagnostic Test",
-        "POC"
-      ],
-      "collections": [],
-      "product_type": "Diagnostic Tests",
-      "m6_category": null,
-      "quote_only": false,
-      "fda_registered": false,
-      "pdac_approved": false,
-      "taa_compliant": false,
-      "berry_compliant": false,
-      "mspv_listed": false,
-      "latex_free": false,
-      "country_of_origin": null
-    },
-    {
       "sku": "PWB6061-XS-T",
       "handle": "tall-walking-boot-pneumatic",
       "name": "Tall Walking Boot Pneumatic",
@@ -3974,128 +3919,6 @@ export const PUBLIC_CATALOG = {
       "tags": [
         "Diagnostic Test",
         "OTC"
-      ],
-      "collections": [],
-      "product_type": "Diagnostic Tests",
-      "m6_category": null,
-      "quote_only": false,
-      "fda_registered": false,
-      "pdac_approved": false,
-      "taa_compliant": false,
-      "berry_compliant": false,
-      "mspv_listed": false,
-      "latex_free": false,
-      "country_of_origin": null
-    },
-    {
-      "sku": "LFA0462-2V6-BIO",
-      "handle": "speedy-swab-covid-19-flu-self-test-2-pack",
-      "name": "SpeedySwab™ at-home covid-19 and flu a/b test kit - 2 tests",
-      "category": "Diagnostics",
-      "pack_size": "1 ea",
-      "hcpcs": "—",
-      "moq": 1,
-      "img": "Know sooner with the SpeedySwab™ at-home covid-19 and flu a/b test kit, 2 tests per box. This reliable and easy-to-use nasal swab test is designed to detect and distinguish between covid-19, influenza a, and influenza b ",
-      "summary": "Know sooner with the SpeedySwab™ at-home covid-19 and flu a/b test kit, 2 tests per box. This reliable and easy-to-use nasal swab test is designed to detect and distinguish between covid-19, influenza a, and influenza b ",
-      "description": "Know sooner with the SpeedySwab™ at-home covid-19 and flu a/b test kit, 2 tests per box. This reliable and easy-to-use nasal swab test is designed to detect and distinguish between covid-19, influenza a, and influenza b in approximately 15 minutes. With two tests included per box, the SpeedySwab™ at-home covid-19 and flu a/b test kit offers added value and convenience for families or individuals who may need to test more than once. This test is authorized for non-prescription home use in individuals 14 years and older for self-testing, and in children ages 2 years and older with adult collection. Get quick results in the privacy of your home and take the right next steps with confidence. Key Features Brand: SpeedySwab at-home covid-19 and flu a/b test kit Detects and distinguishes between covid-19, influenza a, and influenza b Provides clear results in approximately 15 minutes Easy-to-use nasal swab test designed for home use For ages 14 years and older for self-testing, or ages 2 years and older with adult collection Two tests per box for added value and convenience Instructions For Use Quick Reference Instructions Healthcare Provider Fact Sheet",
-      "images": [
-        "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/UniteMedical_Primary_Option2.jpg?v=1759255412",
-        "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/UniteMedical_2_2934e7ca-2f85-4baf-b4c4-8ba03f01e9bb.jpg?v=1759255452",
-        "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/UniteMedical_1_3acfd1a2-978d-4ebb-9be8-7bc60ac31850.jpg?v=1759255452",
-        "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/UniteMedical_3_b2775b23-04c4-40a3-bf7c-2c025e1a2452.jpg?v=1761155241",
-        "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/UniteMedical_4_9537177f-4b54-46df-a1b6-819cd8cd4461.jpg?v=1761155254",
-        "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/UniteMedical_5_f259b329-bb75-4ae5-8371-fffd10b5f989.jpg?v=1759255423",
-        "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/UniteMedical_6_fa3ba57f-621b-42b1-be77-6caac9e51ae1.jpg?v=1759255423"
-      ],
-      "hero_image": "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/UniteMedical_Primary_Option2.jpg?v=1759255412",
-      "variants": [
-        {
-          "variant_id": "variant_shopify_4b3a3171619477ebde4a",
-          "sku": "LFA0462-2V6-BIO",
-          "title": "Box (12 Tests)",
-          "available": true,
-          "weight_grams": 311.844754375,
-          "options": {
-            "Pack Size": "Box (12 Tests)"
-          },
-          "image": "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/UniteMedical_Primary_Option2.jpg?v=1759255412"
-        },
-        {
-          "variant_id": "variant_shopify_07173bdb47e8f76c8add",
-          "sku": "LFA0462-2V6C45-BIO",
-          "title": "Case (540 Tests)",
-          "available": true,
-          "weight_grams": 14033.022451731937,
-          "options": {},
-          "image": "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/UniteMedical_Primary_Option2.jpg?v=1759255412"
-        }
-      ],
-      "tags": [
-        "Covid Tests",
-        "Diagnostic Test",
-        "OTC",
-        "Planogram"
-      ],
-      "collections": [],
-      "product_type": "Diagnostic Tests",
-      "m6_category": null,
-      "quote_only": false,
-      "fda_registered": false,
-      "pdac_approved": false,
-      "taa_compliant": false,
-      "berry_compliant": false,
-      "mspv_listed": false,
-      "latex_free": false,
-      "country_of_origin": null
-    },
-    {
-      "sku": "LFA0462-1V10-BIO",
-      "handle": "speedyswab-covid-19-flu-self-test",
-      "name": "SpeedySwab™ at-home covid-19 and flu a/b test kit - 1 test",
-      "category": "Diagnostics",
-      "pack_size": "1 ea",
-      "hcpcs": "—",
-      "moq": 1,
-      "img": "Get fast answers from the comfort of home with the SpeedySwab™ at-home covid-19 and flu a/b test kit, 1 test per box. This easy-to-use nasal swab test provides results in about 15 minutes, helping individuals quickly ide",
-      "summary": "Get fast answers from the comfort of home with the SpeedySwab™ at-home covid-19 and flu a/b test kit, 1 test per box. This easy-to-use nasal swab test provides results in about 15 minutes, helping individuals quickly ide",
-      "description": "Get fast answers from the comfort of home with the SpeedySwab™ at-home covid-19 and flu a/b test kit, 1 test per box. This easy-to-use nasal swab test provides results in about 15 minutes, helping individuals quickly identify the cause of their respiratory symptoms. The SpeedySwab™ at-home covid-19 and flu a/b test kit is assembled in the USA and features a QR code on the front of the box, giving users the option to connect with a licensed healthcare provider for a telehealth consultation after their results (consultation and treatment subject to eligibility and cost). This test is authorized for non-prescription home use in individuals 14 years and older for self-testing, and in children ages 2 years and older with adult collection. Accurate and convenient, the SpeedySwab™ test kit is designed to deliver clarity and peace of mind when you need it most. Key Features Detects and distinguishes between covid-19, influenza a, and influenza b Provides clear results in approximately 15 minutes Includes QR code on front of box for optional telehealth consultation with a licensed provider (consultation and treatment subject to eligibility and cost) Easy-to-use nasal swab test designed for home use Proudly assembled in the USA For ages 14 years and older for self-testing, or ages 2 years and older with adult collection Instructions For Use Quick Reference Instructions Healthcare Provider Fact Sheet",
-      "images": [
-        "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/UniteMedical_Main.jpg?v=1759254676",
-        "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/UniteMedical_2.jpg?v=1759254702",
-        "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/UniteMedical_1.jpg?v=1759254721",
-        "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/UniteMedical_3.jpg?v=1759254727",
-        "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/UniteMedical_4.jpg?v=1759254731",
-        "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/UniteMedical_5.jpg?v=1759254736",
-        "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/UniteMedical_6.jpg?v=1759254740"
-      ],
-      "hero_image": "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/UniteMedical_Main.jpg?v=1759254676",
-      "variants": [
-        {
-          "variant_id": "variant_shopify_0da42b57db9c782b6641",
-          "sku": "LFA0462-1V10-BIO",
-          "title": "Box (10 Tests)",
-          "available": true,
-          "weight_grams": 382.7185621875,
-          "options": {
-            "Pack Size": "Box (10 Tests)"
-          },
-          "image": "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/UniteMedical_Main.jpg?v=1759254676"
-        },
-        {
-          "variant_id": "variant_shopify_31eb9eac83772c44a043",
-          "sku": "LFA0462-1V10C48-BIO",
-          "title": "Case (480 Tests)",
-          "available": true,
-          "weight_grams": 18370.505159761564,
-          "options": {},
-          "image": "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/UniteMedical_Main.jpg?v=1759254676"
-        }
-      ],
-      "tags": [
-        "Covid Tests",
-        "Diagnostic Test",
-        "OTC",
-        "Planogram"
       ],
       "collections": [],
       "product_type": "Diagnostic Tests",
@@ -4452,7 +4275,7 @@ export const PUBLIC_CATALOG = {
       ],
       "collections": [],
       "product_type": "Medical Gloves",
-      "m6_category": null,
+      "m6_category": "medava® · American-Made PPE",
       "quote_only": false,
       "fda_registered": false,
       "pdac_approved": false,
@@ -4460,7 +4283,7 @@ export const PUBLIC_CATALOG = {
       "berry_compliant": false,
       "mspv_listed": false,
       "latex_free": false,
-      "country_of_origin": null
+      "country_of_origin": "US"
     },
     {
       "sku": "USAMN95F50",
@@ -4505,7 +4328,7 @@ export const PUBLIC_CATALOG = {
       ],
       "collections": [],
       "product_type": "Medical Face Masks",
-      "m6_category": null,
+      "m6_category": "medava® · American-Made PPE",
       "quote_only": false,
       "fda_registered": false,
       "pdac_approved": false,
@@ -4513,7 +4336,7 @@ export const PUBLIC_CATALOG = {
       "berry_compliant": false,
       "mspv_listed": false,
       "latex_free": false,
-      "country_of_origin": null
+      "country_of_origin": "US"
     },
     {
       "sku": "USAM150",
@@ -4558,7 +4381,7 @@ export const PUBLIC_CATALOG = {
       ],
       "collections": [],
       "product_type": "Medical Face Masks",
-      "m6_category": null,
+      "m6_category": "medava® · American-Made PPE",
       "quote_only": false,
       "fda_registered": false,
       "pdac_approved": false,
@@ -4566,7 +4389,7 @@ export const PUBLIC_CATALOG = {
       "berry_compliant": false,
       "mspv_listed": false,
       "latex_free": false,
-      "country_of_origin": null
+      "country_of_origin": "US"
     },
     {
       "sku": "USAM350T",
@@ -4611,7 +4434,7 @@ export const PUBLIC_CATALOG = {
       ],
       "collections": [],
       "product_type": "Medical Face Masks",
-      "m6_category": null,
+      "m6_category": "medava® · American-Made PPE",
       "quote_only": false,
       "fda_registered": false,
       "pdac_approved": false,
@@ -4619,7 +4442,7 @@ export const PUBLIC_CATALOG = {
       "berry_compliant": false,
       "mspv_listed": false,
       "latex_free": false,
-      "country_of_origin": null
+      "country_of_origin": "US"
     },
     {
       "sku": "USAM100SC",
@@ -4663,7 +4486,7 @@ export const PUBLIC_CATALOG = {
       ],
       "collections": [],
       "product_type": "Surgical Supplies",
-      "m6_category": null,
+      "m6_category": "medava® · American-Made PPE",
       "quote_only": false,
       "fda_registered": false,
       "pdac_approved": false,
@@ -4671,7 +4494,7 @@ export const PUBLIC_CATALOG = {
       "berry_compliant": false,
       "mspv_listed": false,
       "latex_free": false,
-      "country_of_origin": null
+      "country_of_origin": "US"
     },
     {
       "sku": "USAM100C-XS",
@@ -4813,7 +4636,7 @@ export const PUBLIC_CATALOG = {
       ],
       "collections": [],
       "product_type": "Medical Gloves",
-      "m6_category": null,
+      "m6_category": "medava® · American-Made PPE",
       "quote_only": false,
       "fda_registered": false,
       "pdac_approved": false,
@@ -4821,7 +4644,7 @@ export const PUBLIC_CATALOG = {
       "berry_compliant": false,
       "mspv_listed": false,
       "latex_free": false,
-      "country_of_origin": null
+      "country_of_origin": "US"
     },
     {
       "sku": "AMC200-XS",
@@ -5048,7 +4871,7 @@ export const PUBLIC_CATALOG = {
       ],
       "collections": [],
       "product_type": "Medical Face Masks",
-      "m6_category": null,
+      "m6_category": "medava® · American-Made PPE",
       "quote_only": false,
       "fda_registered": false,
       "pdac_approved": false,
@@ -5056,7 +4879,7 @@ export const PUBLIC_CATALOG = {
       "berry_compliant": false,
       "mspv_listed": false,
       "latex_free": false,
-      "country_of_origin": null
+      "country_of_origin": "US"
     },
     {
       "sku": "USAM250",
@@ -5101,7 +4924,7 @@ export const PUBLIC_CATALOG = {
       ],
       "collections": [],
       "product_type": "Medical Face Masks",
-      "m6_category": null,
+      "m6_category": "medava® · American-Made PPE",
       "quote_only": false,
       "fda_registered": false,
       "pdac_approved": false,
@@ -5109,7 +4932,7 @@ export const PUBLIC_CATALOG = {
       "berry_compliant": false,
       "mspv_listed": false,
       "latex_free": false,
-      "country_of_origin": null
+      "country_of_origin": "US"
     },
     {
       "sku": "VGPF3002",
@@ -7344,7 +7167,7 @@ export const PUBLIC_CATALOG = {
       ],
       "collections": [],
       "product_type": "Cold Compression Therapy",
-      "m6_category": "Other / Medava",
+      "m6_category": "RegeniCool™ Pro",
       "quote_only": true,
       "fda_registered": true,
       "pdac_approved": true,
@@ -7558,6 +7381,102 @@ export const PUBLIC_CATALOG = {
       "latex_free": false,
       "country_of_origin": null,
       "image_caption": "Illustration. Product appearance may vary."
+    },
+    {
+      "sku": "RC-KNEE-360",
+      "handle": "regenicool-pro-360-knee-wrap",
+      "name": "RegeniCool™ Pro 360° Knee Wrap",
+      "category": "DME",
+      "pack_size": "1 wrap",
+      "hcpcs": "—",
+      "moq": 1,
+      "img": "A 360° knee wrap with adjustable straps for the RegeniCool™ Pro circulation unit. The wrap is supplied separately from the unit.",
+      "summary": "A 360° knee wrap with adjustable straps for the RegeniCool™ Pro circulation unit. The wrap is supplied separately from the unit.",
+      "description": "A 360° knee wrap with adjustable straps for the RegeniCool™ Pro circulation unit. The wrap is supplied separately from the unit.",
+      "images": [
+        "/images/products/regenicool-wraps/knee-360.webp"
+      ],
+      "hero_image": "/images/products/regenicool-wraps/knee-360.webp",
+      "variants": [],
+      "tags": [
+        "RegeniCool",
+        "Cold Therapy"
+      ],
+      "collections": [],
+      "product_type": null,
+      "m6_category": "RegeniCool™ Pro",
+      "quote_only": true,
+      "fda_registered": false,
+      "pdac_approved": false,
+      "taa_compliant": false,
+      "berry_compliant": false,
+      "mspv_listed": false,
+      "latex_free": false,
+      "country_of_origin": null
+    },
+    {
+      "sku": "RC-HIP-U",
+      "handle": "regenicool-pro-hip-wrap",
+      "name": "RegeniCool™ Pro Hip Wrap",
+      "category": "DME",
+      "pack_size": "1 wrap",
+      "hcpcs": "—",
+      "moq": 1,
+      "img": "A universal-fit hip wrap for the RegeniCool™ Pro circulation unit. The wrap is supplied separately from the unit.",
+      "summary": "A universal-fit hip wrap for the RegeniCool™ Pro circulation unit. The wrap is supplied separately from the unit.",
+      "description": "A universal-fit hip wrap for the RegeniCool™ Pro circulation unit. The wrap is supplied separately from the unit.",
+      "images": [
+        "/images/products/regenicool-wraps/hip.webp"
+      ],
+      "hero_image": "/images/products/regenicool-wraps/hip.webp",
+      "variants": [],
+      "tags": [
+        "RegeniCool",
+        "Cold Therapy"
+      ],
+      "collections": [],
+      "product_type": null,
+      "m6_category": "RegeniCool™ Pro",
+      "quote_only": true,
+      "fda_registered": false,
+      "pdac_approved": false,
+      "taa_compliant": false,
+      "berry_compliant": false,
+      "mspv_listed": false,
+      "latex_free": false,
+      "country_of_origin": null
+    },
+    {
+      "sku": "RC-SHLD-U",
+      "handle": "regenicool-pro-universal-shoulder-wrap",
+      "name": "RegeniCool™ Pro Universal Shoulder Wrap",
+      "category": "DME",
+      "pack_size": "1 wrap",
+      "hcpcs": "—",
+      "moq": 1,
+      "img": "A red-and-black wrap for the RegeniCool™ Pro circulation unit. The same wrap fits either the left or right shoulder and measures 965 × 465 mm. The wrap is supplied separately from the unit. Request pricing and lead time.",
+      "summary": "A red-and-black wrap for the RegeniCool™ Pro circulation unit. The same wrap fits either the left or right shoulder and measures 965 × 465 mm. The wrap is supplied separately from the unit. Request pricing and lead time.",
+      "description": "A red-and-black wrap for the RegeniCool™ Pro circulation unit. The same wrap fits either the left or right shoulder and measures 965 × 465 mm. The wrap is supplied separately from the unit. Request pricing and lead time.",
+      "images": [
+        "/images/products/regenicool-wraps/universal-shoulder.jpg"
+      ],
+      "hero_image": "/images/products/regenicool-wraps/universal-shoulder.jpg",
+      "variants": [],
+      "tags": [
+        "RegeniCool",
+        "Cold Therapy"
+      ],
+      "collections": [],
+      "product_type": null,
+      "m6_category": "RegeniCool™ Pro",
+      "quote_only": true,
+      "fda_registered": false,
+      "pdac_approved": false,
+      "taa_compliant": false,
+      "berry_compliant": false,
+      "mspv_listed": false,
+      "latex_free": false,
+      "country_of_origin": null
     }
   ],
   "categories": [
@@ -7577,7 +7496,7 @@ export const PUBLIC_CATALOG = {
       "slug": "diagnostics",
       "name": "Diagnostics",
       "parent": null,
-      "count": 31
+      "count": 28
     },
     {
       "slug": "surgical",
@@ -7601,7 +7520,7 @@ export const PUBLIC_CATALOG = {
       "slug": "dme",
       "name": "DME",
       "parent": null,
-      "count": 1
+      "count": 4
     }
   ],
   "collections": [
@@ -7657,10 +7576,7 @@ export const PUBLIC_CATALOG = {
         "genacheck-self-test-for-twelve-drugs",
         "genacheck-rapid-test-five-5-drugs",
         "genacheck-self-test-cannabis",
-        "speedy-swab-rapid-covid-19-flu-antigen-test",
         "oraquick-in-home-hiv-test",
-        "speedy-swab-covid-19-flu-self-test-2-pack",
-        "speedyswab-covid-19-flu-self-test",
         "status-covid-19-flu-rapid-test",
         "genabio-covid-19-at-home-tests-2-pack"
       ],

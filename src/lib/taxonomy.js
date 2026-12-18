@@ -5,11 +5,7 @@
  *   1. Product category  — the M6 taxonomy (categorize)
  *   2. Availability tier — the 3 supply states (supplyStateFor)
  *
- * Category list per Damon's M6 brief: Bracing & Orthotics, Diagnostic Tests
- * (POC + OTC, sub-typed by test), American-Made PPE, Syringes, Supplements,
- * plus an extensible Other / Medava bucket. (Final list flagged for Damon's
- * confirmation before any DB backfill — this module is the single source of
- * truth so a rename lands everywhere at once.)
+ * Public category labels are independent of inventory, pricing and SKU URLs.
  */
 
 import { availability } from './wms/availability.js';
@@ -20,13 +16,14 @@ import { availability } from './wms/availability.js';
 
 export const M6_CATEGORIES = [
   'Bracing & Orthotics',
+  'RegeniCool™ Pro',
   'Diagnostic Tests',
-  'American-Made PPE',
-  'PPE',
+  'medava® · American-Made PPE',
+  'General PPE',
   'Syringes',
   'Surgical & Sterile Processing',
   'Supplements',
-  'Other / Medava',
+  'Clinical Essentials',
 ];
 
 const hasTag = (p, ...tags) => (p.tags || []).some((t) => tags.some((q) => t.toLowerCase().includes(q.toLowerCase())));
@@ -37,17 +34,19 @@ const hasTag = (p, ...tags) => (p.tags || []).some((t) => tags.some((q) => t.toL
  * M6 category explicitly (required field on the admin product form).
  */
 export function categorize(p) {
-  if (!p) return 'Other / Medava';
-  if (p.m6_category && M6_CATEGORIES.includes(p.m6_category)) return p.m6_category;
+  if (!p) return 'Clinical Essentials';
+  if (p.m6_category === 'medava® · American-Made PPE' && p.country_of_origin === 'US') return p.m6_category;
+  if (p.m6_category && p.m6_category !== 'medava® · American-Made PPE' && M6_CATEGORIES.includes(p.m6_category)) return p.m6_category;
   const legacy = (p.category || '').toLowerCase();
   const name = (p.name || '').toLowerCase();
   if (hasTag(p, 'syringe') || name.includes('syringe')) return 'Syringes';
   if (legacy === 'orthotics' || hasTag(p, 'orthosis', 'brace')) return 'Bracing & Orthotics';
   if (legacy === 'diagnostics' || hasTag(p, 'diagnostic test')) return 'Diagnostic Tests';
   if (legacy === 'supplements' || hasTag(p, 'supplement')) return 'Supplements';
+  if (legacy === 'ppe' || p.m6_category === 'PPE' || p.m6_category === 'American-Made PPE') return 'General PPE';
   if (legacy === 'surgical') return 'Surgical & Sterile Processing';
-  if (legacy === 'ppe' || hasTag(p, 'gloves', 'masks', 'gown') || name.includes('shoe cover')) return 'American-Made PPE';
-  return 'Other / Medava';
+  if (hasTag(p, 'gloves', 'masks', 'gown') || name.includes('shoe cover')) return 'General PPE';
+  return 'Clinical Essentials';
 }
 
 /** Diagnostics sub-type: POC vs OTC + the test family (for the M4 page/filters). */

@@ -5,14 +5,16 @@ import path from 'node:path';
 import { REAL_PRODUCTS, REAL_CATEGORIES, REAL_COLLECTIONS } from '../src/data/realCatalog.js';
 import { EXTRA_PRODUCTS } from '../src/data/extraProducts.js';
 import { HOSPITAL_CATALOG_PRODUCTS, withHospitalCatalogUpdates } from '../src/data/hospitalCatalogProducts.js';
+import { isSpeedySwab, REGENICOOL_WRAPS, withCatalogMerchandising } from '../src/data/catalogMerchandising.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUTPUT = path.join(ROOT, 'src', 'data', 'publicCatalog.generated.js');
 const stagingSnapshot=process.argv.includes('--staging-snapshot')?JSON.parse(await readFile(path.join(ROOT,'migration-data/snapshot-prepared.json'),'utf8')):null;
 const candidates=stagingSnapshot?[...stagingSnapshot.products.filter(p=>p.published||(p.quote_only&&p.launch_decision==='Launch'&&p.status==='active')),...EXTRA_PRODUCTS]:REAL_PRODUCTS;
-const sourceProducts=[...candidates, ...HOSPITAL_CATALOG_PRODUCTS]
-  .filter(p=>p.sku!=='UMSL1016'&&p.handle!=='surgilock-instrument-platform')
-  .map(withHospitalCatalogUpdates);
+const sourceProducts=[...candidates, ...HOSPITAL_CATALOG_PRODUCTS, ...REGENICOOL_WRAPS]
+  .filter(p=>p.sku!=='UMSL1016'&&p.handle!=='surgilock-instrument-platform'&&!isSpeedySwab(p))
+  .map(withHospitalCatalogUpdates)
+  .map(withCatalogMerchandising);
 const publicHandles=new Set(sourceProducts.map(p=>p.handle));
 const productPhotos = {
   '81001': '/images/products/bair-hugger-gowns/81001-solventum.webp',

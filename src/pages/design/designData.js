@@ -28,12 +28,13 @@ export const imageFor = (p) => studioImage(p?.sku) || p?.hero_image || p?.images
 export const CATEGORY_META = {
   'Bracing & Orthotics': { short: 'Bracing', blurb: 'Ankle, knee, back and walking boots.', image: '/images/design-lab/cat-bracing.webp' },
   'Diagnostic Tests': { short: 'Diagnostics', blurb: 'Rapid COVID, flu and drug screening tests.', image: '/images/design-lab/cat-diagnostics.webp' },
-  'American-Made PPE': { short: 'PPE', blurb: 'Gloves, masks and gowns, made in the USA.', image: '/images/design-lab/cat-ppe.webp' },
-  PPE: { short: 'PPE', blurb: 'Exam gloves, masks and protective apparel.', image: '/images/design-lab/cat-ppe.webp' },
+  'medava® · American-Made PPE': { short: 'American-made medava®', blurb: 'Verified U.S.-made medava® gloves, masks, respirators and shoe covers.', image: '/images/design-lab/cat-ppe.webp' },
+  'General PPE': { short: 'General PPE', blurb: 'Exam gloves, masks and protective apparel.', image: '/images/design-lab/cat-ppe.webp' },
+  'RegeniCool™ Pro': { short: 'RegeniCool™ Pro', blurb: 'The cold therapy unit and compatible knee, hip and shoulder wraps.', image: '/images/regenicool/red-device.png' },
   Syringes: { short: 'Syringes', blurb: 'Luer lock syringes from 1 to 60 mL.', image: '/images/design-lab/cat-syringes.webp' },
   'Surgical & Sterile Processing': { short: 'Surgical supplies', blurb: 'Surgical supplies, warming products and instrument tray protection.', image: '/images/design-lab/cat-essentials.webp' },
   Supplements: { short: 'Supplements', blurb: 'Probiotics, prebiotics and enzymes.', image: '/images/design-lab/cat-supplements.webp' },
-  'Other / Medava': { short: 'Clinical essentials', blurb: 'Exam gloves, warming gowns and more.', image: '/images/design-lab/cat-essentials.webp' },
+  'Clinical Essentials': { short: 'Clinical essentials', blurb: 'Additional medical supplies.', image: '/images/design-lab/cat-essentials.webp' },
 };
 
 export const SEGMENTS = [
