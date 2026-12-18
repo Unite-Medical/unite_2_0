@@ -15,6 +15,8 @@ test('public shortage submissions preserve the original list and approvals and c
     assert.equal(plan.request.contact_email, fixture.email);
     assert.ok(plan.request.product_description.includes(fixture.text));
     assert.ok(plan.request.product_description.includes(fixture.substitutes));
+    assert.ok(plan.request.product_description.includes('Contact email: ' + fixture.email));
+    assert.ok(plan.outbox.body.includes(fixture.email));
     return Response.json({ok:true,request:{id:plan.request.id}},{status:201});
   });
   assert.match(id,/^src_/);

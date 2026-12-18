@@ -5,9 +5,13 @@ export function shortageRequest({ text, substitutes, email, org, count, accountE
   if (list.length > 20000 || list.split(/\r?\n/).filter(l => l.trim()).length > 200)
     throw new Error('Split your list into groups of up to 200 lines and 20,000 characters.');
   const details = ['Shortage list', list];
-  // The service always uses the signed-in address as the primary contact.
+  // The service always uses the signed-in address as the primary contact;
+  // for guests with an organization name, include the email so AdminSourcing
+  // and the assignment notice show where to send the quote.
   if (accountEmail && accountEmail.toLowerCase() !== email.trim().toLowerCase())
     details.push('Requested follow-up email: ' + email.trim());
+  else if (!accountEmail && org.trim() && email.trim())
+    details.push('Contact email: ' + email.trim());
   if (substitutes.trim()) details.push('Buyer-approved alternatives:\n' + substitutes.trim());
   return {
     path: 'source',
