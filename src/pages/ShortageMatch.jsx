@@ -10,11 +10,10 @@
  *   sourcing   → goes to the quoting engine / vendor network
  *
  * Matching runs fully client-side (src/lib/matching.js) so results appear
- * as you type. Submitting saves a `shortage_requests` row + a CRM lead so
- * sales follows up on the sourcing lines.
+ * as you type. Only the sourcing service can acknowledge a submission.
  */
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { D } from '../tokens.js';
 import { Nav } from '../components/layout/Nav.jsx';
@@ -24,10 +23,9 @@ import { Icon } from '../components/shared/Icon.jsx';
 import { useViewport } from '../lib/viewport.js';
 import { useSEO } from '../lib/seo.js';
 import { db } from '../lib/db.js';
-import { uid } from '../lib/format.js';
 import { cartStore } from '../store/cart.js';
-import { matchShortageList, captureCrossReferences } from '../lib/matching.js';
-import { captureShortageListMisses } from '../lib/quoteMisses.js';
+import { matchShortageList } from '../lib/matching.js';
+import { shortageRequest, sendShortageRequest } from '../lib/shortageSubmission.js';
 import { auth } from '../lib/auth.js';
 import { commerceAccessFor } from '../lib/accessPolicy.js';
 
@@ -133,22 +131,40 @@ export function ShortageMatch() {
   // Medical-safety guardrail (PRD-29 §4.1.4): the client tells us which
   // cross-SKUs are acceptable — we never guess equivalents on their behalf.
   const [substitutes, setSubstitutes] = useState('');
+  const attempt = useRef(null);
+  const [busy, setBusy] = useState(false);
   const [submittedId, setSubmittedId] = useState(null);
   const [error, setError] = useState(null);
 
   const result = useMemo(() => (text.trim() ? matchShortageList(text, session?.email) : null), [text, session?.email]);
 
+  function updateList(value) {
+    setText(value);
+    setError(null);
+    setSubmittedId(null);
+  }
+
   function onUpload(e) {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => setText(String(reader.result || '').slice(0, 20000));
+    if (file.size > 80000) {
+      updateList('');
+      setError('Please split this file into smaller lists of up to 20,000 characters.');
+      e.target.value = '';
+      return;
+    }
+    setBusy(true);
+    reader.onload = () => updateList(String(reader.result || ''));
+    reader.onerror = () => { updateList(''); setError('Unable to read this file. Paste the list instead.'); };
+    reader.onloadend = () => setBusy(false);
     reader.readAsText(file);
     e.target.value = '';
   }
 
-  function submit(e) {
+  async function submit(e) {
     e.preventDefault();
+    if (busy) return;
     setError(null);
     if (!result || result.summary.total === 0) {
       setError('Paste at least one line first.');
@@ -158,42 +174,21 @@ export function ShortageMatch() {
       setError('Email is required so we can send pricing for the sourcing lines.');
       return;
     }
-    const id = uid('short');
-    db.insert('shortage_requests', {
-      id,
-      email: email.trim(),
-      organization: org.trim(),
-      raw_text: text,
-      // Client-provided acceptable cross-SKUs (PRD-29 §4.1.4) — the approved
-      // substitutes list, verbatim, for the sourcing desk + cross-ref DB.
-      acceptable_substitutes: substitutes.trim() || null,
-      line_count: result.summary.total,
-      matched: result.summary.stocked,
-      source_lines: result.summary.source,
-      substitutes: result.summary.equivalent,
-      unmatched: result.summary.sourcing,
-      lines: result.lines.map((l) => ({
-        raw: l.raw, qty: l.qty, status: l.status,
-        sku: l.match?.sku || null,
-        alternates: l.alternates.map((a) => a.sku),
-      })),
-      status: 'new',
-    });
-    // Cross-reference SKU capture (PRD-29 §4.1.3) — every uploaded list
-    // enriches the customer-item ↔ Unite-SKU database.
-    captureCrossReferences({ lines: result.lines, requestId: id, email: email.trim() });
-    // "No quote returned" feedback loop (briefing §6): unmatched /
-    // low-confidence lines are demand signals — never silently dropped.
-    captureShortageListMisses({ lines: result.lines, customer_name: org.trim() || email.trim(), email: email.trim(), request_id: id });
-    db.insert('leads', {
-      id: uid('lead'),
-      name: org.trim() || email.trim(),
-      email: email.trim(),
-      source: 'shortage-list',
-      status: 'new',
-      notes: `Shortage list ${id}: ${result.summary.total} lines / ${result.summary.sourcing} to quote${substitutes.trim() ? ' · approved substitutes provided' : ''}`,
-    });
-    setSubmittedId(id);
+    let request;
+    try {
+      request = shortageRequest({ text, substitutes, email, org, count: result.summary.total, accountEmail: session?.email });
+    } catch (err) {
+      setError(err.message);
+      return;
+    }
+    setBusy(true);
+    try {
+      setSubmittedId(await sendShortageRequest(request, attempt));
+    } catch {
+      setError('We could not confirm receipt. Your list is still here. Please retry or call 833.868.6483.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   const chips = result ? [
@@ -220,16 +215,16 @@ export function ShortageMatch() {
               <div style={{ display: 'flex', gap: 8 }}>
                 <label style={{ fontSize: 13, fontWeight: 600, color: D.ink, border: `1.5px solid ${D.ink}`, borderRadius: 4, padding: '8px 16px', cursor: 'pointer' }}>
                   Upload .csv / .txt
-                  <input type="file" accept=".csv,.txt,.tsv" onChange={onUpload} style={{ display: 'none' }} />
+                  <input disabled={busy} type="file" accept=".csv,.txt,.tsv" onChange={onUpload} style={{ display: 'none' }} />
                 </label>
-                <button onClick={() => setText(SAMPLE)} style={{ fontSize: 13, fontWeight: 500, color: D.ink2, background: 'none', border: `1px solid ${D.line}`, borderRadius: 4, padding: '8px 16px', cursor: 'pointer', fontFamily: D.sans }}>
+                <button disabled={busy} onClick={() => updateList(SAMPLE)} style={{ fontSize: 13, fontWeight: 500, color: D.ink2, background: 'none', border: `1px solid ${D.line}`, borderRadius: 4, padding: '8px 16px', cursor: 'pointer', fontFamily: D.sans }}>
                   Try a sample
                 </button>
               </div>
             </div>
             <textarea
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              disabled={busy} onChange={(e) => updateList(e.target.value)}
               placeholder={'12 x nitrile exam gloves, large\nKGN-200 knee brace, qty 6\nflu test kits 25ct — 4 boxes'}
               rows={isMobile ? 7 : 9}
               style={{
@@ -241,6 +236,7 @@ export function ShortageMatch() {
             />
           </div>
 
+          {error && !result?.summary.total && <p role="alert">{error}</p>}
           {/* Live results */}
           {result && result.summary.total > 0 && (
             <div style={{ marginTop: isMobile ? 28 : 44 }}>
@@ -264,7 +260,7 @@ export function ShortageMatch() {
               {/* Submit for sourcing follow-up */}
               {submittedId ? (
                 <div style={{ marginTop: 32, background: D.ink, color: D.paper, borderRadius: 8, padding: isMobile ? 24 : 36 }}>
-                  <div style={{ fontFamily: D.mono, fontSize: 11, letterSpacing: 1.2, color: D.plumSoft }}>REQUEST RECEIVED · {submittedId.toUpperCase()}</div>
+                  <div style={{ fontFamily: D.mono, fontSize: 11, letterSpacing: 1.2, color: D.plumSoft }}>REQUEST RECEIVED · {submittedId}</div>
                   <div style={{ fontFamily: D.display, fontSize: isMobile ? 24 : 32, marginTop: 10, letterSpacing: -0.5 }}>
                     Your list is with our sourcing desk.
                   </div>
@@ -283,17 +279,17 @@ export function ShortageMatch() {
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr auto', gap: 10, alignItems: 'center' }}>
                     <input
-                      type="email" required value={email} onChange={(e) => setEmail(e.target.value)}
+                      disabled={busy} type="email" required value={email} onChange={(e) => setEmail(e.target.value)}
                       placeholder="Work email"
                       style={{ padding: '13px 16px', border: `1px solid ${D.line}`, borderRadius: 12, background: D.paper, fontSize: 15 }}
                     />
                     <input
-                      type="text" value={org} onChange={(e) => setOrg(e.target.value)}
+                      disabled={busy} type="text" value={org} onChange={(e) => setOrg(e.target.value)}
                       placeholder="Organization (optional)"
                       style={{ padding: '13px 16px', border: `1px solid ${D.line}`, borderRadius: 12, background: D.paper, fontSize: 15 }}
                     />
-                    <button type="submit" style={{ background: D.plum, color: D.paper, border: 'none', padding: '14px 26px', borderRadius: 4, fontSize: 14.5, fontWeight: 600, cursor: 'pointer', fontFamily: D.sans, display: 'inline-flex', alignItems: 'center', gap: 8, justifyContent: 'center' }}>
-                      Submit list <Icon.arrow />
+                    <button disabled={busy} type="submit" style={{ background: D.plum, color: D.paper, border: 'none', padding: '14px 26px', borderRadius: 4, fontSize: 14.5, fontWeight: 600, cursor: 'pointer', fontFamily: D.sans, display: 'inline-flex', alignItems: 'center', gap: 8, justifyContent: 'center' }}>
+                      {busy ? 'Sending…' : 'Submit list'} <Icon.arrow />
                     </button>
                   </div>
                   {/* Medical-safety guardrail (PRD-29 §4.1.4): the client
@@ -305,16 +301,16 @@ export function ShortageMatch() {
                       offer substitutes you&apos;ve signed off on, never keyword-match guesses.
                     </div>
                     <textarea
-                      value={substitutes}
+                      disabled={busy} value={substitutes}
                       onChange={(e) => setSubstitutes(e.target.value)}
                       placeholder={'e.g. "Any nitrile exam glove, ASTM D6319" or "KGN-200 → your SKU UB-KNEE-01 OK"'}
                       rows={3}
                       style={{ width: '100%', boxSizing: 'border-box', marginTop: 8, resize: 'vertical', background: D.paper, color: D.ink, border: `1px solid ${D.line}`, borderRadius: 12, padding: 12, fontFamily: D.sans, fontSize: 14, lineHeight: 1.6 }}
                     />
                   </div>
-                  {error && <div style={{ marginTop: 10, fontSize: 13.5, color: D.terra }}>{error}</div>}
+                  {error && <div role="alert" style={{ marginTop: 10, fontSize: 13.5, color: D.terra }}>{error}</div>}
                   <div style={{ marginTop: 12, fontSize: 12.5, color: D.ink3 }}>
-                    We respond within one business day. Your list is never shared.
+                    Include supply items only. Leave out patient names and personal health information.
                   </div>
                 </form>
               )}
