@@ -136,8 +136,6 @@ function ProductPage({ sku }) {
   const [sticky, setSticky] = useState(false);
   const buyRef = useRef(null);
   const tabsRef = useRef(null);
-  const root = useRef(null);
-  useMotion(root, [sku]);
   useEffect(() => { window.scrollTo(0, 0); }, []);
   useLayoutEffect(() => {
     const list = tabsRef.current; const btn = list?.querySelector('[aria-selected="true"]'); if (!btn) return;
@@ -165,15 +163,15 @@ function ProductPage({ sku }) {
   const cta = d.canCart ? <button className={`dl-btn dl-btn-primary dl-btn-block d-add ${added ? 'is-added' : ''}`} aria-live="polite" onClick={add}>{addLabel}</button> : <Link className="dl-btn dl-btn-primary dl-btn-block" to={d.quotePath}>Request pricing</Link>;
   const tabs = [['overview', 'Overview'], ['specs', 'Specifications'], ['docs', 'Documents'], ['shipping', 'Shipping & terms']];
   return (
-    <div className="dl dl-d" ref={root}><Nav /><main id="main" className="dl-wrap">
-      <nav className="a-crumbs" aria-label="Breadcrumb" data-hero-fade><Link to="/">Home</Link><span>/</span><Link to={`/catalog?cat=${encodeURIComponent(d.category)}`}>{d.category}</Link><span>/</span><b>{p.name}</b></nav>
+    <div className="dl dl-d"><Nav /><main id="main" className="dl-wrap">
+      <nav className="a-crumbs" aria-label="Breadcrumb"><Link to="/">Home</Link><span>/</span><Link to={`/catalog?cat=${encodeURIComponent(d.category)}`}>{d.category}</Link><span>/</span><b>{p.name}</b></nav>
       <section className="ap-grid d-pgrid">
-        <div className="ap-gallery" data-hero-fade>
+        <div className="ap-gallery">
           <div className="ap-thumbs">{d.gallery.map((src, i) => <button key={src} aria-label={`Photo ${i + 1}`} aria-pressed={photoIndex === i} onClick={() => setImg(i)}><Media className="d-thumb" src={src} /></button>)}</div>
           <Media key={d.gallery[photoIndex] || 'none'} className="ap-stage dl-zoom d-stage" src={d.gallery[photoIndex]} alt={p.name} {...zoomHandlers()}><span>Image coming soon</span></Media>
           {p.image_caption && <small>{p.image_caption}</small>}
         </div>
-        <aside className="ap-buy d-buy" data-hero-fade>
+        <aside className="ap-buy d-buy">
           <small className="a-kicker">{d.category}</small>
           <h1>{p.name}</h1>
           <p className="ap-sku">SKU {d.priceSku}{p.hcpcs && p.hcpcs !== '—' ? ` · HCPCS ${p.hcpcs}` : ''}</p>
