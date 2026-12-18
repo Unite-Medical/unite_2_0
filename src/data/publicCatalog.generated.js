@@ -1118,36 +1118,38 @@ export const PUBLIC_CATALOG = {
       "handle": "ihealth-4-in-1-flu-covid-rsv-test",
       "name": "iHealth 4-in-1 Flu A/B, COVID-19 & RSV - 1 Test/Box",
       "category": "Diagnostics",
-      "pack_size": "1 ea",
+      "pack_size": "1 test per box · 48 boxes per case",
       "hcpcs": "—",
       "moq": 1,
       "img": "The iHealth 4-in-1 Rapid Test detects Flu A, Flu B, COVID-19, and RSV from a single nasal swab sample. This multiplex OTC test supports broader respiratory screening in one step.",
       "summary": "The iHealth 4-in-1 Rapid Test detects Flu A, Flu B, COVID-19, and RSV from a single nasal swab sample. This multiplex OTC test supports broader respiratory screening in one step.",
       "description": "The iHealth 4-in-1 Rapid Test detects Flu A, Flu B, COVID-19, and RSV from a single nasal swab sample. This multiplex OTC test supports broader respiratory screening in one step.",
       "images": [
-        "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/iHealth4-in-1FluA_B_COVID-19_RSV.png?v=1772231265"
+        "/images/products/ihealth-4-in-1-flu-covid-rsv-test/cfr-1-single-box.jpg"
       ],
-      "hero_image": "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/iHealth4-in-1FluA_B_COVID-19_RSV.png?v=1772231265",
+      "hero_image": "/images/products/ihealth-4-in-1-flu-covid-rsv-test/cfr-1-single-box.jpg",
       "variants": [
         {
           "variant_id": "variant_shopify_06e9936bea2a7801ce39",
           "sku": "CFR-1",
-          "title": "Box (2 Tests)",
+          "title": "Box (1 Test)",
           "available": true,
           "weight_grams": 56.69904625,
           "options": {
-            "Pack Size": "Box (2 Tests)"
+            "Pack Size": "Box (1 Test)"
           },
-          "image": "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/iHealth4-in-1FluA_B_COVID-19_RSV.png?v=1772231265"
+          "image": "/images/products/ihealth-4-in-1-flu-covid-rsv-test/cfr-1-single-box.jpg"
         },
         {
           "variant_id": "variant_shopify_3a712c2373fb1faed1e2",
           "sku": "CFR-1-C",
-          "title": "Case (48 Tests)",
+          "title": "Case (48 Single-Test Boxes)",
           "available": true,
           "weight_grams": 1360.77711,
-          "options": {},
-          "image": "https://cdn.shopify.com/s/files/1/0265/2009/2731/files/iHealth4-in-1FluA_B_COVID-19_RSV.png?v=1772231265"
+          "options": {
+            "Pack Size": "Case (48 Single-Test Boxes)"
+          },
+          "image": "/images/products/ihealth-4-in-1-flu-covid-rsv-test/cfr-1-single-box.jpg"
         }
       ],
       "tags": [
@@ -7351,6 +7353,211 @@ export const PUBLIC_CATALOG = {
       "mspv_listed": false,
       "latex_free": false,
       "country_of_origin": "US"
+    },
+    {
+      "sku": "AMCC1000-M",
+      "handle": "medava-softtouch-nitrile-exam-gloves-100-count",
+      "name": "medava® SoftTouch Nitrile Exam Gloves | 100 per Box",
+      "category": "PPE",
+      "pack_size": "100 gloves per box · 10 boxes per case",
+      "hcpcs": "—",
+      "moq": 1,
+      "img": "Powder-free nitrile examination gloves in Small, Medium, Large and Extra Large. Ask about incoming availability.",
+      "summary": "Powder-free nitrile examination gloves in Small, Medium, Large and Extra Large. Ask about incoming availability.",
+      "description": "Light-blue, powder-free nitrile examination gloves with textured fingertips and a beaded cuff. Single-use, nonsterile and not made with natural rubber latex. Choose Small, Medium, Large or Extra Large, in boxes of 100 or cases of 10 boxes (1,000 gloves). Made in Vietnam. Ask about incoming availability.",
+      "images": [
+        "/images/products/medava-softtouch-100-count/case-m.png",
+        "/images/products/medava-softtouch-100-count/box-m.png",
+        "/images/products/medava-softtouch-100-count/case-s.png",
+        "/images/products/medava-softtouch-100-count/box-s.png",
+        "/images/products/medava-softtouch-100-count/case-l.png",
+        "/images/products/medava-softtouch-100-count/box-l.png",
+        "/images/products/medava-softtouch-100-count/case-xl.png",
+        "/images/products/medava-softtouch-100-count/box-xl.png"
+      ],
+      "hero_image": "/images/products/medava-softtouch-100-count/case-m.png",
+      "variants": [
+        {
+          "variant_id": null,
+          "sku": "AMCC1000-M",
+          "title": "Medium / Case of 1,000",
+          "available": true,
+          "weight_grams": null,
+          "options": {
+            "Size": "Medium",
+            "Pack Size": "Case of 1,000"
+          },
+          "image": "/images/products/medava-softtouch-100-count/case-m.png"
+        },
+        {
+          "variant_id": null,
+          "sku": "AMC100-M",
+          "title": "Medium / Box of 100",
+          "available": true,
+          "weight_grams": null,
+          "options": {
+            "Size": "Medium",
+            "Pack Size": "Box of 100"
+          },
+          "image": "/images/products/medava-softtouch-100-count/box-m.png"
+        },
+        {
+          "variant_id": null,
+          "sku": "AMCC1000-S",
+          "title": "Small / Case of 1,000",
+          "available": true,
+          "weight_grams": null,
+          "options": {
+            "Size": "Small",
+            "Pack Size": "Case of 1,000"
+          },
+          "image": "/images/products/medava-softtouch-100-count/case-s.png"
+        },
+        {
+          "variant_id": null,
+          "sku": "AMC100-S",
+          "title": "Small / Box of 100",
+          "available": true,
+          "weight_grams": null,
+          "options": {
+            "Size": "Small",
+            "Pack Size": "Box of 100"
+          },
+          "image": "/images/products/medava-softtouch-100-count/box-s.png"
+        },
+        {
+          "variant_id": null,
+          "sku": "AMCC1000-L",
+          "title": "Large / Case of 1,000",
+          "available": true,
+          "weight_grams": null,
+          "options": {
+            "Size": "Large",
+            "Pack Size": "Case of 1,000"
+          },
+          "image": "/images/products/medava-softtouch-100-count/case-l.png"
+        },
+        {
+          "variant_id": null,
+          "sku": "AMC100-L",
+          "title": "Large / Box of 100",
+          "available": true,
+          "weight_grams": null,
+          "options": {
+            "Size": "Large",
+            "Pack Size": "Box of 100"
+          },
+          "image": "/images/products/medava-softtouch-100-count/box-l.png"
+        },
+        {
+          "variant_id": null,
+          "sku": "AMCC1000-XL",
+          "title": "Extra Large / Case of 1,000",
+          "available": true,
+          "weight_grams": null,
+          "options": {
+            "Size": "Extra Large",
+            "Pack Size": "Case of 1,000"
+          },
+          "image": "/images/products/medava-softtouch-100-count/case-xl.png"
+        },
+        {
+          "variant_id": null,
+          "sku": "AMC100-XL",
+          "title": "Extra Large / Box of 100",
+          "available": true,
+          "weight_grams": null,
+          "options": {
+            "Size": "Extra Large",
+            "Pack Size": "Box of 100"
+          },
+          "image": "/images/products/medava-softtouch-100-count/box-xl.png"
+        }
+      ],
+      "tags": [
+        "Exam gloves",
+        "Nitrile",
+        "medava",
+        "SoftTouch"
+      ],
+      "collections": [],
+      "product_type": null,
+      "m6_category": "PPE",
+      "quote_only": true,
+      "fda_registered": false,
+      "pdac_approved": false,
+      "taa_compliant": false,
+      "berry_compliant": false,
+      "mspv_listed": false,
+      "latex_free": false,
+      "country_of_origin": "VN",
+      "image_caption": "Approved packaging artwork."
+    },
+    {
+      "sku": "UM-CP-FOAM-C320",
+      "handle": "single-use-foam-tray-corner-protectors",
+      "name": "Unite Medical Single-Use Foam Tray Corner Protectors",
+      "category": "Surgical",
+      "pack_size": "Case of 320 (80 sets of four)",
+      "hcpcs": "—",
+      "moq": 1,
+      "img": "Blue high-density foam cushions the corners or feet of instrument trays to help protect the wrap. Single-use. One case contains 80 sets of four protectors.",
+      "summary": "Blue high-density foam cushions the corners or feet of instrument trays to help protect the wrap. Single-use. One case contains 80 sets of four protectors.",
+      "description": "Blue high-density foam cushions the corners or feet of instrument trays to help protect the wrap. Single-use. One case contains 80 sets of four protectors.",
+      "images": [
+        "/images/products/unite-tray-corner-protectors/blue-foam.jpg"
+      ],
+      "hero_image": "/images/products/unite-tray-corner-protectors/blue-foam.jpg",
+      "variants": [],
+      "tags": [
+        "Tray protection",
+        "Sterile processing"
+      ],
+      "collections": [],
+      "product_type": null,
+      "m6_category": "Surgical & Sterile Processing",
+      "quote_only": true,
+      "fda_registered": false,
+      "pdac_approved": false,
+      "taa_compliant": false,
+      "berry_compliant": false,
+      "mspv_listed": false,
+      "latex_free": false,
+      "country_of_origin": null,
+      "image_caption": "Illustration. Product appearance may vary."
+    },
+    {
+      "sku": "UM-CP-REUSE-ORG-C320",
+      "handle": "reusable-tray-corner-protectors",
+      "name": "Unite Medical Reusable Tray Corner Protectors",
+      "category": "Surgical",
+      "pack_size": "Case of 320 (four bags of 80)",
+      "hcpcs": "—",
+      "moq": 1,
+      "img": "Orange flexible plastic protectors cushion instrument tray corners or feet. Each protector measures 2.8 × 4 in. One case contains four bags of 80. Ask for current instructions for use when requesting a quote.",
+      "summary": "Orange flexible plastic protectors cushion instrument tray corners or feet. Each protector measures 2.8 × 4 in. One case contains four bags of 80. Ask for current instructions for use when requesting a quote.",
+      "description": "Orange flexible plastic protectors cushion instrument tray corners or feet. Each protector measures 2.8 × 4 in. One case contains four bags of 80. Ask for current instructions for use when requesting a quote.",
+      "images": [
+        "/images/products/unite-tray-corner-protectors/orange-reusable.jpg"
+      ],
+      "hero_image": "/images/products/unite-tray-corner-protectors/orange-reusable.jpg",
+      "variants": [],
+      "tags": [
+        "Tray protection",
+        "Sterile processing"
+      ],
+      "collections": [],
+      "product_type": null,
+      "m6_category": "Surgical & Sterile Processing",
+      "quote_only": true,
+      "fda_registered": false,
+      "pdac_approved": false,
+      "taa_compliant": false,
+      "berry_compliant": false,
+      "mspv_listed": false,
+      "latex_free": false,
+      "country_of_origin": null,
+      "image_caption": "Illustration. Product appearance may vary."
     }
   ],
   "categories": [
@@ -7364,7 +7571,7 @@ export const PUBLIC_CATALOG = {
       "slug": "ppe",
       "name": "PPE",
       "parent": null,
-      "count": 12
+      "count": 13
     },
     {
       "slug": "diagnostics",
@@ -7376,7 +7583,7 @@ export const PUBLIC_CATALOG = {
       "slug": "surgical",
       "name": "Surgical",
       "parent": null,
-      "count": 24
+      "count": 26
     },
     {
       "slug": "orthotics",

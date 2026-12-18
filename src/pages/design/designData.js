@@ -29,6 +29,7 @@ export const CATEGORY_META = {
   'Bracing & Orthotics': { short: 'Bracing', blurb: 'Ankle, knee, back and walking boots.', image: '/images/design-lab/cat-bracing.webp' },
   'Diagnostic Tests': { short: 'Diagnostics', blurb: 'Rapid COVID, flu and drug screening tests.', image: '/images/design-lab/cat-diagnostics.webp' },
   'American-Made PPE': { short: 'PPE', blurb: 'Gloves, masks and gowns, made in the USA.', image: '/images/design-lab/cat-ppe.webp' },
+  PPE: { short: 'PPE', blurb: 'Exam gloves, masks and protective apparel.', image: '/images/design-lab/cat-ppe.webp' },
   Syringes: { short: 'Syringes', blurb: 'Luer lock syringes from 1 to 60 mL.', image: '/images/design-lab/cat-syringes.webp' },
   'Surgical & Sterile Processing': { short: 'Surgical supplies', blurb: 'Surgical supplies, warming products and instrument tray protection.', image: '/images/design-lab/cat-essentials.webp' },
   Supplements: { short: 'Supplements', blurb: 'Probiotics, prebiotics and enzymes.', image: '/images/design-lab/cat-supplements.webp' },

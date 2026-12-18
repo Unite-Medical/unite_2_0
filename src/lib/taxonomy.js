@@ -22,6 +22,7 @@ export const M6_CATEGORIES = [
   'Bracing & Orthotics',
   'Diagnostic Tests',
   'American-Made PPE',
+  'PPE',
   'Syringes',
   'Surgical & Sterile Processing',
   'Supplements',

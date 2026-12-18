@@ -129,7 +129,7 @@ export function ProductD() {
 
 function ProductPage({ sku }) {
   const d = useDesignProduct(sku);
-  const [img, setImg] = useState(0);
+  const [img, setImg] = useState(null);
   const [tab, setTab] = useState('overview');
   const [added, setAdded] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -161,6 +161,7 @@ function ProductPage({ sku }) {
     </main><HomepageFooter /></div>
   );
   const p = d.product;
+  const photoIndex = img ?? Math.max(0, d.gallery.indexOf(d.selectedVariant?.image));
   const cta = d.canCart ? <button className={`dl-btn dl-btn-primary dl-btn-block d-add ${added ? 'is-added' : ''}`} aria-live="polite" onClick={add}>{addLabel}</button> : <Link className="dl-btn dl-btn-primary dl-btn-block" to={d.quotePath}>Request pricing</Link>;
   const tabs = [['overview', 'Overview'], ['specs', 'Specifications'], ['docs', 'Documents'], ['shipping', 'Shipping & terms']];
   return (
@@ -168,8 +169,9 @@ function ProductPage({ sku }) {
       <nav className="a-crumbs" aria-label="Breadcrumb" data-hero-fade><Link to="/">Home</Link><span>/</span><Link to={`/catalog?cat=${encodeURIComponent(d.category)}`}>{d.category}</Link><span>/</span><b>{p.name}</b></nav>
       <section className="ap-grid d-pgrid">
         <div className="ap-gallery" data-hero-fade>
-          <div className="ap-thumbs">{d.gallery.map((src, i) => <button key={src} aria-label={`Photo ${i + 1}`} aria-pressed={img === i} onClick={() => setImg(i)}><Media className="d-thumb" src={src} /></button>)}</div>
-          <Media key={d.gallery[img] || 'none'} className="ap-stage dl-zoom d-stage" src={d.gallery[img]} alt={p.name} {...zoomHandlers()}><span>Image coming soon</span></Media>
+          <div className="ap-thumbs">{d.gallery.map((src, i) => <button key={src} aria-label={`Photo ${i + 1}`} aria-pressed={photoIndex === i} onClick={() => setImg(i)}><Media className="d-thumb" src={src} /></button>)}</div>
+          <Media key={d.gallery[photoIndex] || 'none'} className="ap-stage dl-zoom d-stage" src={d.gallery[photoIndex]} alt={p.name} {...zoomHandlers()}><span>Image coming soon</span></Media>
+          {p.image_caption && <small>{p.image_caption}</small>}
         </div>
         <aside className="ap-buy d-buy" data-hero-fade>
           <small className="a-kicker">{d.category}</small>
@@ -177,7 +179,7 @@ function ProductPage({ sku }) {
           <p className="ap-sku">SKU {d.priceSku}{p.hcpcs && p.hcpcs !== '—' ? ` · HCPCS ${p.hcpcs}` : ''}</p>
           {d.credentials.length > 0 && <ul className="ap-badges">{d.credentials.map((c) => <li key={c}><Check />{c}</li>)}</ul>}
           {d.hasPrice ? <><small>Your account price</small><p className="ap-price">{fmt.money(d.price)}<span> / unit</span></p></> : <><small>Business pricing</small><p className="ap-price ap-price-quote">Get your price</p><p className="ap-note">Pricing depends on volume and your account. Most quotes come back within one business day.</p></>}
-          {d.variants.length > 1 && <div className="cp-variants"><p>Option · <b>{d.selectedVariant?.title}</b></p><div>{d.variants.map((v, i) => <button key={v.sku || i} aria-pressed={d.variantIdx === i} disabled={v.available === false} onClick={() => d.setVariantIdx(i)}>{v.title}</button>)}</div></div>}
+          {d.variants.length > 1 && <div className="cp-variants"><p>Option · <b>{d.selectedVariant?.title}</b></p><div>{d.variants.map((v, i) => <button key={v.sku || i} aria-pressed={d.variantIdx === i} disabled={v.available === false} onClick={() => { d.setVariantIdx(i); setImg(null); }}>{v.title}</button>)}</div></div>}
           <TierTable d={d} />
           <div className="d-buyrow" ref={buyRef}><QtyStepper qty={d.qty} setQty={d.setQty} />{cta}</div>
           {!d.session && <Link className="dl-btn dl-btn-block" to={d.signInPath}>Sign in for your price</Link>}
